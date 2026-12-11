@@ -1,0 +1,5 @@
+<RCC><qresource prefix="/">
+    <file>slothfind.png</file>
+    <file>glyphs-light.png</file>
+    <file>glyphs-dark.png</file>
+</qresource></RCC>

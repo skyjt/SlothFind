@@ -1,0 +1,413 @@
+#include "ui/mainwindow.h"
+#include "desktop/resident.h"
+#include <QApplication>
+#include <QClipboard>
+#include <QDBusConnection>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QCheckBox>
+#include <QHeaderView>
+#include <QKeySequenceEdit>
+#include <QPushButton>
+#include <QDir>
+#include <QFile>
+#include <QInputMethodEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenuBar>
+#include <QMouseEvent>
+#include <QProcess>
+#include <QScrollBar>
+#include <QStandardPaths>
+#include <QTableView>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <algorithm>
+#include <fcntl.h>
+#include <sys/stat.h>
+
+static QVector<int> columnWidths(QHeaderView *header) {
+    QVector<int> widths;
+    for (int i = 0; i < header->count(); ++i)
+        widths.append(header->sectionSize(i));
+    return widths;
+}
+
+static void dragDivider(QHeaderView *header, int column, int width) {
+    QWidget *viewport = header->viewport();
+    const int oldWidth = header->sectionSize(column);
+    const QPoint start(header->sectionViewportPosition(column) + oldWidth - 1, viewport->height() / 2);
+    const QPoint end = start + QPoint(width - oldWidth, 0);
+    QTest::mousePress(viewport, Qt::LeftButton, {}, start);
+    QMouseEvent move(QEvent::MouseMove, end, viewport->mapToGlobal(end), Qt::NoButton, Qt::LeftButton,
+                     Qt::NoModifier);
+    QApplication::sendEvent(viewport, &move);
+    QTest::mouseRelease(viewport, Qt::LeftButton, {}, end);
+}
+
+class DesktopTest : public QObject {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.freedesktop.FileManager1")
+    QStringList located;
+    QUrl opened;
+    QTemporaryDir config;
+  public slots:
+    void ShowItems(const QStringList &urls, const QString &) {
+        located = urls;
+    }
+    void openFile(const QUrl &url) {
+        opened = url;
+    }
+  private slots:
+    void initTestCase() {
+        QVERIFY(config.isValid());
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(config.path()));
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
+    }
+    void cancelledFirstScope() {
+        sf::MainWindow win;
+        bool dismissed = false;
+        QTimer dismiss;
+        connect(&dismiss, &QTimer::timeout, &win, [&] {
+            if (auto *scope = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                scope->reject();
+                dismissed = true;
+                dismiss.stop();
+            }
+        });
+        dismiss.start(20);
+        win.show();
+        QTRY_VERIFY(dismissed);
+        auto *search = win.findChild<QLineEdit *>("searchEdit");
+        auto *count = win.findChild<QLabel *>("resultCount");
+        QVERIFY(search && count);
+        search->setText("报告");
+        QCOMPARE(count->text(), QString("0 项结果"));
+    }
+    void programRequiresFileManagerConfirmation() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QFile script(dir.filePath("处理.sh"));
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        script.write("echo example");
+        script.close();
+        auto snapshot = sf::scan({QFile::encodeName(dir.path()), {}});
+        QCOMPARE(snapshot->entries.size(), 1);
+        QVERIFY(!sf::prepare(snapshot, {0}, sf::Action::Open).error.isEmpty());
+        QVERIFY(sf::prepare(snapshot, {0}, sf::Action::Reveal).error.isEmpty());
+    }
+    void themeTextContrast() {
+        QTemporaryDir dir;
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        auto *count = win.findChild<QLabel *>("resultCount");
+        QVERIFY(edit && count);
+        for (const auto &mode : QStringList{"深色", "浅色"}) {
+            auto actions = win.findChildren<QAction *>();
+            auto chosen = std::find_if(actions.begin(), actions.end(),
+                                       [&](const QAction *a) { return a->text() == mode; });
+            QVERIFY(chosen != actions.end());
+            (*chosen)->trigger();
+            const bool dark = mode == "深色";
+            QVERIFY2(win.styleSheet().contains(dark ? "#222329" : "#ffffff"), qPrintable(mode));
+            const auto readable = [dark](QColor fg, QColor bg) {
+                return dark ? fg.lightness() - bg.lightness() > 95
+                            : bg.lightness() - fg.lightness() > 95;
+            };
+            QTRY_VERIFY2(readable(edit->palette().text().color(), edit->palette().base().color()),
+                         qPrintable(mode + " edit " + edit->palette().text().color().name() + " / " +
+                                    edit->palette().base().color().name()));
+            QVERIFY(readable(count->palette().windowText().color(), win.palette().window().color()));
+            QVERIFY(readable(win.menuBar()->palette().windowText().color(),
+                             win.palette().window().color()));
+        }
+    }
+    void sortByClickingHeaders() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QDir root(dir.path());
+        struct Sample {
+            const char *folder, *name;
+            int bytes;
+            long when;
+        };
+        for (const auto &s : {Sample{"Z", "a.txt", 10, 300}, Sample{"A", "m.txt", 200, 100},
+                              Sample{"B", "z.txt", 20, 200}}) {
+            QVERIFY(root.mkdir(s.folder));
+            QFile file(dir.filePath(QString(s.folder) + '/' + s.name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write(QByteArray(s.bytes, 'x'));
+            file.close();
+            timespec times[2] = {{s.when, 0}, {s.when, 0}};
+            QCOMPARE(utimensat(AT_FDCWD, QFile::encodeName(file.fileName()).constData(), times, 0), 0);
+        }
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        auto *view = win.findChild<QTableView *>("resultView");
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        edit->setText("ext:txt");
+        QTRY_COMPARE(view->model()->rowCount(), 3);
+        auto names = [view] {
+            QStringList out;
+            for (int i = 0; i < view->model()->rowCount(); ++i)
+                out.append(view->model()->index(i, 0).data().toString());
+            return out.join(' ');
+        };
+        const QString byName = "a.txt m.txt z.txt", bySize = "m.txt z.txt a.txt";
+        QCOMPARE(names(), byName);
+        view->setCurrentIndex(view->model()->index(1, 0));
+        view->selectRow(1);
+        auto *head = view->horizontalHeader();
+        auto click = [&](int col) {
+            QTest::mouseClick(head->viewport(), Qt::LeftButton, {},
+                              QPoint(head->sectionViewportPosition(col) + head->sectionSize(col) / 2,
+                                     head->height() / 2));
+        };
+        QSignalSpy resets(view->model(), &QAbstractItemModel::modelReset);
+        click(2);
+        QCOMPARE(view->model()->rowCount(), 3);
+        QTRY_COMPARE(names(), bySize);
+        QCOMPARE(head->sortIndicatorOrder(), Qt::DescendingOrder);
+        QCOMPARE(view->model()->headerData(2, Qt::Horizontal).toString(), QString("大小 ↓"));
+        click(2);
+        QTRY_COMPARE(names(), QString("a.txt z.txt m.txt"));
+        click(3);
+        QTRY_COMPARE(head->sortIndicatorSection(), 3);
+        QTRY_COMPARE(names(), QString("a.txt z.txt m.txt"));
+        click(3);
+        QTRY_COMPARE(names(), bySize);
+        click(1);
+        QTRY_COMPARE(names(), bySize);
+        click(1);
+        QTRY_COMPARE(names(), QString("a.txt z.txt m.txt"));
+        click(2);
+        click(3);
+        click(0);
+        click(0);
+        QTRY_COMPARE(names(), QString("z.txt m.txt a.txt"));
+        QCOMPARE(resets.count(), 0);
+        QCOMPARE(view->currentIndex().data().toString(), QString("m.txt"));
+        QCOMPARE(view->selectionModel()->selectedRows().size(), 1);
+        QCOMPARE(view->selectionModel()->selectedRows().first().data().toString(), QString("m.txt"));
+        QVERIFY(view->rowHeight(0) <= qMax(24, view->fontMetrics().height() + 3));
+        QVERIFY2(view->viewport()->height() / view->rowHeight(0) >= 15,
+                 qPrintable(QString("window=%1 viewport=%2 row=%3 font=%4")
+                                .arg(win.height())
+                                .arg(view->viewport()->height())
+                                .arg(view->rowHeight(0))
+                                .arg(view->fontMetrics().height())));
+    }
+    void residentSettingsAndClose() {
+        QTemporaryDir d;
+        sf::MainWindow win({QFile::encodeName(d.path()), {}});
+        sf::Resident resident(win);
+        win.presentSearch();
+        win.close();
+        QVERIFY(!win.isVisible());
+        resident.launch("background", {}, {});
+        QVERIFY(!win.isVisible());
+        resident.launch("show", {}, {});
+        QVERIFY(win.isVisible());
+        auto setLogin = [&](bool enabled) {
+            QTimer::singleShot(0, &win, [&, enabled] {
+                auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                auto *key = dialog->findChild<QKeySequenceEdit *>("globalShortcutEdit");
+                auto *login = dialog->findChild<QCheckBox *>("loginStartup");
+                QVERIFY(key && login);
+                QCOMPARE(login->isChecked(), !enabled);
+                key->clear();
+                login->setChecked(enabled);
+                dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save)->click();
+            });
+            win.shortcutSettingsRequested();
+        };
+        setLogin(true);
+        QFile entry(config.filePath("autostart/slothfind-background.desktop"));
+        QVERIFY(entry.open(QIODevice::ReadOnly));
+        QVERIFY(entry.readAll().contains("Exec=slothfind --background\n"));
+        entry.close();
+        setLogin(false);
+        QVERIFY(!entry.exists());
+    }
+    void conflictingRebindKeepsPreviousShortcut() {
+        if (QApplication::platformName() != "xcb")
+            QSKIP("Uses a private X11 display");
+        sf::GlobalShortcut owner, editing, observer;
+        QKeySequence reserved(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_J);
+        QKeySequence previous(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_K);
+        QVERIFY(owner.bind(reserved).isEmpty());
+        QVERIFY(editing.bind(previous).isEmpty());
+        QVERIFY(editing.bind(reserved).contains("占用"));
+        QVERIFY(observer.bind(previous).contains("占用"));
+        QVERIFY(owner.bind({}).isEmpty());
+        QVERIFY(editing.bind(reserved).isEmpty());
+        QVERIFY(observer.bind(previous).isEmpty());
+    }
+    void workflow() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString base = dir.path(), name = QStringLiteral("年度 报告#%25\n.pdf");
+        QDir root(base);
+        for (auto sub : {"A", "B"}) {
+            QVERIFY(root.mkdir(sub));
+            QFile f(base + '/' + sub + '/' + name);
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(sub);
+        }
+        sf::MainWindow win({QFile::encodeName(base), {}});
+        win.show();
+        win.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&win));
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        auto *table = win.findChild<QTableView *>("resultView");
+        auto *status = win.findChild<QLabel *>("feedback");
+        QVERIFY(edit && table && status);
+        edit->setText("报告");
+        QTRY_COMPARE(table->model()->rowCount(), 2);
+        QInputMethodEvent composition("ba", {});
+        QApplication::sendEvent(edit, &composition);
+        QTest::keyClick(edit, Qt::Key_Down);
+        QVERIFY(!table->hasFocus());
+        QInputMethodEvent end;
+        QApplication::sendEvent(edit, &end);
+        edit->setFocus();
+        QTest::keyClick(edit, Qt::Key_Return);
+        QCOMPARE(table->currentIndex().row(), 0);
+        QTest::keyClick(table, Qt::Key_Down);
+        QCOMPARE(table->currentIndex().row(), 1);
+        const QString path = base + "/B/" + name;
+        const QUrl wanted = QUrl::fromLocalFile(path);
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QTRY_VERIFY(QApplication::clipboard()->mimeData() &&
+                    QApplication::clipboard()->mimeData()->hasUrls());
+        QCOMPARE(QApplication::clipboard()->mimeData()->urls(), QList<QUrl>{wanted});
+        QCOMPARE(QApplication::clipboard()->mimeData()->data("x-special/gnome-copied-files"),
+                 QByteArray("copy\n") + wanted.toEncoded());
+        if (QApplication::platformName() == "xcb" &&
+            !QStandardPaths::findExecutable("xclip").isEmpty()) {
+            QProcess reader;
+            reader.start("xclip", {"-selection", "clipboard", "-t", "text/uri-list", "-o"});
+            QTRY_COMPARE(reader.state(), QProcess::NotRunning);
+            QCOMPARE(reader.exitCode(), 0);
+            QCOMPARE(reader.readAllStandardOutput().trimmed(), wanted.toEncoded());
+        }
+        if (qEnvironmentVariableIsSet("SLOTHFIND_TEST_BUS")) {
+            auto bus = QDBusConnection::sessionBus();
+            QVERIFY(bus.registerService("org.freedesktop.FileManager1"));
+            QVERIFY(bus.registerObject("/org/freedesktop/FileManager1", this,
+                                       QDBusConnection::ExportAllSlots));
+            QTest::keyClick(table, Qt::Key_Return, Qt::ControlModifier);
+            QTRY_COMPARE(located, QStringList{QString::fromLatin1(wanted.toEncoded())});
+            bus.unregisterObject("/org/freedesktop/FileManager1");
+            bus.unregisterService("org.freedesktop.FileManager1");
+        }
+        QDesktopServices::setUrlHandler("file", this, "openFile");
+        QTest::keyClick(table, Qt::Key_Return);
+        QTRY_COMPARE(opened, wanted);
+        QDesktopServices::unsetUrlHandler("file");
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_COMPARE(QApplication::clipboard()->text(), path);
+        QVERIFY(QFile::rename(path, path + ".old"));
+        QFile replacement(path);
+        QVERIFY(replacement.open(QIODevice::WriteOnly));
+        replacement.write("new");
+        replacement.close();
+        QApplication::clipboard()->setText("existing");
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QTRY_VERIFY(status->text().contains("变化"));
+        QCOMPARE(QApplication::clipboard()->text(), QString("existing"));
+        edit->setText("\"报告");
+        QTRY_COMPARE(table->model()->rowCount(), 0);
+        QTRY_VERIFY(status->text().contains("E_QUOTE"));
+        edit->setFocus();
+        edit->setText("报告");
+        QTest::keyClick(edit, Qt::Key_F5);
+        QTRY_COMPARE(table->model()->rowCount(), 3);
+        win.resize(600, 300);
+        QTRY_VERIFY(!table->isColumnHidden(3));
+        QVERIFY(!table->isColumnHidden(2));
+        QVERIFY(table->columnViewportPosition(3) + table->columnWidth(3) <= table->viewport()->width());
+    }
+    void rememberManualColumnWidths() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto scope = sf::Scope{QFile::encodeName(dir.path()), {}};
+        for (int i = 0; i < 40; ++i) {
+            QFile sample(dir.filePath(QString("report-%1.txt").arg(i)));
+            QVERIFY(sample.open(QIODevice::WriteOnly));
+        }
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind");
+        const QString key = "resultColumnWidths";
+        QVERIFY(!settings.contains(key));
+        const QVector<int> wanted{190, 260, 105, 160};
+        {
+            sf::MainWindow win(scope);
+            win.show();
+            auto *table = win.findChild<QTableView *>("resultView");
+            auto *edit = win.findChild<QLineEdit *>("searchEdit");
+            QVERIFY(table && edit);
+            auto *header = table->horizontalHeader();
+            QTRY_COMPARE(table->model()->rowCount(), 40);
+            QTest::mouseClick(header->viewport(), Qt::LeftButton, {}, QPoint(20, header->height() / 2));
+            QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+            win.resize(600, 320);
+            QTRY_COMPARE(header->length(), table->viewport()->width());
+            QVERIFY(!settings.contains(key));
+            win.resize(960, 485);
+            QTRY_COMPARE(header->length(), table->viewport()->width());
+            auto expected = columnWidths(header);
+            QCOMPARE(expected.size(), wanted.size());
+            for (int i = 0; i < wanted.size(); ++i) {
+                expected[i] = wanted[i];
+                dragDivider(header, i, wanted[i]);
+                QTRY_COMPARE(columnWidths(header), expected);
+            }
+            QCOMPARE(header->sortIndicatorSection(), 0);
+            QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+            const QVariantMap saved{{"name", 190}, {"parent", 260}, {"size", 105}, {"modified", 160}};
+            QCOMPARE(settings.value(key).toMap(), saved);
+
+            // A later gesture replaces just this column in the last saved layout.
+            dragDivider(header, 1, 275);
+            expected[1] = 275;
+            QTRY_COMPARE(columnWidths(header), expected);
+            edit->setText("absent");
+            QTRY_COMPARE(table->model()->rowCount(), 0);
+            edit->clear();
+            QTRY_COMPARE(table->model()->rowCount(), 40);
+            QTest::mouseClick(header->viewport(), Qt::LeftButton, {},
+                              QPoint(header->sectionViewportPosition(2) + 15, header->height() / 2));
+            QCOMPARE(header->sortIndicatorSection(), 2);
+            QFile extra(dir.filePath("added.txt"));
+            QVERIFY(extra.open(QIODevice::WriteOnly));
+            extra.close();
+            edit->setFocus();
+            QTest::keyClick(edit, Qt::Key_F5);
+            QTRY_COMPARE(table->model()->rowCount(), 41);
+            win.resize(600, 320);
+            auto *scroll = table->horizontalScrollBar();
+            QTRY_VERIFY(scroll->isVisible());
+            scroll->setValue(scroll->maximum());
+            QTRY_COMPARE(header->sectionViewportPosition(3) + header->sectionSize(3),
+                         table->viewport()->width());
+            QCOMPARE(columnWidths(header), expected);
+            win.hide();
+            win.resize(1030, 500);
+            win.presentSearch();
+            QTRY_VERIFY(!scroll->isVisible());
+            QCOMPARE(columnWidths(header), expected);
+        }
+        sf::MainWindow reopened(scope);
+        reopened.resize(650, 340);
+        reopened.show();
+        auto *table = reopened.findChild<QTableView *>("resultView");
+        QVERIFY(table);
+        QTRY_COMPARE(table->model()->rowCount(), 41);
+        QCOMPARE(columnWidths(table->horizontalHeader()), QVector<int>({190, 275, 105, 160}));
+    }
+};
+QTEST_MAIN(DesktopTest)
+#include "desktop_test.moc"

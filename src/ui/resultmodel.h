@@ -1,0 +1,40 @@
+#pragma once
+#include "core/query.h"
+#include <QAbstractTableModel>
+namespace sf {
+class ResultModel : public QAbstractTableModel {
+  public:
+    using QAbstractTableModel::QAbstractTableModel;
+    int rowCount(const QModelIndex &parent = {}) const override;
+    int columnCount(const QModelIndex &parent = {}) const override {
+        return parent.isValid() ? 0 : 4;
+    }
+    QVariant data(const QModelIndex &idx, int role = Qt::DisplayRole) const override;
+    QVariant headerData(int section, Qt::Orientation orientation, int role) const override;
+    void setDark(bool value) {
+        dark_ = value;
+        emit headerDataChanged(Qt::Horizontal, sortColumn_, sortColumn_);
+        if (rowCount() > 0)
+            emit dataChanged(index(0, 0), index(rowCount() - 1, 0), {Qt::DecorationRole});
+    }
+    void replace(Snapshot data, QVector<int> rows);
+    void showSort(int column, bool descending);
+    void reorder(QVector<int> rows);
+    bool shows(const Snapshot &data) const {
+        return data && data_ == data;
+    }
+    const QVector<int> &rows() const {
+        return rows_;
+    }
+    int entryIndex(int row) const {
+        return rows_.value(row, -1);
+    }
+
+  private:
+    bool dark_ = false;
+    int sortColumn_ = 0;
+    bool descending_ = false;
+    Snapshot data_;
+    QVector<int> rows_;
+};
+} // namespace sf

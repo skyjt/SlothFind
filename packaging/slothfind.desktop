@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=SlothFind
+Name[zh_CN]=SlothFind 树懒查找
+GenericName=File name search
+GenericName[zh_CN]=文件名查找
+Comment=Find local files and folders by name
+Comment[zh_CN]=按名称查找本地文件和文件夹
+Exec=slothfind --show
+Icon=slothfind
+Terminal=false
+Categories=Utility;FileTools;
+Keywords=search;files;查找;文件;

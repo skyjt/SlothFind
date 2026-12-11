@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>SlothFind · 钴蓝版桌面交互原型</title>
+<style>
+:root {
+  font-family: "Noto Sans CJK SC", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  color-scheme: light;
+  --page: #eceef2;
+  --paper: #ffffff;
+  --bar: #f6f7f9;
+  --sub: #f8f9fb;
+  --ink: #1d2230;
+  --sec: #404958;
+  --muted: #596271;
+  --line: #d5d9e1;
+  --faint: #eaecef;
+  --accent: #3153c9;
+  --active: #eaf0ff;
+  --active-ink: #233e9e;
+  --on: #ffffff;
+  --amber: #805515;
+  --amber-bg: #faf1df;
+  --danger: #a12c3b;
+  --danger-bg: #fcecf0;
+  --blue: #365a9a;
+  --blue-bg: #edf2fc;
+  --purple: #685195;
+  --purple-bg: #f1edf8;
+  --coral: #994737;
+  --coral-bg: #f9ede9;
+  --sheet: #85446a;
+  --sheet-bg: #f7edf4;
+  --focus-edge: #8394bf;
+  --overlay: rgb(23 27 38 / 23%);
+  --shadow-float: 0 5px 18px #17223a22;
+  --shadow: 0 26px 64px -29px #18213d52, 0 3px 11px #23293a12;
+}
+:root[data-theme=dark] {
+  color-scheme: dark;
+  --page: #15161b;
+  --paper: #222329;
+  --bar: #292a30;
+  --sub: #2b2c33;
+  --ink: #f1f2f7;
+  --sec: #c8cad5;
+  --muted: #a6aab9;
+  --line: #484a57;
+  --faint: #363740;
+  --accent: #9cb1ff;
+  --active: #2e3755;
+  --active-ink: #c7d1ff;
+  --on: #172552;
+  --amber: #ecc275;
+  --amber-bg: #3b3225;
+  --danger: #ffa4b0;
+  --danger-bg: #432c34;
+  --blue: #adc8ff;
+  --blue-bg: #30394c;
+  --purple: #cbb6ee;
+  --purple-bg: #393247;
+  --coral: #efb1a1;
+  --coral-bg: #40312e;
+  --sheet: #e2b0d1;
+  --sheet-bg: #41323e;
+  --focus-edge: #737b91;
+  --overlay: rgb(8 9 13 / 58%);
+  --shadow-float: 0 5px 22px #0007;
+  --shadow: 0 24px 66px -28px #0009;
+}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--page);color:var(--ink);font-size:13px}button,input,select{font:inherit;color:inherit}button,select{cursor:pointer}button{border:0;background:none;padding:0}button:disabled{opacity:.44;cursor:default}button:focus-visible,select:focus-visible,a:focus-visible,input:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:hover:not(:disabled){background:var(--active)}.ico{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round;vertical-align:middle}.mark{display:block;width:26px;height:26px;border-radius:7px}.mono,kbd{font-family:"IBM Plex Mono","DejaVu Sans Mono",monospace;font-variant-numeric:tabular-nums}.only-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}[hidden]{display:none!important}
+.review{min-height:66px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:12px clamp(16px,4vw,64px);gap:10px 24px;flex-wrap:wrap;background:var(--bar)}.review-title{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:650;color:var(--sec)}.review-title span{font-weight:400;color:var(--muted);border-left:1px solid var(--line);padding-left:11px}.selectors{display:flex;align-items:center;flex-wrap:wrap;gap:10px}.selectors label{display:flex;gap:5px;align-items:center;color:var(--muted);font-size:11px}.selectors select{background:var(--paper);border:1px solid var(--line);border-radius:5px;height:29px;padding:0 5px;font-size:12px}.link{color:var(--accent);text-decoration:none;font-size:12px}.link:hover{text-decoration:underline}
+.stage{min-height:calc(100vh - 112px);display:grid;align-items:center;justify-items:center;padding:30px 14px;position:relative}.review-note{text-align:center;color:var(--muted);font-size:11px;margin:0 12px 20px}.app-window,.options-window,.dde-window{container-type:inline-size;position:relative;width:min(960px,calc(100vw - 28px));height:485px;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow);background:var(--paper);display:flex;flex-direction:column;overflow:hidden}.options-window{width:min(760px,calc(100vw - 28px))}.app-window.compact{width:min(600px,calc(100vw - 28px));height:300px}.app-window.maximized,.dde-window.maximized{width:calc(100vw - 36px);height:clamp(485px,76vh,880px)}
+.chrome{height:47px;flex:none;background:var(--bar);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 8px 0 18px;gap:8px}.wordmark{font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:18px;font-weight:650;letter-spacing:-.5px}.divider{width:1px;height:16px;background:var(--line);margin:0 5px 0 10px}.menubar{display:flex;align-items:center;gap:1px}.menubar button{height:28px;padding:0 10px;color:var(--sec);font-size:12px;border-radius:4px}.spacer{flex:1;min-width:0}.iconbtn{width:28px;height:28px;display:inline-grid;place-items:center;color:var(--muted);border-radius:5px;flex:none}.iconbtn .ico{width:15px;height:15px}.chrome .close:hover{color:var(--danger);background:var(--danger-bg)}.chrome .chrome-actions{display:flex;align-items:center;gap:2px}
+.searchband{height:77px;flex:none;display:flex;align-items:center;padding:0 19px;gap:9px}.query{min-width:0;height:44px;flex:1;display:flex;align-items:center;gap:9px;border:1px solid var(--focus-edge);border-radius:7px;padding:0 11px 0 14px;color:var(--muted);background:var(--paper)}.query:focus-within{color:var(--accent);border:2px solid var(--accent);padding:0 10px 0 13px}.query.invalid,.query.invalid:focus-within{color:var(--danger);border:2px solid var(--danger);padding:0 10px 0 13px}.query>.ico{width:19px;height:19px}.query input{min-width:0;flex:1;outline:none;border:none;background:transparent;font-size:17px;font-weight:500;color:var(--ink)}.query input::placeholder{font-weight:400;color:var(--muted)}.query input:focus-visible{outline:none}.type-button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border-radius:6px;border:1px solid var(--line);background:var(--paper);height:32px;padding:0 12px;font-size:12px;white-space:nowrap;color:var(--sec);font-weight:500}.type-button{width:136px;height:44px;background:var(--sub);padding:0 12px;border-radius:8px;font-size:13px}.type-button .arrow{margin-left:auto;display:flex}.btn.solid,.btn.solid:hover{background:var(--accent);border-color:var(--accent);color:var(--on)}.btn.danger{color:var(--danger);background:var(--danger-bg);border-color:transparent}.btn.sm{height:25px;font-size:11px;padding:0 8px}.btn .ico{width:14px;height:14px}
+.tablehead,.result{display:grid;grid-template-columns:35.42% minmax(0,1fr) 9.58% 18.75% 28px;align-items:center}.tablehead{flex:none;height:32px;background:var(--sub);border-bottom:1px solid var(--line)}.tablehead button{text-align:left;color:var(--muted);font-size:11px;height:100%;display:flex;align-items:center;gap:5px;padding:0 10px}.tablehead button:first-child{padding-left:51px}.tablehead button.numeric{justify-content:flex-end;padding:0 14px 0 4px}.tablehead .ico{width:12px;height:12px;color:var(--accent)}.results{min-height:0;flex:1;overflow:auto;scrollbar-width:thin;outline:none}.results:focus-visible{outline:0}.result{height:36px;position:relative;color:var(--ink);cursor:default;user-select:none}.result:after{content:"";position:absolute;bottom:0;left:19px;right:19px;height:1px;background:var(--faint);pointer-events:none}.result:hover{background:var(--sub)}.result.selected{background:var(--active)}.result.selected:before{content:"";position:absolute;left:0;top:4px;bottom:4px;width:3px;border-radius:1px;background:var(--accent)}.result.selected:after{display:none}.name,.path,.size,.date{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.name{padding:0 4px 0 19px;display:flex;align-items:center;gap:9px}.filename{min-width:0;overflow:hidden;text-overflow:ellipsis;font-size:14px}.selected .filename,.selected mark{color:var(--active-ink);font-weight:600}mark{background:none;color:var(--ink);font-weight:700}.path{padding:0 10px;color:var(--sec);font-size:12px}.size,.date{font:11px "IBM Plex Mono","DejaVu Sans Mono",monospace;color:var(--sec)}.size{text-align:right;padding-right:14px}.date{padding-left:10px}.more{width:23px;height:25px;opacity:0;color:var(--active-ink)}.result:hover .more,.result.selected .more,.more:focus-visible{opacity:1}.file-glyph,.symbol-box{width:24px;height:24px;border-radius:5px;display:inline-grid;place-items:center;flex:none}.g-PDF{background:var(--coral-bg);color:var(--coral)}.g-DOC{background:var(--blue-bg);color:var(--blue)}.g-XLS{background:var(--sheet-bg);color:var(--sheet)}.g-PPT,.g-IMG{background:var(--purple-bg);color:var(--purple)}.g-DIR{background:var(--amber-bg);color:var(--amber)}.g-ZIP{background:var(--sub);color:var(--muted)}
+.statusbar{height:39px;padding:0 15px 0 18px;flex:none;border-top:1px solid var(--line);background:var(--bar);display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11px;color:var(--muted)}.counters,.hints,.health,.keyitem,.badge,.hstack{display:flex;align-items:center}.counters,.health,.keyitem{gap:6px}.counters strong{font-weight:550;color:var(--ink);font-size:12px}.hints{gap:12px}.health{color:var(--sec);font-size:12px;padding:4px 2px;border-radius:4px}.health.amber,.amber-text{color:var(--amber)}.health.muted{color:var(--muted)}.health .ico{width:12px;height:12px}.dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:currentColor}.tiny-dot{width:3px;height:3px;border-radius:50%;background:var(--muted)}kbd{padding:2px 4px;border-radius:4px;border:1px solid var(--line);background:var(--paper);color:var(--sec);line-height:1.35;font-size:10px;white-space:nowrap}
+.feedback-empty{height:100%;min-height:135px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;text-align:center;padding:12px}.feedback-empty .symbol-box{width:46px;height:39px;border-radius:8px;background:var(--active);color:var(--accent)}.feedback-empty .symbol-box .ico{width:22px;height:22px}.feedback-empty.warn .symbol-box{background:var(--amber-bg);color:var(--amber)}.feedback-empty.error .symbol-box{background:var(--danger-bg);color:var(--danger)}h1,h2,h3,p{margin:0}.feedback-empty h2,.modal h2{font-size:17px;font-weight:650}.feedback-empty p,.modal p{font-size:12px;color:var(--sec)}.hstack{gap:8px}.feedback-empty .hstack{margin-top:3px}
+.menu-popup{position:fixed;z-index:30;min-width:142px;padding:5px;background:var(--paper);border:1px solid var(--line);border-radius:9px;box-shadow:var(--shadow-float);color:var(--ink)}.menu-popup button{display:flex;align-items:center;gap:9px;width:100%;padding:0 8px;height:28px;border-radius:5px;text-align:left;font-size:12px}.menu-popup button.active{background:var(--active);color:var(--active-ink)}.menu-popup .ico,.blank-icon{width:14px;height:14px;flex:none;color:var(--sec)}.menu-popup small{margin-left:auto;padding-left:15px;color:var(--muted);font:10px "DejaVu Sans Mono",monospace}.sep{margin:3px 4px;border-top:1px solid var(--faint)}
+.options-body{display:flex;flex:1;min-height:0}.side{flex:0 0 163px;background:var(--sub);border-right:1px solid var(--line);padding:17px 11px;display:flex;flex-direction:column;gap:4px}.side button{display:flex;align-items:center;gap:9px;height:34px;text-align:left;padding:0 12px;color:var(--sec);border-radius:6px}.side button.active{background:var(--active);color:var(--active-ink);font-weight:600}.option-content{flex:1;min-width:0;padding:14px 24px;overflow:auto;scrollbar-width:thin}.pageheading,.subhead,.folder-line,.setting-line,.opt-foot,.modal-foot,.modal-head,.modal-row,.toast{display:flex;align-items:center}.pageheading{height:39px;justify-content:space-between}.pageheading h2{font-size:19px;letter-spacing:-.5px}.badge{gap:5px;border-radius:5px;padding:3px 8px;color:var(--accent);background:var(--active);font-size:11px;font-weight:500;white-space:nowrap}.badge .dot{width:5px;height:5px}.badge.warn{color:var(--amber);background:var(--amber-bg)}.badge.quiet{color:var(--muted);background:var(--sub)}.stats{height:46px;background:var(--sub);border-radius:6px;display:flex;align-items:center}.stats span{flex:1;padding:0 10px;white-space:nowrap;font-size:11px;color:var(--muted)}.stats span+span{border-left:1px solid var(--line)}.stats b{font-size:13px;color:var(--ink);font-weight:550;margin-left:5px}.subhead{height:32px;justify-content:space-between;font-weight:550;color:var(--sec);font-size:12px}.folder-line{height:46px;padding:0 8px;gap:9px;border-bottom:1px solid var(--faint)}.stack{display:flex;flex-direction:column;gap:2px;min-width:0}.stack small{color:var(--muted);font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stack b{font-size:12px;font-weight:550}.index-actions{display:flex;gap:8px;align-items:center;padding:13px 0}.setting-line{min-height:55px;border-bottom:1px solid var(--faint);justify-content:space-between;gap:12px}.setting-line .stack small{font-size:11px}.setting-line .stack b{font-size:13px}.select-mini{background:var(--sub);border:1px solid var(--line);border-radius:5px;height:29px;min-width:115px;font-size:11px;padding:0 6px}.switch{width:34px;height:19px;border-radius:12px;background:var(--line);padding:3px;display:flex;align-items:center}.switch.on{background:var(--accent);justify-content:flex-end}.switch i{width:13px;height:13px;border-radius:50%;background:var(--paper)}.switch.on i{background:var(--on)}.switch:hover{outline:1px solid var(--accent)}.switch.on:hover{background:var(--accent)}.keys-row{height:33px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--faint);font-size:12px}.opt-foot,.modal-foot{background:var(--bar);border-top:1px solid var(--line);padding:0 17px;gap:8px;justify-content:flex-end}.opt-foot{height:49px;flex:none}.opt-foot small{margin-right:auto;color:var(--muted);font-size:11px}.options-window .chrome .mark{width:21px;height:21px}
+.layers{position:absolute;inset:0;pointer-events:none;z-index:16}.veil{position:absolute;inset:0;background:var(--overlay);display:grid;place-items:center;pointer-events:auto;padding:7px}.modal{max-height:100%;overflow:auto;max-width:100%;width:460px;background:var(--paper);border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow-float)}.modal-head{height:45px;justify-content:space-between;background:var(--bar);border-bottom:1px solid var(--line);padding:0 13px 0 18px;font-weight:600}.modal-inner{padding:15px 21px}.modal-row{min-height:31px;gap:8px;font-size:12px}.modal-row>span:first-child{width:96px;flex:none;color:var(--muted)}.modal-row>span:last-child{overflow-wrap:anywhere}.modal-foot{min-height:55px}.modal .titleline{display:flex;align-items:center;gap:12px;margin-bottom:9px}.titleline .file-glyph{width:35px;height:35px}.titleline .ico{width:21px;height:21px}.onboard{width:476px}.onboard .modal-inner{padding:20px 23px 12px}.intro{display:flex;align-items:center;gap:14px;margin-bottom:19px}.intro .mark{width:45px;height:45px}.intro h2{font-size:20px;margin:0 0 3px}.pick{height:49px;border-radius:6px;background:var(--sub);padding:0 12px;display:flex;gap:11px;align-items:center;margin:6px 0;cursor:pointer}.pick:has(input:checked){background:var(--active)}input[type=checkbox],input[type=radio]{accent-color:var(--accent)}.onboard .privacy{padding:8px 0 2px;display:flex;align-items:center;gap:7px;color:var(--sec);font-size:11px}.toast{position:absolute;bottom:46px;left:50%;transform:translateX(-50%);width:min(500px,95%);padding:9px 12px;gap:11px;background:var(--paper);border:1px solid var(--line);box-shadow:var(--shadow-float);border-radius:8px;pointer-events:auto}.toast>.ico{color:var(--accent);width:20px;height:20px}.toast.warn{border-color:var(--amber)}.toast.warn>.ico{color:var(--amber)}.toast .stack{flex:1}.toast .stack b{font-size:13px}.toast .stack small{font-size:11px}
+.tray{width:244px;background:var(--paper);border:1px solid var(--line);border-radius:11px;box-shadow:var(--shadow);padding:6px}.tray h2{padding:5px 8px 10px;display:flex;align-items:center;gap:8px;font-size:16px;border-bottom:1px solid var(--line)}.tray button{width:100%;height:39px;display:flex;align-items:center;gap:8px;padding:0 9px;border-radius:5px;text-align:left}.tray small{margin-left:auto;color:var(--muted)}.dde-top{display:flex;align-items:center;gap:12px;height:58px;padding:0 16px}.crumbs{background:var(--sub);border:1px solid var(--line);border-radius:6px;padding:7px 12px;flex:1;font-size:12px}.dde-body{display:flex;min-height:0;flex:1}.dde-body .side{flex-basis:155px}.dde-table{flex:1;overflow:auto}.dde-line{width:100%;display:grid;grid-template-columns:minmax(0,1fr) 16% 28%;height:38px;align-items:center;padding:0 15px;color:var(--sec);font-size:12px}.dde-line .name{padding:0}.dde-line.head{background:var(--sub);font-size:11px;height:30px}.dde-line.chosen{background:var(--active);box-shadow:inset 3px 0 var(--accent)}.dde-line .mono{font-size:11px}.dde-empty{padding:30px 15px;color:var(--muted)}
+
+::selection { color: var(--on); background: var(--accent); }
+.chrome { background: var(--bar); }
+.wordmark { color: var(--ink); font-weight: 700; }
+.health .dot { background: var(--accent); }
+.health.amber .dot, .health.muted .dot { background: currentColor; }
+.badge:not(.warn):not(.quiet) { color: var(--sec); background: var(--sub); }
+.badge:not(.warn):not(.quiet) .dot { background: var(--accent); }
+.side button.active { box-shadow: inset 3px 0 var(--accent); }
+.mark { flex: none; }
+
+@container(max-width:790px){.tablehead,.result{grid-template-columns:43% minmax(0,1fr) 12% 26px}.date,.th-date{display:none!important}.hints{display:none}.menubar button{padding:0 7px}}
+@container(max-width:640px){.tablehead,.result{grid-template-columns:46% minmax(0,1fr) 23px}.size,.th-size{display:none!important}.chrome{height:37px;padding-left:11px;gap:5px}.chrome .mark{width:22px;height:22px}.chrome .wordmark{font-size:15px}.chrome .divider{margin:0 4px}.chrome-actions .gear,.chrome-actions .divider{display:none}.menubar button{font-size:11px;padding:0 5px}.searchband{height:57px;padding:0 11px;gap:7px}.query,.type-button{height:36px}.type-button{width:110px;font-size:12px}.query input{font-size:14px}.tablehead{height:26px}.tablehead button:first-child{padding-left:43px}.result{height:30px}.filename{font-size:12px}.name{padding-left:12px;gap:7px}.file-glyph{width:20px;height:20px}.file-glyph .ico{width:14px;height:14px}.path{font-size:11px}.statusbar{height:29px;padding:0 11px}.hints{display:none}.statusbar,.health,.counters strong{font-size:10px}.side{flex-basis:111px;padding:12px 5px}.option-content{padding:10px}.stats span{padding:0 4px}.stats b{font-size:11px}.stats span{font-size:10px}.setting-line .stack small{white-space:normal}.dde-body .side{display:none}}
+@media(max-width:600px){.review{padding:9px 12px;gap:8px}.selectors{gap:5px}.review-note{font-size:10px}.stage{padding:12px 6px}.app-window,.options-window,.dde-window,.app-window.compact{width:calc(100vw - 12px)}.chrome .menubar button{padding:0 3px}.intro .mark{width:34px;height:34px}}@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute;overflow:hidden" aria-hidden="true"><defs>
+<symbol id="i-archive" viewBox="0 0 24 24">
+  <rect width="20" height="5" x="2" y="3" rx="1" />
+  <path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" />
+  <path d="M10 12h4" />
+</symbol>
+<symbol id="i-arrow-left" viewBox="0 0 24 24">
+  <path d="m12 19-7-7 7-7" />
+  <path d="M19 12H5" />
+</symbol>
+<symbol id="i-ban" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="m4.9 4.9 14.2 14.2" />
+</symbol>
+<symbol id="i-check" viewBox="0 0 24 24">
+  <path d="M20 6 9 17l-5-5" />
+</symbol>
+<symbol id="i-check-check" viewBox="0 0 24 24">
+  <path d="M18 6 7 17l-5-5" />
+  <path d="m22 10-7.5 7.5L13 16" />
+</symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24">
+  <path d="m6 9 6 6 6-6" />
+</symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24">
+  <path d="m9 18 6-6-6-6" />
+</symbol>
+<symbol id="i-chevron-up" viewBox="0 0 24 24">
+  <path d="m18 15-6-6-6 6" />
+</symbol>
+<symbol id="i-chevrons-up-down" viewBox="0 0 24 24">
+  <path d="m7 15 5 5 5-5" />
+  <path d="m7 9 5-5 5 5" />
+</symbol>
+<symbol id="i-circle-alert" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <line x1="12" x2="12" y1="8" y2="12" />
+  <line x1="12" x2="12.01" y1="16" y2="16" />
+</symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="m9 12 2 2 4-4" />
+</symbol>
+<symbol id="i-circle-help" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
+  <path d="M12 17h.01" />
+</symbol>
+<symbol id="i-circle-pause" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <line x1="10" x2="10" y1="15" y2="9" />
+  <line x1="14" x2="14" y1="15" y2="9" />
+</symbol>
+<symbol id="i-clipboard" viewBox="0 0 24 24">
+  <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+</symbol>
+<symbol id="i-clock" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <polyline points="12 6 12 12 16 14" />
+</symbol>
+<symbol id="i-cog" viewBox="0 0 24 24">
+  <path d="M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z" />
+  <path d="M12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z" />
+  <path d="M12 2v2" />
+  <path d="M12 22v-2" />
+  <path d="m17 20.66-1-1.73" />
+  <path d="M11 10.27 7 3.34" />
+  <path d="m20.66 17-1.73-1" />
+  <path d="m3.34 7 1.73 1" />
+  <path d="M14 12h8" />
+  <path d="M2 12h2" />
+  <path d="m20.66 7-1.73 1" />
+  <path d="m3.34 17 1.73-1" />
+  <path d="m17 3.34-1 1.73" />
+  <path d="m11 13.73-4 6.93" />
+</symbol>
+<symbol id="i-copy" viewBox="0 0 24 24">
+  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+</symbol>
+<symbol id="i-corner-down-left" viewBox="0 0 24 24">
+  <polyline points="9 10 4 15 9 20" />
+  <path d="M20 4v7a4 4 0 0 1-4 4H4" />
+</symbol>
+<symbol id="i-ellipsis" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="1" />
+  <circle cx="19" cy="12" r="1" />
+  <circle cx="5" cy="12" r="1" />
+</symbol>
+<symbol id="i-external-link" viewBox="0 0 24 24">
+  <path d="M15 3h6v6" />
+  <path d="M10 14 21 3" />
+  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6" />
+</symbol>
+<symbol id="i-eye-off" viewBox="0 0 24 24">
+  <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+  <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+  <path d="m2 2 20 20" />
+</symbol>
+<symbol id="i-file" viewBox="0 0 24 24">
+  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+</symbol>
+<symbol id="i-file-search" viewBox="0 0 24 24">
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="M4.268 21a2 2 0 0 0 1.727 1H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v3" />
+  <path d="m9 18-1.5-1.5" />
+  <circle cx="5" cy="14" r="3" />
+</symbol>
+<symbol id="i-file-text" viewBox="0 0 24 24">
+  <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+  <path d="M14 2v4a2 2 0 0 0 2 2h4" />
+  <path d="M10 9H8" />
+  <path d="M16 13H8" />
+  <path d="M16 17H8" />
+</symbol>
+<symbol id="i-files" viewBox="0 0 24 24">
+  <path d="M20 7h-3a2 2 0 0 1-2-2V2" />
+  <path d="M9 18a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h7l4 4v10a2 2 0 0 1-2 2Z" />
+  <path d="M3 7.6v12.8A1.6 1.6 0 0 0 4.6 22h9.8" />
+</symbol>
+<symbol id="i-folder" viewBox="0 0 24 24">
+  <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+</symbol>
+<symbol id="i-folder-open" viewBox="0 0 24 24">
+  <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
+</symbol>
+<symbol id="i-folder-search" viewBox="0 0 24 24">
+  <path d="M10.7 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4.1" />
+  <path d="m21 21-1.9-1.9" />
+  <circle cx="17" cy="17" r="3" />
+</symbol>
+<symbol id="i-hard-drive" viewBox="0 0 24 24">
+  <line x1="22" x2="2" y1="12" y2="12" />
+  <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z" />
+  <line x1="6" x2="6.01" y1="16" y2="16" />
+  <line x1="10" x2="10.01" y1="16" y2="16" />
+</symbol>
+<symbol id="i-image" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+  <circle cx="9" cy="9" r="2" />
+  <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+</symbol>
+<symbol id="i-info" viewBox="0 0 24 24">
+  <circle cx="12" cy="12" r="10" />
+  <path d="M12 16v-4" />
+  <path d="M12 8h.01" />
+</symbol>
+<symbol id="i-keyboard" viewBox="0 0 24 24">
+  <path d="M10 8h.01" />
+  <path d="M12 12h.01" />
+  <path d="M14 8h.01" />
+  <path d="M16 12h.01" />
+  <path d="M18 8h.01" />
+  <path d="M6 8h.01" />
+  <path d="M7 16h10" />
+  <path d="M8 12h.01" />
+  <rect width="20" height="16" x="2" y="4" rx="2" />
+</symbol>
+<symbol id="i-link" viewBox="0 0 24 24">
+  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+</symbol>
+<symbol id="i-list" viewBox="0 0 24 24">
+  <path d="M3 12h.01" />
+  <path d="M3 18h.01" />
+  <path d="M3 6h.01" />
+  <path d="M8 12h13" />
+  <path d="M8 18h13" />
+  <path d="M8 6h13" />
+</symbol>
+<symbol id="i-list-check" viewBox="0 0 24 24">
+  <path d="M11 18H3" />
+  <path d="m15 18 2 2 4-4" />
+  <path d="M16 12H3" />
+  <path d="M16 6H3" />
+</symbol>
+<symbol id="i-list-filter" viewBox="0 0 24 24">
+  <path d="M3 6h18" />
+  <path d="M7 12h10" />
+  <path d="M10 18h4" />
+</symbol>
+<symbol id="i-lock" viewBox="0 0 24 24">
+  <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+</symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24">
+  <path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0" />
+  <circle cx="12" cy="10" r="3" />
+</symbol>
+<symbol id="i-minus" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+</symbol>
+<symbol id="i-music" viewBox="0 0 24 24">
+  <path d="M9 18V5l12-2v13" />
+  <circle cx="6" cy="18" r="3" />
+  <circle cx="18" cy="16" r="3" />
+</symbol>
+<symbol id="i-panel-top" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+  <path d="M3 9h18" />
+</symbol>
+<symbol id="i-pause" viewBox="0 0 24 24">
+  <rect x="14" y="4" width="4" height="16" rx="1" />
+  <rect x="6" y="4" width="4" height="16" rx="1" />
+</symbol>
+<symbol id="i-play" viewBox="0 0 24 24">
+  <polygon points="6 3 20 12 6 21 6 3" />
+</symbol>
+<symbol id="i-plus" viewBox="0 0 24 24">
+  <path d="M5 12h14" />
+  <path d="M12 5v14" />
+</symbol>
+<symbol id="i-presentation" viewBox="0 0 24 24">
+  <path d="M2 3h20" />
+  <path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3" />
+  <path d="m7 21 5-5 5 5" />
+</symbol>
+<symbol id="i-refresh-cw" viewBox="0 0 24 24">
+  <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+  <path d="M21 3v5h-5" />
+  <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+  <path d="M8 16H3v5" />
+</symbol>
+<symbol id="i-rotate-ccw" viewBox="0 0 24 24">
+  <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+  <path d="M3 3v5h5" />
+</symbol>
+<symbol id="i-search" viewBox="0 0 24 24">
+  <circle cx="11" cy="11" r="8" />
+  <path d="m21 21-4.3-4.3" />
+</symbol>
+<symbol id="i-search-x" viewBox="0 0 24 24">
+  <path d="m13.5 8.5-5 5" />
+  <path d="m8.5 8.5 5 5" />
+  <circle cx="11" cy="11" r="8" />
+  <path d="m21 21-4.3-4.3" />
+</symbol>
+<symbol id="i-settings" viewBox="0 0 24 24">
+  <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
+  <circle cx="12" cy="12" r="3" />
+</symbol>
+<symbol id="i-settings-2" viewBox="0 0 24 24">
+  <path d="M20 7h-9" />
+  <path d="M14 17H5" />
+  <circle cx="17" cy="17" r="3" />
+  <circle cx="7" cy="7" r="3" />
+</symbol>
+<symbol id="i-sheet" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+  <line x1="3" x2="21" y1="9" y2="9" />
+  <line x1="3" x2="21" y1="15" y2="15" />
+  <line x1="9" x2="9" y1="9" y2="21" />
+  <line x1="15" x2="15" y1="9" y2="21" />
+</symbol>
+<symbol id="i-sliders-horizontal" viewBox="0 0 24 24">
+  <line x1="21" x2="14" y1="4" y2="4" />
+  <line x1="10" x2="3" y1="4" y2="4" />
+  <line x1="21" x2="12" y1="12" y2="12" />
+  <line x1="8" x2="3" y1="12" y2="12" />
+  <line x1="21" x2="16" y1="20" y2="20" />
+  <line x1="12" x2="3" y1="20" y2="20" />
+  <line x1="14" x2="14" y1="2" y2="6" />
+  <line x1="8" x2="8" y1="10" y2="14" />
+  <line x1="16" x2="16" y1="18" y2="22" />
+</symbol>
+<symbol id="i-square" viewBox="0 0 24 24">
+  <rect width="18" height="18" x="3" y="3" rx="2" />
+</symbol>
+<symbol id="i-square-mouse-pointer" viewBox="0 0 24 24">
+  <path d="M12.034 12.681a.498.498 0 0 1 .647-.647l9 3.5a.5.5 0 0 1-.033.943l-3.444 1.068a1 1 0 0 0-.66.66l-1.067 3.443a.5.5 0 0 1-.943.033z" />
+  <path d="M21 11V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h6" />
+</symbol>
+<symbol id="i-text-cursor-input" viewBox="0 0 24 24">
+  <path d="M5 4h1a3 3 0 0 1 3 3 3 3 0 0 1 3-3h1" />
+  <path d="M13 20h-1a3 3 0 0 1-3-3 3 3 0 0 1-3 3H5" />
+  <path d="M5 16H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h1" />
+  <path d="M13 8h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7" />
+  <path d="M9 7v10" />
+</symbol>
+<symbol id="i-trash-2" viewBox="0 0 24 24">
+  <path d="M3 6h18" />
+  <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />
+  <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />
+  <line x1="10" x2="10" y1="11" y2="17" />
+  <line x1="14" x2="14" y1="11" y2="17" />
+</symbol>
+<symbol id="i-tree-deciduous" viewBox="0 0 24 24">
+  <path d="M8 19a4 4 0 0 1-2.24-7.32A3.5 3.5 0 0 1 9 6.03V6a3 3 0 1 1 6 0v.04a3.5 3.5 0 0 1 3.24 5.65A4 4 0 0 1 16 19Z" />
+  <path d="M12 19v3" />
+</symbol>
+<symbol id="i-triangle-alert" viewBox="0 0 24 24">
+  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />
+  <path d="M12 9v4" />
+  <path d="M12 17h.01" />
+</symbol>
+<symbol id="i-video" viewBox="0 0 24 24">
+  <path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5" />
+  <rect x="2" y="6" width="14" height="12" rx="2" />
+</symbol>
+<symbol id="i-x" viewBox="0 0 24 24">
+  <path d="M18 6 6 18" />
+  <path d="m6 6 12 12" />
+</symbol></defs></svg>
+<!-- Lucide 0.468.0
+ISC License
+
+Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT). All other copyright (c) for Lucide are held by Lucide Contributors 2022.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+-->
+<header class="review"><div class="review-title">SlothFind <span>桌面交互原型</span></div><div class="selectors">
+<label>场景 <select id="scene" aria-label="评审场景"></select></label>
+<label>外观 <select id="review-theme"><option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option></select></label>
+<label>窗口 <select id="review-size"><option value="normal">960 × 485</option><option value="compact">600 × 300</option></select></label>
+<a class="link" href="SlothFind-钴蓝版.fig" download>下载分层设计稿 ↓</a>
+</div></header>
+<main class="stage" id="host" aria-label="SlothFind 示例窗口"></main>
+<p class="review-note">示例文件位于原型内。可输入文件名、使用快捷键，并在模拟文件管理器里查看定位和粘贴结果。</p>
+<div id="menus"></div><div id="announce" class="only-sr" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+const rootPath = "/home/lin";
+const samples = [
+  ["a1","2026 年度工作报告.pdf","/home/lin/文档/年度归档",2516582,"2.4 MB","2026-12-09 16:42","PDF"],
+  ["a2","2026 年度工作报告.pdf","/home/lin/项目/青屿/交付",2936013,"2.8 MB","2026-12-07 09:18","PDF"],
+  ["a3","Q4 项目进度报告.docx","/home/lin/文档/项目周会",188416,"184 KB","2026-12-08 14:05","DOC"],
+  ["a4","产品调研报告.pptx","/home/lin/项目/青屿/调研",6396314,"6.1 MB","2026-12-06 11:30","PPT"],
+  ["a5","季度成本报告.xlsx","/home/lin/文档/财务",335872,"328 KB","2026-12-05 17:56","XLS"],
+  ["a6","年度报告附件","/home/lin/文档/年度归档",null,"—","2026-12-04 10:12","DIR"],
+  ["a7","项目周报告.docx","/home/lin/下载/会议材料",98304,"96 KB","2026-12-03 15:47","DOC"],
+  ["a8","项目验收报告.pdf","/home/lin/项目/青屿/验收",1782579,"1.7 MB","2026-12-02 08:53","PDF"],
+  ["b1","会议纪要.docx","/home/lin/文档/项目周会",73728,"72 KB","2026-12-10 09:30","DOC"],
+  ["b2","参考图片.png","/home/lin/图片",1363149,"1.3 MB","2026-12-08 15:10","IMG"],
+  ["b3","合同归档.zip","/home/lin/文档/年度归档",4823449,"4.6 MB","2026-12-06 12:14","ZIP"],
+  ["b4","交付清单.xlsx","/home/lin/项目/青屿/交付",131072,"128 KB","2026-12-08 10:21","XLS"],
+  ["b5","签收记录.docx","/home/lin/项目/青屿/交付",88064,"86 KB","2026-12-08 11:19","DOC"]
+].map(([id,name,path,bytes,size,date,type])=>({id,name,path,bytes,size,date,type}));
+const types=["全部类型","文件","文件夹","文档","图片","音频","视频","压缩包"];
+const symbols={PDF:"file-text",DOC:"file-text",XLS:"sheet",PPT:"presentation",DIR:"folder",IMG:"image",ZIP:"archive"};
+const tabs=[["常规","settings"],["索引","hard-drive"],["搜索","search"],["快捷键","keyboard"]];
+const shortcuts=[["聚焦搜索框","Ctrl+F"],["打开选中项","Enter"],["在父目录中定位","Ctrl+Enter"],["复制文件引用","Ctrl+C"],["复制完整路径","Ctrl+Shift+C"],["查看属性","Alt+Enter"],["打开选项","Ctrl+P"],["隐藏窗口或返回搜索框","Esc"]];
+const scenes=[["main","搜索结果"],["first","首次使用"],["build","建立索引"],["multi","多项选择"],["index","索引选项"],["partial","覆盖不完整"],["empty","无匹配"],["invalid","查询错误"],["paused","索引已暂停"],["stale","文件已变化"],["degrade","定位降级"],["wait","等待文件管理器"],["checking","正在校验"],["target","粘贴目标目录"],["tray","托盘菜单"]];
+const menuLists={file:[["open","打开","external-link","Enter"],["reveal","在父目录中定位","folder-open","Ctrl+Enter"],["props","属性","info","Alt+Enter"],null,["hide","隐藏窗口","panel-top","Esc"],["quit","退出","x","Ctrl+Q"]],edit:[["copy","复制文件","copy","Ctrl+C"],["path","复制完整路径","link","Ctrl+Shift+C"],null,["all","全选","check-check","Ctrl+A"]],view:[["sort-name","按名称排序","file"],["sort-date","按修改时间排序","clock"],null,["case","区分大小写","text-cursor-input","Ctrl+I"],["match-path","匹配完整路径","folder-search","Ctrl+U"]],tools:[["index","索引范围","hard-drive"],["verify","手动校验","refresh-cw"],["pause","暂停或恢复索引","pause"],null,["settings","选项","settings","Ctrl+P"]],help:[["syntax","查询语法","file-search"],["keys","快捷键","keyboard"]],context:[["open","打开","external-link","Enter"],["reveal","在父目录中定位","folder-open","Ctrl+Enter"],null,["copy","复制文件","copy","Ctrl+C"],["path","复制完整路径","link","Ctrl+Shift+C"],["name","复制名称","file"],["parent","复制所在目录路径","folder"],null,["props","属性","info","Alt+Enter"]]};
+const s={scene:"main",view:"main",modal:"",tab:"索引",q:"报告",kind:"全部类型",status:"实时监听",sort:"name",desc:false,sel:new Set(["a2"]),anchor:"a2",compact:false,theme:"light",max:false,toast:null,removed:new Set(),roots:[rootPath,"/mnt/资料"],exclude:[rootPath+"/文档/临时"],clip:[],clipKind:"",pasted:[],folder:"",located:"",file:null,toRemove:null,chooseType:"root",firstRoots:new Set([rootPath]),bad:false,building:false,paused:false,checking:false,prefs:{login:false,tray:true,remember:true,case:false,path:false,history:false}};
+const host=document.querySelector("#host"), menus=document.querySelector("#menus"), ann=document.querySelector("#announce");
+let toastTimer=0, indexTimer=0, composing=false, menuFocus=null;
+const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const svg=n=>'<svg class="ico" aria-hidden="true"><use href="#i-'+esc(n)+'"/></svg>';
+const mark = () => "<svg class=\"mark\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 48 48\" aria-hidden=\"true\">\n<rect x=\"1\" y=\"1\" width=\"46\" height=\"46\" rx=\"12\" fill=\"#3153C9\"/>\n<path d=\"M8 9.5h10M10.5 13h4.5\" fill=\"none\" stroke=\"#E9EDFF\" stroke-width=\"2\" stroke-linecap=\"round\"/>\n<path d=\"M8 28.6c0-9.8 6.6-17.7 16-17.7s16 7.9 16 17.7c0 7.9-6.8 13-16 13S8 36.5 8 28.6Z\" fill=\"#FFF4E4\"/>\n<path d=\"M12.2 30.7c-1.5-2.7-1.1-7.2 1.1-10.6 2.1-3.3 5.5-4.2 7.4-2.1 2 2.2 1.4 5.1-1.1 7.7l-4.4 4.1c-1.4 1.2-2.4 1.7-3 .9ZM35.8 30.7c1.5-2.7 1.1-7.2-1.1-10.6-2.1-3.3-5.5-4.2-7.4-2.1-2 2.2-1.4 5.1 1.1 7.7l4.4 4.1c1.4 1.2 2.4 1.7 3 .9Z\" fill=\"#293867\"/>\n<circle cx=\"17.7\" cy=\"22.4\" r=\"1.7\" fill=\"#FFF4E4\"/><circle cx=\"30.3\" cy=\"22.4\" r=\"1.7\" fill=\"#FFF4E4\"/>\n<path d=\"M21 27.4c.7-1.4 5.3-1.4 6 0 .6 1.2-1.2 3.2-3 3.2s-3.6-2-3-3.2Z\" fill=\"#AE664B\"/></svg>";
+const button=(a,t,cls="",ico="")=>'<button type="button" data-act="'+esc(a)+'" class="btn '+cls+'">'+(ico?svg(ico):"")+esc(t)+'</button>';
+const ib=(a,title,ico,cls="")=>'<button type="button" data-act="'+esc(a)+'" class="iconbtn '+cls+'" aria-label="'+esc(title)+'" title="'+esc(title)+'">'+svg(ico)+'</button>';
+const glyph=t=>'<span class="file-glyph g-'+esc(t)+'">'+svg(symbols[t]||"file")+'</span>';
+const key=t=>'<kbd>'+esc(t)+'</kbd>';
+const dot='<i class="dot" aria-hidden="true"></i>';
+const textCompare=(a,b)=>a<b?-1:a>b?1:0;
+const within=(path,root)=>path===root||path.startsWith(root+"/");
+function currentFiles(){let docs=samples.filter(f=>!s.removed.has(f.id)&&s.roots.some(root=>within(f.path,root))&&!s.exclude.some(root=>within(f.path+"/"+f.name,root)));return s.building?docs.slice(0,5):docs;}
+function selectedFiles(){return results().items.filter(f=>s.sel.has(f.id));}
+function typeMatches(f,k){return k==="全部类型"||k==="文件"&&f.type!=="DIR"||k==="文件夹"&&f.type==="DIR"||k==="文档"&&["PDF","XLS","PPT","DOC"].includes(f.type)||k==="图片"&&f.type==="IMG"||k==="压缩包"&&f.type==="ZIP";}
+function normalized(txt,exact){txt=txt.normalize("NFC");return exact?txt:txt.toLowerCase().replace(/ß/g,"ss");}
+function termMatcher(token,literal){
+  const lc=token.toLowerCase();
+  if(!literal&&lc.startsWith("ext:")){const exts=lc.slice(4).split(";");return f=>f.type!=="DIR"&&exts.includes(f.name.split(".").pop().toLowerCase());}
+  if(!literal&&lc.startsWith("size:")){const m=/^size:(>=|<=|>|<|=)?(\d+)(kb|mb|gb)?$/i.exec(token);if(!m)throw Error("大小条件无效，可使用 size:>1mb。");const n=Number(m[2])*({kb:1024,mb:1048576,gb:1073741824}[m[3]?.toLowerCase()]||1);return f=>f.bytes!==null&&({">":f.bytes>n,"<":f.bytes<n,">=":f.bytes>=n,"<=":f.bytes<=n,"=":f.bytes===n}[m[1]||"="]);}
+  if(!literal&&lc.startsWith("dm:")){const v=lc.slice(3),day=v==="today"?"2026-12-10":v;if(!/^\d{4}-\d{2}-\d{2}$/.test(day))throw Error("日期条件无效，可使用 dm:2026-12-09。");return f=>f.date.slice(0,10)===day;}
+  let role="",word=token;
+  if(!literal){const m=/^(case|path|wfn|file|folder):(.*)$/i.exec(token);if(m){role=m[1].toLowerCase();word=m[2];}}
+  const exact=s.prefs.case||role==="case",needle=normalized(word,exact);
+  const full=role==="path"||word.includes("/")||s.prefs.path&&role!=="wfn";
+  let wildcard=null;
+  if(!literal&&/[*?]/.test(word)){const pattern=[...needle].map(c=>c==="*"?"[^/]*":c==="?"?"[^/]":/[\\^$.*+?()[\]{}|]/.test(c)?"\\"+c:c).join("");wildcard=new RegExp("^"+pattern+"$","u");}
+  return f=>{if(role==="file"&&f.type==="DIR"||role==="folder"&&f.type!=="DIR")return false;const hay=normalized(full?f.path+"/"+f.name:f.name,exact);return wildcard?wildcard.test(hay):role==="wfn"?hay===needle:hay.includes(needle);};
+}
+function queryMatcher(raw){
+  const tokens=[];let i=0;
+  while(i<raw.length){
+    const c=raw[i];if(/\s/.test(c)){i++;continue;}
+    if(c==='"'){let word="",closed=false;const pos=i++;
+      while(i<raw.length){if(raw[i]!=='"'){word+=raw[i++];continue;}i++;if(raw[i]==='"'){word+='"';i++;continue;}closed=true;break;}
+      if(!closed)throw Error("第 "+(pos+1)+" 个字符处的双引号缺少配对，请补上引号后再查找。");tokens.push({kind:"term",fn:termMatcher(word,true)});continue;}
+    if("!|<>".includes(c)){tokens.push({kind:c});i++;continue;}
+    const start=i;if(raw.slice(i,i+5).toLowerCase()==="size:"){i+=5;if(/[<>]/.test(raw[i]||""))i++;if(raw[i]==="=")i++;}
+    while(i<raw.length&&!/[\s!|<>"]/.test(raw[i]))i++;
+    tokens.push({kind:"term",fn:termMatcher(raw.slice(start,i),false)});
+  }
+  let at=0;const kind=()=>tokens[at]?.kind;
+  function unary(){const t=tokens[at++];if(!t)throw Error("查询条件缺少关键词。");if(t.kind==="term")return t.fn;if(t.kind==="!"){const f=unary();return x=>!f(x);}if(t.kind==="<"){const f=and();if(kind()!==">")throw Error("分组缺少配对的右尖括号。");at++;return f;}throw Error("请检查运算符两侧的关键词。");}
+  function or(){const list=[unary()];while(kind()==="|"){at++;list.push(unary());}return f=>list.some(test=>test(f));}
+  function and(){const list=[or()];while(at<tokens.length&&kind()!==">")list.push(or());return f=>list.every(test=>test(f));}
+  if(!tokens.length)return ()=>true;const match=and();if(at!==tokens.length)throw Error("分组标记未配对。");return match;
+}
+function results(){
+  try{const test=queryMatcher(s.q),items=currentFiles().filter(f=>typeMatches(f,s.kind)&&test(f));
+    items.sort((a,b)=>{const tie=textCompare(a.name,b.name)||textCompare(a.path,b.path)||textCompare(a.id,b.id);if(s.sort==="bytes"&&(a.bytes===null||b.bytes===null))return a.bytes===b.bytes?tie:a.bytes===null?1:-1;const av=s.sort==="name"?normalized(a.name,false):a[s.sort],bv=s.sort==="name"?normalized(b.name,false):b[s.sort];return textCompare(av,bv)*(s.desc?-1:1)||tie;});return {items,error:""};
+  }catch(e){return {items:[],error:e.message};}
+}
+function highlight(name){if(!s.q.trim()||!name.toLowerCase().includes(s.q.trim().toLowerCase()))return esc(name);const i=name.toLowerCase().indexOf(s.q.trim().toLowerCase()),l=s.q.trim().length;return esc(name.slice(0,i))+"<mark>"+esc(name.slice(i,i+l))+"</mark>"+esc(name.slice(i+l));}
+function health(){return s.paused?"已暂停":s.checking?"校验中":s.bad?"部分覆盖":s.building?"建立中":"实时监听";}
+function badge(value){const cl=value==="部分覆盖"?"warn":value==="已暂停"?"quiet":"";return '<span class="badge '+cl+'">'+dot+esc(value)+'</span>';}
+function alertText(msg){ann.textContent="";requestAnimationFrame(()=>{ann.textContent=msg;});}
+function inform(title,detail,icon="circle-check",warn=false,action=""){s.toast={title,detail,icon,warn,action};clearTimeout(toastTimer);renderLayers();alertText(title);toastTimer=setTimeout(()=>{s.toast=null;renderLayers();},5500);}
+function clearSelection(){s.sel.clear();s.anchor="";}
+function stopTimers(){clearTimeout(toastTimer);clearTimeout(indexTimer);s.toast=null;}
+function focusSearch(select=false){requestAnimationFrame(()=>{const input=document.querySelector("#query");if(input){input.focus({preventScroll:true});if(select)input.select();}});}
+function renderParts(){if(s.view==="main"){const r=results();renderRows(r);document.querySelector(".query")?.classList.toggle("invalid",!!r.error);const clear=document.querySelector('[data-act="clear"]');if(clear)clear.hidden=!s.q;const t=document.querySelector("#current-type");if(t)t.textContent=s.kind;renderFooter(r);}renderLayers();}
+
+
+function chrome(kind="main"){
+  if(kind==="settings")return '<header class="chrome">'+mark()+'<b>SlothFind 选项</b><i class="spacer"></i>'+ib("home","关闭选项","x","close")+'</header>';
+  if(kind==="dde")return '<header class="chrome">'+svg("folder")+'<b>文件管理器</b><i class="spacer"></i>'+ib("hide","最小化","minus")+ib("maximize","最大化","square")+ib("home","返回 SlothFind","x","close")+'</header>';
+  const nav=[["file","文件"],["edit","编辑"],["view","查看"],["tools","工具"],["help","帮助"]].map(([id,label])=>'<button type="button" data-act="menu-'+id+'" aria-haspopup="menu">'+label+'</button>').join("");
+  return '<header class="chrome">'+mark()+'<strong class="wordmark">SlothFind</strong><i class="divider"></i><nav aria-label="应用菜单" class="menubar">'+nav+'</nav><i class="spacer"></i><div class="chrome-actions">'+ib("index","打开索引选项","settings","gear")+'<i class="divider"></i>'+ib("hide","最小化","minus")+ib("maximize","最大化或还原","square")+ib("close-window","关闭窗口","x","close")+'</div></header>';
+}
+function tableHead(){return '<div class="tablehead" role="row">'+[["name","名称",""],["path","父目录",""],["bytes","大小","th-size numeric"],["date","修改时间","th-date"]].map(([k,l,c])=>'<button type="button" role="columnheader" aria-sort="'+(k!==s.sort?"none":s.desc?"descending":"ascending")+'" data-act="sort-'+k+'" class="'+c+'">'+l+(k===s.sort?svg(s.desc?"chevron-down":"chevron-up"):"")+'</button>').join("")+'<span></span></div>';}
+function renderMain(){return '<section class="app-window '+(s.compact?"compact ":"")+(s.max?"maximized":"")+'" aria-label="SlothFind 主窗口">'+chrome()+'<div class="searchband"><label class="query">'+svg("search")+'<input id="query" type="text" autocomplete="off" spellcheck="false" aria-label="搜索文件或文件夹" placeholder="搜索文件或文件夹" value="'+esc(s.q)+'">'+ib("clear","清空查询","x")+'</label><button type="button" data-act="types" class="type-button" aria-haspopup="menu">'+svg("list-filter")+'<span id="current-type">'+esc(s.kind)+'</span><span class="arrow">'+svg("chevron-down")+'</span></button></div>'+tableHead()+'<div class="results" id="results" role="listbox" tabindex="0" aria-label="文件结果" aria-multiselectable="true"></div><footer id="status" class="statusbar"></footer><div class="layers"></div></section>';}
+function renderRows(data){const el=document.querySelector("#results");if(!el)return;
+  if(!data.items.length){let title="没有匹配的文件",detail="试试其他关键词，或清除当前筛选。",actions=button("clear-filters","清除筛选"),sym="search-x",tone="";
+    if(data.error){title=s.q.includes('"')&&data.error.includes("引号")?"查询中的引号未闭合":"查询格式有误";detail=data.error;actions=button("fix-query","返回搜索框");sym="text-cursor-input";tone="error";}
+    else if(s.bad){title="已收录范围内无匹配";detail="1 个目录暂时无法读取，其他目录仍可查找。";actions=button("coverage","查看覆盖范围")+button("clear","清空查询");sym="folder-search";tone="warn";}
+    else if(s.kind!=="全部类型"){title="没有匹配的"+s.kind;actions=button("clear-type","清除筛选");}
+    else if(!s.roots.length){title="尚未设置查找范围";detail="添加一个本地目录以开始收录文件名。";actions=button("index","设置索引范围");}
+    el.innerHTML=s.modal==="first"?"":'<div class="feedback-empty '+tone+'"><span class="symbol-box">'+svg(sym)+'</span><h2>'+esc(title)+'</h2><p>'+esc(detail)+'</p><div class="hstack">'+actions+'</div></div>';return;}
+  el.innerHTML=data.items.map(f=>'<div role="option" aria-selected="'+s.sel.has(f.id)+'" data-id="'+esc(f.id)+'" id="item-'+esc(f.id)+'" class="result '+(s.sel.has(f.id)?"selected":"")+'"><span class="name">'+glyph(f.type)+'<span class="filename" title="'+esc(f.name)+'">'+highlight(f.name)+'</span></span><span class="path" title="'+esc(f.path)+'">'+esc(f.path)+'</span><span class="size">'+esc(f.size)+'</span><span class="date">'+esc(f.date)+'</span>'+ib("more","文件操作","ellipsis","more")+'</div>').join("");
+  if(s.sel.has(s.anchor))el.setAttribute("aria-activedescendant","item-"+s.anchor);else el.removeAttribute("aria-activedescendant");
+}
+function renderFooter(data){const el=document.querySelector("#status");if(!el)return;const count=data.items.length,v=health();const cl=s.bad&&!s.paused?"amber":s.paused?"muted":"";const qty=s.building?"已收录 "+currentFiles().length+" 项，仍在建立索引":count+" 项结果";el.innerHTML='<span class="counters"><strong>'+qty+'</strong>'+(s.sel.size?'<i class="tiny-dot"></i>已选 '+s.sel.size+' 项':"")+'</span>'+(s.sel.size?'<span class="hints">'+[["Enter","打开"],["Ctrl+Enter","定位"],["Ctrl+C","复制"]].map(([a,b])=>'<span class="keyitem">'+key(a)+b+'</span>').join("")+'</span>':"")+'<button type="button" data-act="'+(s.bad?"coverage":"index")+'" class="health '+cl+'">'+dot+v+svg("chevron-right")+'</button>';}
+function switchLine(id,title,detail){const on=!!s.prefs[id];return '<div class="setting-line"><div class="stack"><b>'+title+'</b><small>'+detail+'</small></div><button role="switch" aria-label="'+title+'" aria-checked="'+on+'" class="switch '+(on?"on":"")+'" data-act="toggle-'+id+'"><i></i></button></div>';}
+function selectLine(label,detail,id,values,current){return '<label class="setting-line"><span class="stack"><b>'+label+'</b><small>'+detail+'</small></span><select class="select-mini" id="'+id+'">'+values.map(([v,l])=>'<option value="'+v+'" '+(v===current?"selected":"")+'>'+l+'</option>').join("")+'</select></label>';}
+function folderLine(path,excluded){const label=path===rootPath?"个人主目录":path==="/mnt/资料"?"资料盘":path.slice(path.lastIndexOf("/")+1);const v=s.paused?"已暂停":s.checking?"校验中":s.bad&&path==="/mnt/资料"?"部分覆盖":"实时监听";return '<div class="folder-line" data-path="'+esc(path)+'" data-group="'+(excluded?"exclude":"roots")+'">'+glyph("DIR")+'<span class="stack"><b>'+esc(label)+'</b><small>'+esc(path)+'</small></span><i class="spacer"></i>'+(!excluded?badge(v):"")+(path==="/mnt/资料"&&!excluded?ib("folder-detail","目录详情","chevron-right"):"")+ib("remove-root","移出这一目录","x")+'</div>';}
+function indexPanel(){const n=s.roots.length===0?"0":s.roots.length===1?"18,712":"26,480";return '<div class="stats"><span>已收录<b>'+n+' 项</b></span><span>监听目录<b>'+(s.paused||!s.roots.length?"0":s.roots.length===1?"876":"1,204")+'</b></span><span>最近校验<b>今天 10:18</b></span></div><div class="subhead">包含目录'+button("add-root","添加目录","sm","plus")+'</div>'+s.roots.map(p=>folderLine(p,false)).join("")+'<div class="subhead">排除目录'+button("add-exclude","添加排除","sm","plus")+'</div>'+s.exclude.map(p=>folderLine(p,true)).join("")+'<div class="index-actions">'+button("verify","手动校验","","refresh-cw")+button("pause",s.paused?"恢复索引":"暂停索引","",s.paused?"play":"pause")+'</div>';}
+function renderOptions(){const pageTitle={"常规":"常规设置","索引":"索引范围","搜索":"搜索设置","快捷键":"键盘快捷键"}[s.tab];let content="";
+  if(s.tab==="索引")content=indexPanel();
+  if(s.tab==="常规")content=selectLine("外观","跟随系统明暗，也可固定为浅色或深色。","option-theme",[["system","跟随系统"],["light","浅色"],["dark","深色"]],s.theme)+switchLine("login","登录时启动","登录桌面后在托盘运行。")+switchLine("tray","关闭窗口时隐藏到托盘","有托盘时继续接收文件变化。")+switchLine("remember","记住窗口位置和列宽","下次打开时恢复当前布局。");
+  if(s.tab==="搜索")content=switchLine("case","区分大小写","默认使用 Unicode 大小写折叠。")+switchLine("path","匹配完整路径","关闭时，普通关键词只匹配末级名称。")+switchLine("history","记录搜索历史","原型中的开关仅用来演示此设置。")+selectLine("默认排序","同名文件再按父目录区分。","option-sort",[["name","名称升序"],["date","修改时间降序"]],s.sort==="date"?"date":"name");
+  if(s.tab==="快捷键")content=shortcuts.map(([t,k])=>'<div class="keys-row">'+t+key(k)+'</div>').join("");
+  const side=tabs.map(([t,ico])=>'<button type="button" data-act="tab" data-tab="'+t+'" class="'+(s.tab===t?"active":"")+'" aria-current="'+(s.tab===t?"page":"false")+'">'+svg(ico)+t+'</button>').join("");
+  return '<section class="options-window" aria-label="选项">'+chrome("settings")+'<div class="options-body"><nav class="side" aria-label="选项类别">'+side+'</nav><div class="option-content"><div class="pageheading"><h2>'+pageTitle+'</h2>'+(s.tab==="索引"?badge(health()):"")+'</div>'+content+'</div></div><footer class="opt-foot"><small>'+(s.tab==="索引"?"目录更改仅影响本机索引。":"设置保存在本机。")+'</small>'+button("home","完成","solid")+'</footer><div class="layers"></div></section>';}
+const destination="/home/lin/文档/交接";
+function renderDde(){const entries=s.folder===destination?s.pasted:samples.filter(f=>f.path===s.folder&&!s.removed.has(f.id));
+  const text=s.folder.startsWith(rootPath)?s.folder.replace(rootPath,"主目录").split("/").join("   ›   "):s.folder;
+  const rows=entries.map(f=>'<div class="dde-line '+(s.located===f.id?"chosen":"")+'"><span class="name">'+glyph(f.type)+'<span class="filename">'+esc(f.name)+'</span></span><span class="mono">'+esc(f.size)+'</span><span class="mono">'+esc(f.date)+'</span></div>').join("");
+  return '<section class="dde-window '+(s.max?"maximized":"")+'" aria-label="模拟文件管理器">'+chrome("dde")+'<div class="dde-top">'+ib("home","返回查找窗口","arrow-left")+'<div class="crumbs">'+esc(text)+'</div>'+button("paste","粘贴","","clipboard")+'</div><div class="dde-body"><div class="side"><button data-act="home">'+svg("search")+'返回查找</button><button data-act="target">'+svg("folder-open")+'交接目录</button></div><div class="dde-table"><div class="dde-line head"><span>名称</span><span>大小</span><span>修改时间</span></div>'+(rows||'<p class="dde-empty">此目录为空。</p>')+'</div></div><footer class="statusbar"><span>'+entries.length+' 项'+(s.located?" · 已选 1 项":"")+'</span><span>示例文件管理器</span></footer><div class="layers"></div></section>';}
+function renderTray(){if(s.view==="quit")return '<div class="tray"><h2>'+mark()+'SlothFind</h2><button data-act="home">'+svg("play")+'重新打开原型</button></div>';return '<div class="tray" role="menu"><h2>'+mark()+'SlothFind <i class="spacer"></i>'+badge(health())+'</h2>'+[["home","显示主窗口","panel-top",""],["pause",s.paused?"恢复索引":"暂停索引",s.paused?"play":"pause",""],["index","选项","settings","Ctrl+P"],["quit","退出程序","x","Ctrl+Q"]].map(([a,l,i,k])=>'<button data-act="'+a+'">'+svg(i)+l+'<small>'+k+'</small></button>').join("")+'</div>';}
+function render(){closeMenu(false);host.innerHTML=s.view==="main"?renderMain():s.view==="settings"?renderOptions():s.view==="dde"?renderDde():renderTray();if(s.view==="main")renderParts();else renderLayers();}
+function rowPair(k,v){return '<div class="modal-row"><span>'+esc(k)+'</span><span>'+esc(v)+'</span></div>';}
+function dialog(title,body,actions,cls=""){return '<div class="veil"><section class="modal '+cls+'" role="dialog" aria-label="'+esc(title)+'" aria-modal="true"><header class="modal-head">'+esc(title)+ib("dismiss","关闭对话框","x")+'</header><div class="modal-inner">'+body+'</div><footer class="modal-foot">'+actions+'</footer></section></div>';}
+function modalHtml(){
+ const done=button("dismiss","完成","solid"), f=s.file||selectedFiles()[0]||samples[1];
+ if(s.modal==="first"){const opt=[["个人主目录",rootPath],["资料盘","/mnt/资料"],...Array.from(s.firstRoots).filter(p=>p!==rootPath&&p!=="/mnt/资料").map(p=>[p.split("/").pop(),p])];return '<div class="veil"><section class="modal onboard" role="dialog" aria-label="选择查找范围" aria-modal="true"><div class="modal-inner"><div class="intro">'+mark()+'<div><h2>选择查找范围</h2><p>选择允许 SlothFind 收录文件名的本地目录。</p></div></div>'+opt.map(([n,p])=>'<label class="pick"><input data-first="'+esc(p)+'" type="checkbox" '+(s.firstRoots.has(p)?"checked":"")+'><span class="stack"><b>'+esc(n)+'</b><small>'+esc(p)+'</small></span></label>').join("")+'<div class="privacy">'+svg("info")+'默认跳过隐藏目录和其他挂载点，只记录名称与必要属性。</div></div><footer class="modal-foot">'+button("first-add","选择其他目录")+'<i class="spacer"></i><button class="btn solid" data-act="first-start" '+(!s.firstRoots.size?"disabled":"")+'>开始索引</button></footer></section></div>';}
+ if(s.modal==="props")return dialog("文件属性",'<div class="titleline">'+glyph(f.type)+'<h2>'+esc(f.name)+'</h2></div>'+rowPair("类型",f.type==="DIR"?"文件夹":f.type+" 文件")+rowPair("父目录",f.path)+rowPair("大小",f.size)+rowPair("修改时间",f.date),button("reveal","在父目录中定位","","folder-open")+done);
+ if(s.modal==="coverage"){const path=s.file?.dir||"/mnt/资料",bad=s.bad&&path==="/mnt/资料";return dialog("目录覆盖详情",'<div class="titleline"><span class="symbol-box '+(bad?"g-DIR":"g-DOC")+'">'+svg(bad?"triangle-alert":"circle-check")+'</span><div><h2>'+esc(path==="/mnt/资料"?"资料盘":"目录")+' · '+(bad?"部分覆盖":health())+'</h2><p>'+(bad?"1 个目录无法读取，其他目录仍处于实时监听。":"当前目录已加入索引范围。")+'</p></div></div>'+rowPair("所选根",path)+(bad?rowPair("未覆盖目录",path+"/受限资料")+rowPair("原因","当前账号缺少目录读取权限"):"")+rowPair("监听 / 失败",bad?"328 个目录 / 1 个目录":s.paused?"0 个目录 / 0 个目录":"328 个目录 / 0 个目录")+rowPair("最近校验","今天 10:18"),button("go-index","索引范围")+button("verify","重新校验","","refresh-cw")+done);}
+ if(s.modal==="remove"){const p=s.toRemove.path;return dialog(s.toRemove.group==="roots"?"移出索引范围":"移除排除规则",'<h2>'+esc(p)+'</h2><p style="margin-top:10px">'+(s.toRemove.group==="roots"?"仅移出索引，保留磁盘文件。":"移除规则后，此目录可以重新被索引。")+'</p>',button("dismiss","取消")+button("confirm-remove","确认移除","danger"));}
+ if(s.modal==="choose"){const paths=s.chooseType==="exclude"?[rootPath+"/文档/临时",rootPath+"/下载",rootPath+"/图片"]:[rootPath,"/mnt/资料",rootPath+"/项目",rootPath+"/图片"];return dialog("选择本地目录",'<div class="stack">'+paths.map((p,i)=>'<label class="pick"><input type="radio" name="chosen-dir" value="'+esc(p)+'" '+(i===0?"checked":"")+'>'+glyph("DIR")+'<span>'+esc(p)+'</span></label>').join("")+'</div>',button("cancel-choose","取消")+button("confirm-choose","选择目录","solid"));}
+ if(s.modal==="many")return dialog("打开多个项目",'<h2>打开所选的 '+s.sel.size+' 项？</h2><p style="margin-top:9px">系统可能为这些文件打开多个窗口。</p>',button("dismiss","取消")+button("open-confirmed","继续打开","solid"));
+ if(s.modal==="syntax")return dialog("常用查询",'<p style="margin-bottom:7px">按名称、位置或属性缩小结果范围。</p>'+[["报告 !草稿","排除草稿"],["ext:pdf;docx","按文件扩展名"],["path:归档 报告","指定路径内的报告"],["size:>1mb","大于 1 MiB 的文件"],['"年度 报告"',"匹配含空格的短语"]].map(([a,b])=>rowPair(a,b)).join(""),done);
+ if(s.modal==="open")return dialog("打开文件",'<div class="titleline">'+glyph(f.type)+'<h2>'+esc(f.name)+'</h2></div><p>已向默认关联程序提交打开请求。</p>'+rowPair("位置",f.path),done);
+ return "";
+}
+function renderLayers(){const el=document.querySelector(".layers");if(!el)return;const v=s.toast;el.innerHTML=(s.modal?modalHtml():"")+(!s.modal&&v?'<div class="toast '+(v.warn?"warn":"")+'" role="status">'+svg(v.icon)+'<div class="stack"><b>'+esc(v.title)+'</b><small>'+esc(v.detail)+'</small></div>'+(v.action==="target"?button("target","前往交接目录","sm"):v.action==="open-parent"?button("open-parent","手动打开父目录","sm"):"")+ib("close-toast","关闭提示","x")+'</div>':"");}
+
+
+function closeMenu(restore=false){if(!menus.firstChild)return;menus.replaceChildren();if(restore&&menuFocus?.isConnected)menuFocus.focus({preventScroll:true});menuFocus=null;}
+function openMenu(list,trigger,point){closeMenu();menuFocus=trigger||document.activeElement;const panel=document.createElement("div");panel.className="menu-popup";panel.setAttribute("role","menu");panel.innerHTML=list.map(item=>{if(!item)return '<div class="sep" role="separator"></div>';const [id,title,ico,shortcut,active]=item;const need=["open","reveal","props","copy","path","name","parent"].includes(id);return '<button role="menuitem" type="button" data-act="'+esc(id)+'" class="'+(active?"active":"")+'" '+(need&&!s.sel.size?"disabled":"")+'>'+(ico?svg(ico):'<span class="blank-icon"></span>')+esc(title)+(shortcut?'<small>'+esc(shortcut)+'</small>':"")+'</button>';}).join("");menus.append(panel);const r=trigger?.getBoundingClientRect(),x=point?.x??r?.left??30,y=point?.y??r?.bottom??30;panel.style.left=Math.max(5,Math.min(x,innerWidth-panel.offsetWidth-6))+"px";panel.style.top=Math.max(5,Math.min(y,innerHeight-panel.offsetHeight-6))+"px";panel.querySelector("button:not(:disabled)")?.focus({preventScroll:true});}
+function chooseRow(id,range=false,toggle=false){const list=results().items;if(range&&s.anchor){const a=list.findIndex(f=>f.id===s.anchor),b=list.findIndex(f=>f.id===id);if(a>=0&&b>=0)s.sel=new Set(list.slice(Math.min(a,b),Math.max(a,b)+1).map(f=>f.id));else{s.sel=new Set([id]);s.anchor=id;}}
+ else if(toggle){if(s.sel.has(id))s.sel.delete(id);else s.sel.add(id);s.anchor=id;}else{s.sel=new Set([id]);s.anchor=id;}
+ const target=document.querySelector("#results");
+ if(target){
+   for(const row of target.querySelectorAll(".result")){
+     const active=s.sel.has(row.dataset.id);
+     row.classList.toggle("selected",active);
+     row.setAttribute("aria-selected",String(active));
+   }
+   if(s.sel.size)target.setAttribute("aria-activedescendant","item-"+(s.sel.has(id)?id:s.sel.values().next().value));
+   else target.removeAttribute("aria-activedescendant");
+   target.focus({preventScroll:true});
+ }
+ renderFooter(results());
+ document.getElementById("item-"+id)?.scrollIntoView({block:"nearest"});
+}
+function view(v,tab){s.view=v;if(tab)s.tab=tab;s.modal="";s.toast=null;render();if(v==="main")focusSearch();}
+function filteredClear(){s.q="";s.kind="全部类型";clearSelection();render();focusSearch();}
+function checkIndex(){clearTimeout(indexTimer);s.paused=false;s.checking=true;s.modal="";render();indexTimer=setTimeout(()=>{s.checking=false;s.building=false;render();if(s.bad)inform("校验完成，仍有 1 个目录未覆盖","当前账号缺少该目录的读取权限。","circle-alert",true);},1100);}
+function fileAction(id){const files=selectedFiles();if(!files.length)return;const first=files[0];s.file=first;
+ if(id==="copy"||id==="path"||id==="name"||id==="parent"){s.clip=[...files];s.clipKind=id;const text=id==="path"?files.map(f=>f.path+"/"+f.name).join("\n"):id==="parent"?files.map(f=>f.path).join("\n"):files.map(f=>f.name).join("\n");
+   if(id==="copy")inform("已复制 "+files.length+" 个文件引用","可在原型的交接目录按 Ctrl+V 粘贴。","clipboard",false,"target");
+   else inform(id==="path"?"已复制完整路径":id==="name"?"已复制名称":"已复制所在目录路径",text,"link");return;}
+ if(id==="reveal"){s.folder=first.path;s.located=first.id;view("dde");return;}
+ if(id==="props"){s.modal="props";renderLayers();return;}
+ if(id==="open"&&files.length>5){s.modal="many";renderLayers();return;}
+ if(first.type==="DIR"){s.folder=first.path+"/"+first.name;s.located="";view("dde");}else{s.modal="open";renderLayers();}
+}
+function pasteDemo(){if(s.clipKind!=="copy"||!s.clip.length){inform("没有可粘贴的文件引用","先在查找结果中选中文件并复制。","info");return;}if(s.folder!==destination){inform("可粘贴到交接目录","点左侧“交接目录”查看本次复制的结果。","info");return;}
+ const seen=new Set(s.pasted.map(f=>f.name));for(const f of s.clip){let name=f.name,n=2,base=f.name,ext="";const j=name.lastIndexOf(".");if(j>0){base=name.slice(0,j);ext=name.slice(j);}while(seen.has(name))name=base+" ("+(n++)+")"+ext;seen.add(name);s.pasted.push({...f,id:"paste"+s.pasted.length,name,path:destination});}s.located="";render();inform("已粘贴 "+s.clip.length+" 项","目标目录："+destination,"clipboard");}
+function act(id,el,event){
+ if(id.startsWith("menu-")){const which=id.slice(5);openMenu(menuLists[which],el);return;}
+ if(id==="types"){openMenu(types.map((t,i)=>["type-"+i,t,s.kind===t?"check":({文件夹:"folder",文档:"file-text",图片:"image",音频:"music",视频:"video",压缩包:"archive"}[t]||""),"",s.kind===t]),el);return;}
+ if(id==="more"){const r=el.closest("[data-id]");if(r&&!s.sel.has(r.dataset.id)){s.sel=new Set([r.dataset.id]);s.anchor=r.dataset.id;renderParts();el=document.querySelector('#item-'+r.dataset.id+' .more');}openMenu(menuLists.context,el);return;}
+ closeMenu();
+ if(id.startsWith("type-")){s.kind=types[Number(id.slice(5))];clearSelection();renderParts();focusSearch();return;}
+ if(id.startsWith("sort-")){const raw=id.slice(5),field=raw==="size"?"bytes":raw;if(s.sort===field)s.desc=!s.desc;else{s.sort=field;s.desc=field==="date";}render();document.querySelector("#results")?.focus();return;}
+ if(["open","open-confirmed","copy","path","parent","name","reveal","props"].includes(id)){fileAction(id);return;}
+ if(id.startsWith("toggle-")){const k=id.slice(7);s.prefs[k]=!s.prefs[k];if(k==="case"||k==="path")clearSelection();render();document.querySelector('[data-act="'+id+'"]')?.focus({preventScroll:true});return;}
+ switch(id){
+ case "home":view("main");break;
+ case "close-window":view(s.prefs.tray?"tray":"quit");break;
+ case "hide":view("tray");break;case "quit":view("quit");break;
+ case "maximize":s.max=!s.max;render();break;
+ case "dismiss":s.modal="";renderLayers();break;
+ case "clear":s.q="";clearSelection();render();focusSearch();break;
+ case "clear-type":s.kind="全部类型";clearSelection();renderParts();focusSearch();break;
+ case "clear-filters":filteredClear();break;case "fix-query":focusSearch();break;
+ case "all":{const files=results().items;s.sel=new Set(files.map(f=>f.id));s.anchor=files[0]?.id||"";renderParts();document.querySelector("#results")?.focus();break;}
+ case "index":case "go-index":view("settings","索引");break;case "settings":view("settings","常规");break;case "keys":view("settings","快捷键");break;
+ case "tab":s.tab=el.dataset.tab;render();break;
+ case "syntax":s.modal="syntax";renderLayers();break;
+ case "coverage":case "folder-detail":s.file={dir:el?.closest("[data-path]")?.dataset.path||"/mnt/资料"};s.modal="coverage";renderLayers();break;
+ case "case":case "match-path":{const k=id==="case"?"case":"path";s.prefs[k]=!s.prefs[k];clearSelection();render();inform((k==="case"?"区分大小写":"匹配完整路径")+(s.prefs[k]?"已启用":"已关闭"),"当前查询结果已更新。","info");break;}
+ case "verify":checkIndex();break;
+ case "pause":clearTimeout(indexTimer);if(s.paused)checkIndex();else{s.paused=true;s.checking=false;s.building=false;render();}break;
+ case "remove-root":{const d=el.closest("[data-path]");s.toRemove={path:d.dataset.path,group:d.dataset.group};s.modal="remove";renderLayers();break;}
+ case "confirm-remove":{const {path,group}=s.toRemove;s[group]=s[group].filter(p=>p!==path);if(group==="roots"&&path==="/mnt/资料")s.bad=false;clearSelection();s.modal="";render();break;}
+ case "add-root":case "add-exclude":case "first-add":s.chooseType=id==="add-exclude"?"exclude":id==="first-add"?"first":"roots";s.modal="choose";renderLayers();break;
+ case "cancel-choose":s.modal=s.chooseType==="first"?"first":"";renderLayers();break;
+ case "confirm-choose":{const v=document.querySelector('[name="chosen-dir"]:checked')?.value;if(!v)break;if(s.chooseType==="first"){s.firstRoots.add(v);s.modal="first";renderLayers();}else{const a=s.chooseType==="exclude"?s.exclude:s.roots;if(!a.includes(v))a.push(v);s.modal="";clearSelection();render();}break;}
+ case "first-start":if(!s.firstRoots.size)break;s.roots=Array.from(s.firstRoots);s.modal="";s.q="";s.building=true;clearSelection();view("main");indexTimer=setTimeout(()=>{s.building=false;render();},2200);break;
+ case "open-parent":{const file=selectedFiles()[0];if(file){s.folder=file.path;s.located="";view("dde");}break;}
+ case "target":s.folder=destination;s.located="";view("dde");break;case "paste":pasteDemo();break;case "close-toast":s.toast=null;renderLayers();break;
+ }
+}
+function setTheme(value){s.theme=value;const dark=value==="dark"||value==="system"&&matchMedia("(prefers-color-scheme:dark)").matches;document.documentElement.dataset.theme=dark?"dark":"light";document.querySelector("#review-theme").value=value;const local=document.querySelector("#option-theme");if(local)local.value=value;}
+function setScene(id){stopTimers();Object.assign(s,{scene:id,view:"main",modal:"",tab:"索引",q:"报告",kind:"全部类型",status:"实时监听",sort:"name",desc:false,sel:new Set(["a2"]),anchor:"a2",removed:new Set(),roots:[rootPath,"/mnt/资料"],exclude:[rootPath+"/文档/临时"],bad:false,paused:false,building:false,checking:false,max:false,file:null});s.prefs.case=false;s.prefs.path=false;
+ if(id==="first"){s.q="";s.roots=[];s.modal="first";s.firstRoots=new Set([rootPath]);clearSelection();}
+ if(id==="build"){s.building=true;s.q="";clearSelection();}
+ if(id==="multi"){s.sel=new Set(["a1","a2","a3"]);s.anchor="a1";}
+ if(id==="index"||id==="checking")s.view="settings";
+ if(id==="checking")s.checking=true;
+ if(id==="partial"){s.q="结项备忘";s.bad=true;clearSelection();}
+ if(id==="empty"){s.kind="图片";clearSelection();}
+ if(id==="invalid"){s.q='"年度报告';clearSelection();}
+ if(id==="paused"){s.paused=true;clearSelection();}
+ if(id==="stale"){s.removed.add("a2");clearSelection();}
+ if(id==="target"){s.view="dde";s.folder=destination;s.located="";}
+ if(id==="tray")s.view="tray";
+ document.querySelector("#scene").value=id;render();if(id==="stale")inform("所选文件已变化","此次操作已取消，正在重新核对所在目录。","circle-alert",true);
+ if(id==="wait")inform("正在等待文件管理器","已等待超过 2 秒，可手动打开所选文件的父目录。","clock",false,"open-parent");
+ if(id==="degrade")inform("已打开父目录，未能自动选中文件","请在文件管理器中选择「2026 年度工作报告.pdf」。","folder-open",true);
+ if(s.view==="main"&&!s.modal)focusSearch();
+}
+document.addEventListener("pointerdown",e=>{if(menus.firstChild&&!menus.contains(e.target)&&!e.target.closest("[aria-haspopup]"))closeMenu();});
+document.addEventListener("click",e=>{const el=e.target.closest("[data-act]");if(el&&!el.disabled){act(el.dataset.act,el,e);return;}const r=e.target.closest(".result");if(r&&!s.modal)chooseRow(r.dataset.id,e.shiftKey,e.ctrlKey||e.metaKey);});
+document.addEventListener("dblclick",e=>{if(e.target.closest(".result")&&!e.target.closest("button"))act("open");});
+document.addEventListener("contextmenu",e=>{const r=e.target.closest(".result");if(!r||s.modal)return;e.preventDefault();const id=r.dataset.id;if(!s.sel.has(id))chooseRow(id);openMenu(menuLists.context,document.getElementById("item-"+id),{x:e.clientX,y:e.clientY});});
+document.addEventListener("compositionstart",()=>{composing=true;});
+function submitText(input){s.q=input.value;clearSelection();s.toast=null;renderParts();}
+document.addEventListener("compositionend",e=>{composing=false;if(e.target.id==="query")submitText(e.target);});
+document.addEventListener("input",e=>{if(e.target.id==="query"&&!composing&&!e.isComposing)submitText(e.target);});
+document.addEventListener("change",e=>{const t=e.target;if(t.id==="scene")setScene(t.value);if(t.id==="review-theme"||t.id==="option-theme")setTheme(t.value);if(t.id==="review-size"){s.compact=t.value==="compact";s.max=false;if(s.view!=="main")s.view="main";s.modal="";render();}if(t.id==="option-sort"){s.sort=t.value;s.desc=t.value==="date";}
+ if(t.dataset.first){if(t.checked)s.firstRoots.add(t.dataset.first);else s.firstRoots.delete(t.dataset.first);const b=document.querySelector('[data-act="first-start"]');if(b)b.disabled=!s.firstRoots.size;}});
+document.addEventListener("keydown",e=>{
+ if(composing||e.isComposing||e.keyCode===229)return;const ctrl=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();
+ const run=id=>{e.preventDefault();act(id);};
+ if(menus.firstChild){const options=Array.from(menus.querySelectorAll("button:not(:disabled)"));const i=options.indexOf(document.activeElement);if(k==="escape"){e.preventDefault();closeMenu(true);return;}if(k==="arrowdown"||k==="arrowup"){e.preventDefault();options[(i+(k==="arrowdown"?1:-1)+options.length)%options.length]?.focus();}return;}
+ if(s.modal){if(k==="escape"&&s.modal!=="first"){run(s.modal==="choose"?"cancel-choose":"dismiss");return;}if(k==="tab"){const controls=Array.from(document.querySelectorAll('.modal button:not(:disabled),.modal input:not(:disabled),.modal select'));if(controls.length&&(!controls.includes(document.activeElement)||!e.shiftKey&&document.activeElement===controls.at(-1)||e.shiftKey&&document.activeElement===controls[0])){e.preventDefault();(e.shiftKey?controls.at(-1):controls[0]).focus();}}return;}
+ if(e.target.closest(".review"))return;
+ if(s.view==="dde"){if(ctrl&&k==="v")run("paste");else if(k==="escape")run("home");return;}
+ if(s.view==="settings"){if(k==="escape")run("home");return;}if(s.view!=="main")return;
+ const inQuery=e.target.id==="query",inList=!!e.target.closest("#results");
+ if(ctrl&&["f","p","i","u","q","w"].includes(k)){e.preventDefault();if(k==="f")focusSearch(true);else act(({p:"settings",i:"case",u:"match-path",q:"quit",w:"close-window"})[k]);return;}
+ if(k==="f3"||e.altKey&&k==="d"){e.preventDefault();focusSearch(true);return;}
+ if(k==="escape"){e.preventDefault();if(inList)focusSearch();else act("hide");return;}
+ if(inQuery&&(k==="enter"||k==="arrowdown")){const f=results().items[0];if(f){e.preventDefault();chooseRow(f.id);}return;}
+ if(!inList)return;
+ if(ctrl&&k==="c"){run(e.shiftKey?"path":"copy");return;}if(ctrl&&k==="a"){run("all");return;}
+ if(k==="enter"){run(ctrl?"reveal":e.altKey?"props":"open");return;}
+ if(k==="f10"&&e.shiftKey||k==="contextmenu"){e.preventDefault();const first=selectedFiles()[0];if(first)openMenu(menuLists.context,document.getElementById("item-"+first.id));return;}
+ if(["arrowup","arrowdown","home","end","pageup","pagedown"].includes(k)){e.preventDefault();const items=results().items;if(!items.length)return;const selected=items.filter(f=>s.sel.has(f.id));const cur=items.findIndex(f=>f.id===(k==="arrowup"?selected[0]?.id:selected.at(-1)?.id));const idx=k==="home"?0:k==="end"?items.length-1:Math.min(items.length-1,Math.max(0,cur+({arrowup:-1,arrowdown:1,pageup:-7,pagedown:7}[k])));chooseRow(items[idx].id,e.shiftKey);}
+});
+window.addEventListener("resize",()=>closeMenu());
+document.querySelector("#scene").innerHTML=scenes.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join("");
+matchMedia("(prefers-color-scheme:dark)").addEventListener?.("change",()=>{if(s.theme==="system")setTheme("system");});
+setTheme("light");
+setScene("main");
+
+
+</script>
+</body></html>

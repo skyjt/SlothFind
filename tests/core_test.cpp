@@ -1,0 +1,136 @@
+#include "core/query.h"
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <QtTest>
+#include <fcntl.h>
+#include <unistd.h>
+
+class CoreTest : public QObject {
+    Q_OBJECT
+    QTemporaryDir temp;
+    QByteArray root;
+    sf::Snapshot snap;
+    QByteArray raw = QByteArray("raw_\xff", 5) + QStringLiteral("报告").toUtf8();
+    void put(const QByteArray &rel, const QByteArray &data = "x") {
+        int fd = ::open((root + '/' + rel).constData(), O_CREAT | O_WRONLY | O_TRUNC, 0644);
+        QVERIFY(fd >= 0);
+        QCOMPARE(::write(fd, data.data(), data.size()), ssize_t(data.size()));
+        ::close(fd);
+    }
+    QSet<QByteArray> paths(const QString &q) {
+        sf::Search s;
+        s.text = q;
+        auto result = sf::search(*snap, s);
+        QSet<QByteArray> found;
+        for (int i : result.rows)
+            found.insert(snap->entries[i].path.mid(root.size() + 1));
+        return found;
+    }
+  private slots:
+    void initTestCase() {
+        QVERIFY(temp.isValid());
+        root = QFile::encodeName(temp.path());
+        QDir d(temp.path());
+        for (auto name : {"A", "B", "C", "D", "skip", ".hidden", "资料.pdf"})
+            QVERIFY(d.mkdir(name));
+        for (auto name : {"A/年度报告.pdf", "B/年度报告.pdf", "季度报告草稿.docx", "Straße", "ß.txt",
+                          "é.txt", "A|B!.txt", "star*.txt", "two words", "skip/报告", ".hidden/报告"})
+            put(name);
+        put(raw);
+        put("big.bin", QByteArray(1025, 'x'));
+        QVERIFY(::symlink("A", (root + "/link").constData()) == 0);
+        put("A/accessible");
+        put("C/shared");
+        QVERIFY(!::link((root + "/C/shared").constData(), (root + "/D/shared").constData()));
+        snap = sf::scan({root, {root + "/skip"}});
+        QVERIFY(snap->available);
+        QCOMPARE(snap->skipped, 0);
+    }
+    void grammar() {
+        const QSet<QByteArray> pdf = {"A/年度报告.pdf", "B/年度报告.pdf"};
+        QCOMPARE(paths("报告 年度 | 季度 !草稿"), pdf);
+        QCOMPARE(paths("ext:pdf"), pdf);
+        QCOMPARE(paths("file:*.pdf"), pdf);
+        QVERIFY(paths("*.pdf").contains("资料.pdf"));
+        QVERIFY(paths("folder:资料").contains("资料.pdf"));
+        QCOMPARE(paths("path:/A/ 报告"), QSet<QByteArray>{"A/年度报告.pdf"});
+        QCOMPARE(paths("strasse"), QSet<QByteArray>{"Straße"});
+        QVERIFY(paths("case:STRASSE").isEmpty());
+        QVERIFY(paths("?.txt").contains("ß.txt"));
+        QVERIFY(!paths("??.txt").contains("ß.txt"));
+        QVERIFY(paths("s*.txt").contains("star*.txt"));
+        QVERIFY(paths(QStringLiteral("e\u0301.txt")).contains("é.txt"));
+        QCOMPARE(paths("\"A|B!\""), QSet<QByteArray>{"A|B!.txt"});
+        QCOMPARE(paths("\"star*\""), QSet<QByteArray>{"star*.txt"});
+        QCOMPARE(paths("\"two words\""), QSet<QByteArray>{"two words"});
+        QCOMPARE(paths("size:>1kb"), QSet<QByteArray>{"big.bin"});
+        QVERIFY(paths("报").contains(raw));
+        QVERIFY(!paths("").contains("link/年度报告.pdf"));
+        QVERIFY(!paths("").contains(".hidden/报告"));
+        QVERIFY(!paths("").contains("skip/报告"));
+    }
+    void errorsAndDates() {
+        for (auto t : QList<QPair<QString, QString>>{{"\"报", "E_QUOTE"},
+                                                     {"a |", "E_OPERAND"},
+                                                     {"<报", "E_GROUP"},
+                                                     {"size:>xx", "E_SIZE"},
+                                                     {"dm:2025-02-30", "E_DATE"}}) {
+            sf::Search q;
+            q.text = t.first;
+            auto r = sf::search(*snap, q);
+            QCOMPARE(r.error, t.second);
+            QVERIFY(r.position > 0);
+            QVERIFY(r.rows.isEmpty());
+        }
+        sf::Search q;
+        q.text = "dm:today";
+        q.today = QDateTime::fromSecsSinceEpoch(snap->entries.first().modified).date();
+        QCOMPARE(sf::search(*snap, q).rows.size(), snap->entries.size());
+        q.text = "";
+        q.order = sf::Order::Size;
+        q.descending = true;
+        const auto sorted = sf::search(*snap, q);
+        QVERIFY(snap->entries[sorted.rows.last()].directory());
+        QVERIFY(sf::search(*snap, q, [] { return true; }).cancelled);
+    }
+    void identityAndCoverage() {
+        auto item = [&](const QByteArray &rel) {
+            for (auto &e : snap->entries)
+                if (e.path == root + '/' + rel)
+                    return e;
+            return sf::Entry{};
+        };
+        const auto old = item("A/年度报告.pdf");
+        QVERIFY(sf::currentEntry(*snap, old));
+        QVERIFY(!::rename(old.path.constData(), (old.path + ".old").constData()));
+        put("A/年度报告.pdf");
+        QVERIFY(!sf::currentEntry(*snap, old));
+        const auto b = item("B/年度报告.pdf");
+        QVERIFY(!::rename((root + "/B").constData(), (root + "/B0").constData()));
+        QVERIFY(!::symlink("B0", (root + "/B").constData()));
+        QVERIFY(!sf::currentEntry(*snap, b));
+        QVERIFY(!sf::scan({root + "/B", {}})->available);
+        QVERIFY(!sf::scan({"/proc", {}})->available);
+        const auto shared = item("C/shared");
+        QVERIFY(!::rename((root + "/C").constData(), (root + "/C0").constData()));
+        QVERIFY(!::rename((root + "/D").constData(), (root + "/C").constData()));
+        QVERIFY(!sf::currentEntry(*snap, shared));
+        if (::geteuid() != 0) {
+            const auto readable = item("A/accessible");
+            QVERIFY(sf::currentEntry(*snap, readable));
+            QVERIFY(!::chmod((root + "/A").constData(), 0000));
+            auto partial = sf::scan({root, {root + "/skip"}});
+            QVERIFY(partial->skipped > 0);
+            QVERIFY(!sf::currentEntry(*snap, readable));
+            QVERIFY(!::chmod((root + "/A").constData(), 0700));
+        }
+    }
+    void cleanupTestCase() {
+        // Qt 5's directory cleanup cannot address a name containing invalid UTF-8.
+        QVERIFY(::unlink((root + '/' + raw).constData()) == 0);
+    }
+};
+QTEST_GUILESS_MAIN(CoreTest)
+#include "core_test.moc"

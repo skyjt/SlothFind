@@ -1,0 +1,60 @@
+#pragma once
+
+#include <QByteArray>
+#include <QStringList>
+#include <QHash>
+#include <QVector>
+#include <functional>
+#include <memory>
+#include <sys/stat.h>
+
+namespace sf {
+using Cancel = std::function<bool()>;
+struct Scope {
+    QByteArray root;
+    QVector<QByteArray> excludes;
+};
+struct Identity {
+    quint64 device = 0;
+    quint64 inode = 0;
+    quint32 mode = 0;
+    qint64 changeSec = 0;
+    long changeNs = 0;
+};
+struct Entry {
+    QByteArray path;
+    QString name;
+    QString parent;
+    QString nameKey;
+    Identity id;
+    qint64 size = -1;
+    qint64 modified = 0;
+    bool directory() const {
+        return S_ISDIR(id.mode);
+    }
+    bool link() const {
+        return S_ISLNK(id.mode);
+    }
+};
+struct Catalog {
+    Scope scope;
+    Identity rootId;
+    QVector<Entry> entries;
+    QHash<QByteArray, Identity> directories;
+    QStringList issues;
+    int skipped = 0;
+    bool nameOrdered = false;
+    bool available = false;
+    bool cancelled = false;
+};
+using Snapshot = std::shared_ptr<const Catalog>;
+
+bool within(const QByteArray &path, const QByteArray &root);
+QString displayPath(const QByteArray &raw);
+QString folded(const QString &text);
+bool nameBefore(const Entry &a, const Entry &b);
+Snapshot scan(Scope scope, const Cancel &cancel = {});
+// Reopens the recorded root and parent chain. The returned path still belongs to the recorded entry.
+bool currentEntry(const Catalog &catalog, const Entry &entry);
+bool currentEntries(const Catalog &catalog, const QVector<int> &indices);
+} // namespace sf
