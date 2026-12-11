@@ -40,8 +40,9 @@ void idleSample(const char *state, int seconds) {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
-    if (argc != 4 || QByteArray(argv[1]).isEmpty()) {
-        std::fprintf(stderr, "Usage: slothfind-memory-bench ROOT EXPECTED_ENTRIES IDLE_SECONDS\n");
+    const bool recheck = argc == 5 && QByteArray(argv[4]) == "--recheck";
+    if ((argc != 4 && !recheck) || QByteArray(argv[1]).isEmpty()) {
+        std::fprintf(stderr, "Usage: slothfind-memory-bench ROOT EXPECTED_ENTRIES IDLE_SECONDS [--recheck]\n");
         return 2;
     }
     const int expected = QByteArray(argv[2]).toInt(), seconds = QByteArray(argv[3]).toInt();
@@ -81,4 +82,13 @@ int main(int argc, char **argv) {
     idleSample("visible", seconds);
     window.hide();
     idleSample("resident", seconds);
+    if (recheck) {
+        window.presentSearch();
+        if (!waitFor([&] { return window.isActiveWindow(); }))
+            return 1;
+        QTest::keyClick(edit, Qt::Key_F5);
+        if (!waitFor([&] { return window.scanning(); }) || !waitFor(all))
+            return 1;
+        std::printf("rechecked entries=%d\n", table->model()->rowCount());
+    }
 }
