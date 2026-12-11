@@ -165,7 +165,7 @@ void ResultView::replaceLiveRows(ResultModel &model, Snapshot data, QVector<int>
             if (i < 0 || i >= rows.size())
                 return false;
             const auto &e = data->entries[rows.at(i)];
-            return e.path == old.path && e.id.device == old.id.device && e.id.inode == old.id.inode &&
+            return e.samePath(old) && e.id.device == old.id.device && e.id.inode == old.id.inode &&
                    e.id.mode == old.id.mode && e.id.changeSec == old.id.changeSec &&
                    e.id.changeNs == old.id.changeNs;
         };

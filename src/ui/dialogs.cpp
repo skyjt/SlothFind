@@ -177,12 +177,12 @@ PropertyChoice propertiesDialog(QWidget *parent, const Entry &e) {
     icon->setPixmap(fileIcon(e, dlg.palette().base().color().lightness() < 128).pixmap(36, 36));
     head->addWidget(icon);
     auto *labels = new QVBoxLayout;
-    dialogHeading(labels, e.name, "只读属性快照");
+    dialogHeading(labels, e.name().toString(), "只读属性快照");
     head->addLayout(labels, 1);
     layout->addLayout(head);
     auto *form = facts(layout);
     fact(form, "类型", e.directory() ? "文件夹" : e.link() ? "符号链接" : "文件");
-    fact(form, "所在父目录", e.parent);
+    fact(form, "所在父目录", e.parent());
     fact(form, "大小",
          e.size < 0 ? displaySize(e.size)
                     : QString("%1（%2 字节）").arg(displaySize(e.size)).arg(e.size));

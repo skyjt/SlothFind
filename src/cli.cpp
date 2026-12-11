@@ -57,7 +57,7 @@ int main(int argc, char **argv) {
     }
     const bool binary = p.isSet("null");
     for (int i : found.rows) {
-        const auto &path = snap->entries[i].path;
+        const auto path = snap->entries[i].path();
         const auto out = binary ? path : sf::displayPath(path).toUtf8();
         if (std::fwrite(out.constData(), 1, out.size(), stdout) != size_t(out.size()) ||
             std::fputc(binary ? 0 : '\n', stdout) == EOF)

@@ -122,7 +122,7 @@ struct Directory {
 void writeEntry(Statement &put, qint64 dir, const QByteArray &name, const Entry &e) {
     put.number(1, dir);
     put.blob(2, name);
-    put.text(3, e.nameKey.toUtf8());
+    put.text(3, e.nameKey().toUtf8());
     put.number(4, e.id.device);
     put.number(5, e.id.inode);
     put.number(6, e.id.mode);
@@ -152,7 +152,7 @@ void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove,
     for (const auto &entry : c.entries) {
         if (!(index % 512))
             checkpoint(cancel);
-        members[parentOf(entry.path)].append(index++);
+        members[entry.rawParent()].append(index++);
     }
     Statement addDir(db, "INSERT INTO dirs(path,dev,ino) VALUES(?,?,?)");
     Statement updateDir(db, "UPDATE dirs SET dev=?,ino=? WHERE id=?");
@@ -179,7 +179,7 @@ void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove,
             for (int row : rows) {
                 checkpoint(cancel);
                 const auto &e = c.entries[row];
-                writeEntry(put, dir, nameOf(e.path), e);
+                writeEntry(put, dir, e.rawName(), e);
             }
             continue;
         }
@@ -187,7 +187,7 @@ void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove,
         remaining.reserve(rows.size());
         for (int row : rows) {
             checkpoint(cancel);
-            remaining.insert(nameOf(c.entries[row].path), row);
+            remaining.insert(c.entries[row].rawName(), row);
         }
         QVector<QByteArray> deleted;
         entries.number(1, dir);

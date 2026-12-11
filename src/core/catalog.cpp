@@ -38,8 +38,8 @@ class Fd {
 };
 const int directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
 Identity identity(const struct stat &s) {
-    return {quint64(s.st_dev), quint64(s.st_ino), quint32(s.st_mode), s.st_ctim.tv_sec,
-            s.st_ctim.tv_nsec};
+    return {quint64(s.st_dev), quint64(s.st_ino), quint32(s.st_mode), qint32(s.st_ctim.tv_nsec),
+            s.st_ctim.tv_sec};
 }
 bool sameObject(const Identity &a, const Identity &b) {
     return a.device == b.device && a.inode == b.inode && (a.mode & S_IFMT) == (b.mode & S_IFMT);
@@ -124,11 +124,11 @@ void problem(Catalog &c, const QByteArray &path, const QString &why) {
 }
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
                const Cancel &cancel, IndexWatcher *watcher);
-void readChild(Catalog &c, int fd, const QByteArray &base, const QString &parent, const QByteArray &name,
-               quint64 device, const Mounts &mounts, const Cancel &cancel, IndexWatcher *watcher,
-               bool descend) {
+void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray &name, quint64 device,
+               const Mounts &mounts, const Cancel &cancel, IndexWatcher *watcher, bool descend) {
     if (name.startsWith('.'))
         return;
+    const auto &base = siblings.parentPath();
     const QByteArray path = (base == "/" ? base : base + '/') + name;
     if (excluded(c.scope, path) || mounts.contains(path))
         return;
@@ -142,9 +142,8 @@ void readChild(Catalog &c, int fd, const QByteArray &base, const QString &parent
         return;
     if (!S_ISDIR(st.st_mode) && st.st_nlink > 1)
         c.hardLinks.insert(path);
-    QString shown = displayPath(name);
-    c.entries.building().append({path, shown, parent, folded(shown), identity(st),
-                      S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec});
+    c.entries.building().append(siblings.make(
+        name, identity(st), S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec));
     if (!descend || !S_ISDIR(st.st_mode) || path == c.scope.root || c.scope.extraRoots.contains(path))
         return;
     const int child = ::openat(fd, name.constData(), directoryFlags);
@@ -178,7 +177,7 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
     }
     if (watcher)
         watcher->observe(fd, base);
-    const QString parent = displayPath(base);
+    DirectoryEntries siblings(base);
     for (;;) {
         if (cancel && cancel()) {
             c.cancelled = true;
@@ -192,7 +191,7 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
             return;
         }
         const QByteArray name(d->d_name);
-        readChild(c, fd, base, parent, name, device, mounts, cancel, watcher, true);
+        readChild(c, fd, siblings, name, device, mounts, cancel, watcher, true);
         if (c.cancelled)
             return;
     }
@@ -247,15 +246,6 @@ QString folded(const QString &text) {
     g_free(p);
     // Most lowercase and Chinese names can share their display string with the lookup key.
     return out == text ? text : out;
-}
-bool nameBefore(const Entry &a, const Entry &b) {
-    if (a.nameKey != b.nameKey)
-        return a.nameKey < b.nameKey;
-    const int ax = a.path.lastIndexOf('/'), bx = b.path.lastIndexOf('/');
-    const auto an = a.path.mid(ax + 1), bn = b.path.mid(bx + 1);
-    if (an != bn)
-        return an < bn;
-    return a.path.left(ax) < b.path.left(bx);
 }
 namespace {
 void sortEntries(Catalog &c, const Cancel &cancel) {
@@ -381,13 +371,14 @@ int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mount
     return dir.release();
 }
 bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
-    const auto name = e.path.mid(e.path.lastIndexOf('/') + 1);
-    if (name.isEmpty() || name.startsWith('.') || excluded(c.scope, e.path) || mounts.contains(e.path))
+    const auto path = e.path();
+    const char *name = path.constData() + path.lastIndexOf('/') + 1;
+    if (!*name || *name == '.' || excluded(c.scope, path) || mounts.contains(path))
         return false;
     quint64 device;
-    Fd dir(openCatalogDirectory(c, parentOf(e.path), mounts, device));
+    Fd dir(openCatalogDirectory(c, e.rawParent(), mounts, device));
     struct stat st {};
-    if (dir.get() < 0 || ::fstatat(dir.get(), name.constData(), &st, AT_SYMLINK_NOFOLLOW))
+    if (dir.get() < 0 || ::fstatat(dir.get(), name, &st, AT_SYMLINK_NOFOLLOW))
         return false;
     const auto now = identity(st);
     return sameObject(now, e.id) && now.changeSec == e.id.changeSec && now.changeNs == e.id.changeNs;
@@ -412,11 +403,11 @@ Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &
         Fd parent(openCatalogDirectory(*c, it.key(), mounts, device, &guard));
         if (parent.get() < 0)
             continue;
-        const auto shown = displayPath(it.key());
+        DirectoryEntries siblings(it.key());
         for (const auto &name : it.value()) {
             if (name.isEmpty() || name.contains('/') || name.contains('\0'))
                 continue;
-            readChild(*c, parent.get(), it.key(), shown, name, device, mounts, cancel, nullptr, false);
+            readChild(*c, parent.get(), siblings, name, device, mounts, cancel, nullptr, false);
         }
         // Searching a previously promising directory also picks up offline additions and renames.
         if (siblingBudget <= 0)
@@ -433,7 +424,7 @@ Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &
             --siblingBudget;
             const QByteArray name(item->d_name);
             if (!it.value().contains(name))
-                readChild(*c, parent.get(), it.key(), shown, name, device, mounts, cancel, nullptr, false);
+                readChild(*c, parent.get(), siblings, name, device, mounts, cancel, nullptr, false);
         }
         ::closedir(stream);
     }
@@ -494,14 +485,14 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
         Fd dir(openCatalogDirectory(old, group.key(), mounts, device));
         if (dir.get() < 0)
             return {};
-        const auto parent = displayPath(group.key());
+        DirectoryEntries siblings(group.key());
         for (const auto &path : group.value()) {
             if (cancel && cancel()) {
                 delta.cancelled = true;
                 return std::make_shared<Catalog>(std::move(delta));
             }
             const auto name = path.mid(path.lastIndexOf('/') + 1);
-            readChild(delta, dir.get(), group.key(), parent, name, device, mounts, cancel, &watcher,
+            readChild(delta, dir.get(), siblings, name, device, mounts, cancel, &watcher,
                       !metadata.contains(path));
             if (delta.cancelled)
                 return std::make_shared<Catalog>(std::move(delta));
@@ -544,8 +535,8 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
             return next;
         }
         const auto &entry = old.entries[i];
-        if (replaced.contains(entry.path) || metadata.contains(entry.path) ||
-            underChangedTree(entry.path, branches))
+        const auto path = entry.path();
+        if (replaced.contains(path) || metadata.contains(path) || underChangedTree(path, branches))
             continue;
         while (added != delta.entries.cend() && nameBefore(*added, entry))
             merged.append(*added++);

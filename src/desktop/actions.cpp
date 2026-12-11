@@ -13,18 +13,18 @@
 
 namespace sf {
 namespace {
-QString blockedOpen(const Entry &e) {
+QString blockedOpen(const Entry &e, const QByteArray &raw) {
     if (e.link())
         return QStringLiteral("此开发版支持定位链接。请在文件管理器中确认链接目标后打开。");
     if (e.directory())
-        return ::access(e.path.constData(), R_OK | X_OK) == 0 ? QString()
-                                                              : QStringLiteral("缺少目录读取权限。");
+        return ::access(raw.constData(), R_OK | X_OK) == 0 ? QString()
+                                                           : QStringLiteral("缺少目录读取权限。");
     static const QStringList programs = {"desktop", "sh",  "bash",     "zsh", "ksh", "py",  "pl",
                                          "rb",      "run", "appimage", "exe", "com", "bat", "cmd"};
-    const bool program = programs.contains(QFileInfo(e.name).suffix().toLower());
+    const bool program = programs.contains(QFileInfo(e.name().toString()).suffix().toLower());
     if (!S_ISREG(e.id.mode) || (e.id.mode & 0111) || program)
         return QStringLiteral("此项可执行或类型特殊。请在文件管理器中确认后打开。");
-    const int fd = ::open(e.path.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+    const int fd = ::open(raw.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
         return QStringLiteral("文件不可读取。");
     char bytes[4]{};
@@ -51,20 +51,20 @@ Transfer prepare(const Snapshot &snap, const QVector<int> &items, Action action)
     }
     for (int i : items) {
         const Entry &e = snap->entries[i];
-        const QString path = QFile::decodeName(e.path);
+        const QByteArray raw = e.path();
+        const QString path = QFile::decodeName(raw);
         const QUrl url = QUrl::fromLocalFile(path);
-        if (!url.isLocalFile() || QFile::encodeName(url.toLocalFile()) != e.path ||
-            path.toUtf8() != e.path) {
+        if (!url.isLocalFile() || QFile::encodeName(url.toLocalFile()) != raw || path.toUtf8() != raw) {
             transfer.error = QStringLiteral("名称无法无损交给桌面，可用命令行 --null 获取原始路径。");
             break;
         }
         if (action == Action::Open) {
-            transfer.error = blockedOpen(e);
+            transfer.error = blockedOpen(e, raw);
             if (!transfer.error.isEmpty())
                 break;
         }
         if ((action == Action::Copy || action == Action::Drag) &&
-            ::access(e.path.constData(), e.directory() ? R_OK | X_OK : R_OK) != 0) {
+            ::access(raw.constData(), e.directory() ? R_OK | X_OK : R_OK) != 0) {
             transfer.error = QStringLiteral("所选项无法读取或链接已失效。");
             break;
         }

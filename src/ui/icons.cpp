@@ -72,7 +72,8 @@ QIcon fileIcon(const Entry &entry, bool dark) {
         {"svg", Image},   {"webp", Image},   {"zip", Archive},   {"7z", Archive},   {"tar", Archive},
         {"gz", Archive},  {"xz", Archive},   {"rar", Archive},   {"mp3", Audio},    {"flac", Audio},
         {"wav", Audio},   {"mp4", Video},    {"mkv", Video},     {"webm", Video}};
-    const int dot = entry.name.lastIndexOf('.');
-    return icons(dark)[dot > 0 ? types.value(entry.name.mid(dot + 1).toLower(), File) : File];
+    const auto name = entry.name();
+    const int dot = name.lastIndexOf('.');
+    return icons(dark)[dot > 0 ? types.value(name.mid(dot + 1).toString().toLower(), File) : File];
 }
 } // namespace sf

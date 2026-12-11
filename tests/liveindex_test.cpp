@@ -19,7 +19,7 @@ bool put(const QByteArray &path, const QByteArray &contents = "x") {
 QVector<QByteArray> paths(const sf::Snapshot &view) {
     QVector<QByteArray> result;
     for (const auto &entry : view->entries)
-        result.append(entry.path);
+        result.append(entry.path());
     return result;
 }
 void compareToDisk(const sf::Snapshot &view, const sf::Scope &scope) {
@@ -192,12 +192,9 @@ class LiveIndexTest : public QObject {
     }
     void sharedSnapshotEdits() {
         auto makeEntry = [](int n, qint64 size, const QByteArray &prefix) {
-            sf::Entry e;
+            sf::DirectoryEntries siblings(prefix);
             const auto suffix = QByteArray::number(n).rightJustified(6, '0');
-            e.path = prefix + '/' + suffix;
-            e.name = QString::fromLatin1(suffix);
-            e.nameKey = e.name;
-            e.size = size;
+            auto e = siblings.make(suffix, {}, size);
             return e;
         };
         sf::EntryList base;
@@ -210,40 +207,42 @@ class LiveIndexTest : public QObject {
             std::sort(added.begin(), added.end(), sf::nameBefore);
             current = current.updated(removed, added, {}, cancelled);
             QVERIFY(!cancelled);
-            expected.erase(std::remove_if(expected.begin(), expected.end(),
-                                          [&](const sf::Entry &e) { return removed.contains(e.path); }),
-                           expected.end());
+            expected.erase(
+                std::remove_if(expected.begin(), expected.end(),
+                               [&](const sf::Entry &e) { return removed.contains(e.path()); }),
+                expected.end());
             expected += added;
             std::sort(expected.begin(), expected.end(), sf::nameBefore);
             QCOMPARE(current.size(), expected.size());
             int i = 0;
             for (const auto &e : current) {
-                QCOMPARE(current[i].path, expected[i].path);
+                QCOMPARE(current[i].path(), expected[i].path());
                 QCOMPARE(current[i].size, expected[i].size);
-                QCOMPARE(e.path, current[i].path);
+                QCOMPARE(e.path(), current[i].path());
                 ++i;
             }
             QCOMPARE(i, expected.size());
         };
-        apply({base[100].path, base[3050].path}, {makeEntry(100, 22, "/A"), makeEntry(99, 12, "/B")});
+        apply({base[100].path(), base[3050].path()},
+              {makeEntry(100, 22, "/A"), makeEntry(99, 12, "/B")});
         const auto saved = current;
-        apply({base[0].path, base[4095].path}, {makeEntry(0, 1, "/0"), makeEntry(4096, 4000, "/Z")});
+        apply({base[0].path(), base[4095].path()}, {makeEntry(0, 1, "/0"), makeEntry(4096, 4000, "/Z")});
         QSet<QByteArray> removed;
         QVector<sf::Entry> inserted;
         for (int i = 1; i < 4095; i += 2) {
-            removed.insert(base[i].path);
+            removed.insert(base[i].path());
             inserted.append(makeEntry(i, 345, "/B"));
         }
-        removed.insert(makeEntry(99, 12, "/B").path);
+        removed.insert(makeEntry(99, 12, "/B").path());
         apply(removed, inserted);
         removed.clear();
         for (int i = 0; i < expected.size() - 20; ++i)
-            removed.insert(expected[i].path);
+            removed.insert(expected[i].path());
         apply(removed, {});
         QCOMPARE(base.size(), 4096);
         QCOMPARE(base[100].size, qint64(10));
         QCOMPARE(saved.size(), 4096);
-        QCOMPARE(saved[101].path, base[100].path);
+        QCOMPARE(saved[101].path(), base[100].path());
         QCOMPARE(saved[101].size, qint64(22));
     }
     void kernelQueueOverflow() {

@@ -8,8 +8,9 @@
 namespace sf {
 namespace {
 QString extension(const Entry &e) {
-    const int dot = e.name.lastIndexOf('.');
-    return dot > 0 && !e.directory() ? e.name.mid(dot + 1).toLower() : QString();
+    const auto name = e.name();
+    const int dot = name.lastIndexOf('.');
+    return dot > 0 && !e.directory() ? name.mid(dot + 1).toString().toLower() : QString();
 }
 bool matchesType(const Entry &e, Type type) {
     if (type == Type::All)
@@ -286,15 +287,29 @@ class Parser {
                 if (!part.literal.isEmpty() && !terms.contains(part.literal))
                     terms.append(part.literal);
         }
-        if (role.isEmpty() && !path && !exact && !wildcard)
-            return [needle](const Entry &e) { return e.nameKey.contains(needle); };
+        if (role.isEmpty() && !path && !exact && !wildcard) {
+            if (needle.isEmpty())
+                return [](const Entry &) { return true; };
+            if (needle.size() <= 4) {
+                return [needle](const Entry &e) {
+                    const auto key = e.nameKey();
+                    return std::search(key.begin(), key.end(), needle.cbegin(), needle.cend()) !=
+                           key.end();
+                };
+            }
+            return [needle](const Entry &e) { return e.nameKey().contains(needle); };
+        }
         return [role, exact, path, needle, parts, wildcard](const Entry &e) {
             if ((role == "file" && e.directory()) || (role == "folder" && !e.directory()))
                 return false;
-            const QString value = path ? displayPath(e.path) : e.name;
+            if (!wildcard && !exact && !path) {
+                const auto key = e.nameKey();
+                return role == "wfn" ? key == needle : key.contains(needle);
+            }
+            const QString value = path ? displayPath(e.path()) : e.name().toString();
             if (wildcard)
                 return glob(parts, value, exact);
-            const QString key = (!exact && !path) ? e.nameKey : normalized(value, exact);
+            const QString key = normalized(value, exact);
             return role == "wfn" ? key == needle : key.contains(needle);
         };
     }
@@ -349,8 +364,12 @@ int primaryOrder(const Entry &a, const Entry &b, Order field, bool descending) {
     auto cmp = [](const auto &l, const auto &r) { return l < r ? -1 : r < l ? 1 : 0; };
     int result = 0;
     switch (field) {
-    case Order::Name: result = cmp(a.nameKey, b.nameKey); break;
-    case Order::Parent: result = cmp(a.parent, b.parent); break;
+    case Order::Name:
+        result = cmp(a.nameKey(), b.nameKey());
+        break;
+    case Order::Parent:
+        result = cmp(a.parent(), b.parent());
+        break;
     case Order::Modified: result = cmp(a.modified, b.modified); break;
     case Order::Size:
         if ((a.size < 0) != (b.size < 0))

@@ -15,14 +15,11 @@ int main(int argc, char **argv) {
     }
     sf::Catalog catalog;
     catalog.entries.building().reserve(count);
-    const QString parent = "/home/qa/文档/基准";
+    sf::DirectoryEntries siblings("/home/qa/文档/基准");
     for (int i = 0; i < count; ++i) {
-        sf::Entry e;
-        e.name =
+        const auto name =
             QString("%1-%2.txt").arg(i, 7, 10, QChar('0')).arg(i % 100 == 0 ? "年度报告" : "工作记录");
-        e.nameKey = sf::folded(e.name);
-        e.parent = parent;
-        e.path = (parent + '/' + e.name).toUtf8();
+        auto e = siblings.make(name.toUtf8());
         e.size = i % 10000;
         e.id.mode = (i % 20 == 19 ? S_IFDIR : S_IFREG) | 0644;
         catalog.entries.building().append(std::move(e));

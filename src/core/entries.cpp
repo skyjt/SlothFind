@@ -2,6 +2,81 @@
 #include <QMap>
 
 namespace sf {
+const QByteArray &Entry::rawParent() const {
+    static const QByteArray empty;
+    return names_ ? names_->directory : empty;
+}
+const QString &Entry::parent() const {
+    static const QString empty;
+    return names_ ? names_->displayDirectory : empty;
+}
+QByteArray Entry::rawName() const {
+    if (!names_)
+        return {};
+    return rawOffset_ < 0 ? name().toUtf8() : QByteArray(names_->originalBytes.constData() + rawOffset_);
+}
+QByteArray Entry::path() const {
+    if (!names_)
+        return {};
+    const auto &base = rawParent();
+    return (base == "/" ? base : base + '/') + rawName();
+}
+DirectoryEntries::DirectoryEntries(QByteArray parent)
+    : parent_(std::move(parent)), shownParent_(displayPath(parent_)) {}
+DirectoryEntries::~DirectoryEntries() { finishBlock(); }
+void DirectoryEntries::finishBlock() {
+    if (block_) {
+        block_->originalBytes.squeeze();
+        block_->text.squeeze();
+    }
+}
+Entry DirectoryEntries::make(const QByteArray &rawName, const Identity &id, qint64 size,
+                             qint64 modified) {
+    if (!block_ || count_ == 256) {
+        finishBlock();
+        block_ = new EntryNames;
+        block_->directory = parent_;
+        block_->displayDirectory = shownParent_;
+        count_ = 0;
+    }
+    ++count_;
+    const auto shown = displayPath(rawName);
+    const auto key = folded(shown);
+    Entry e;
+    e.id = id;
+    e.size = size;
+    e.modified = modified;
+    e.names_ = block_;
+    e.textOffset_ = block_->text.size();
+    e.nameLength_ = shown.size();
+    // Qt also consumes a leading UTF-8 BOM. Compare the bytes before sharing the display spelling.
+    if (shown.toUtf8() != rawName) {
+        e.rawOffset_ = block_->originalBytes.size();
+        block_->originalBytes.append(rawName).append(char(0));
+    }
+    block_->text.append(shown);
+    if (shown != key) {
+        e.separateKeyLength_ = key.size();
+        block_->text.append(key);
+    }
+    return e;
+}
+int Entry::compareRawName(const Entry &other) const {
+    if (rawOffset_ < 0 && other.rawOffset_ < 0 && name() == other.name())
+        return 0;
+    return rawName().compare(other.rawName());
+}
+bool Entry::samePath(const Entry &other) const {
+    return rawParent() == other.rawParent() && compareRawName(other) == 0;
+}
+bool nameBefore(const Entry &a, const Entry &b) {
+    const int order = a.nameKey().compare(b.nameKey());
+    if (order)
+        return order < 0;
+    const int bytes = a.compareRawName(b);
+    return bytes ? bytes < 0 : a.rawParent() < b.rawParent();
+}
+
 EntryList::const_iterator::const_iterator(const EntryList &list) : list_(&list) {
     if (!list.flat_.isEmpty()) {
         ptr_ = list.flat_.constData();
@@ -31,12 +106,16 @@ int EntryList::lowerBound(const Entry &entry) const {
     }
     return lo;
 }
-const Entry *EntryList::findPath(const QByteArray &raw) const {
-    Entry key;
-    key.path = raw;
-    key.nameKey = folded(displayPath(raw.mid(raw.lastIndexOf('/') + 1)));
+int EntryList::indexOfPath(const QByteArray &path) const {
+    const int slash = path.lastIndexOf('/');
+    DirectoryEntries parent(path.left(qMax(1, slash)));
+    const auto key = parent.make(path.mid(slash + 1));
     const int row = lowerBound(key);
-    return row < size() && (*this)[row].path == raw ? &(*this)[row] : nullptr;
+    return row < size() && (*this)[row].samePath(key) ? row : -1;
+}
+const Entry *EntryList::findPath(const QByteArray &raw) const {
+    const int row = indexOfPath(raw);
+    return row >= 0 ? &(*this)[row] : nullptr;
 }
 void EntryList::appendSlice(const QVector<Entry> &owner, int offset, int length) {
     if (!length)
@@ -76,15 +155,13 @@ EntryList EntryList::updated(const QSet<QByteArray> &removed, const QVector<Entr
     };
     QMap<int, Edit> edits;
     for (const auto &path : removed) {
-        Entry key;
-        key.path = path;
-        key.nameKey = folded(displayPath(path.mid(path.lastIndexOf('/') + 1)));
-        const int pos = lowerBound(key);
-        if (pos < size() && (*this)[pos].path == path)
+        const int pos = indexOfPath(path);
+        if (pos >= 0)
             edits[pos].erase = true;
     }
     for (int i = 0; i < added.size(); ++i) {
-        auto &edit = edits[lowerBound(added.at(i))];
+        const auto &e = added.at(i);
+        auto &edit = edits[lowerBound(e)];
         if (!edit.count)
             edit.first = i;
         ++edit.count;

@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QTemporaryDir>
 #include <QtTest>
+#include <algorithm>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -25,7 +26,7 @@ class CoreTest : public QObject {
         auto result = sf::search(*snap, s);
         QSet<QByteArray> found;
         for (int i : result.rows)
-            found.insert(snap->entries[i].path.mid(root.size() + 1));
+            found.insert(snap->entries[i].path().mid(root.size() + 1));
         return found;
     }
   private slots:
@@ -99,6 +100,52 @@ class CoreTest : public QObject {
         QCOMPARE(result.literals, QStringList{"strasse"});
         QCOMPARE(result.exactLiterals, QStringList{"Report"});
     }
+    void packedNamesAcrossBlocks() {
+        const QByteArray parent("/dir-\xff", 6);
+        const QVector<QByteArray> variants = {"Straße", "STRASSE", "e\xcc\x81", "é",   "名字",
+                                              "𠀀",     "a\xff",   "a\\xFF",    "x\ny"};
+        sf::EntryList entries;
+        QVector<QByteArray> paths;
+        {
+            sf::DirectoryEntries siblings(parent);
+            for (int i = 0; i < 900; ++i) {
+                const auto name =
+                    QByteArray::number(i / variants.size()) + '-' + variants[i % variants.size()];
+                entries.building().append(siblings.make(name));
+                paths.append(parent + '/' + name);
+            }
+        }
+        sf::DirectoryEntries root("/");
+        for (const auto &name :
+             QVector<QByteArray>{"0-Straße", "bom", QByteArray::fromHex("efbbbf626f6d")}) {
+            entries.building().append(root.make(name));
+            paths.append('/' + name);
+        }
+        auto rawOrder = [](const QByteArray &a, const QByteArray &b) {
+            const auto ax = a.lastIndexOf('/'), bx = b.lastIndexOf('/');
+            const auto an = a.mid(ax + 1), bn = b.mid(bx + 1);
+            const auto ak = sf::folded(sf::displayPath(an)), bk = sf::folded(sf::displayPath(bn));
+            if (ak != bk)
+                return ak < bk;
+            return an == bn ? a.left(ax) < b.left(bx) : an < bn;
+        };
+        std::sort(paths.begin(), paths.end(), rawOrder);
+        std::sort(entries.building().begin(), entries.building().end(), sf::nameBefore);
+        for (int i = 0; i < paths.size(); ++i) {
+            const auto &path = paths.at(i);
+            const auto &e = entries[i];
+            const auto name = path.mid(path.lastIndexOf('/') + 1);
+            QCOMPARE(e.path(), path);
+            QCOMPARE(e.rawName(), name);
+            QCOMPARE(e.name().toString(), sf::displayPath(name));
+            QCOMPARE(e.nameKey().toString(), sf::folded(sf::displayPath(name)));
+            QCOMPARE(entries.findPath(path), &e);
+        }
+        auto retained = entries[450];
+        const auto expected = paths.at(450);
+        entries = {};
+        QCOMPARE(retained.path(), expected);
+    }
     void errorsAndDates() {
         for (auto t : QList<QPair<QString, QString>>{{"\"报", "E_QUOTE"},
                                                      {"a |", "E_OPERAND"},
@@ -126,13 +173,13 @@ class CoreTest : public QObject {
     void identityAndCoverage() {
         auto item = [&](const QByteArray &rel) {
             for (auto &e : snap->entries)
-                if (e.path == root + '/' + rel)
+                if (e.path() == root + '/' + rel)
                     return e;
             return sf::Entry{};
         };
         const auto old = item("A/年度报告.pdf");
         QVERIFY(sf::currentEntry(*snap, old));
-        QVERIFY(!::rename(old.path.constData(), (old.path + ".old").constData()));
+        QVERIFY(!::rename(old.path().constData(), (old.path() + ".old").constData()));
         put("A/年度报告.pdf");
         QVERIFY(!sf::currentEntry(*snap, old));
         const auto b = item("B/年度报告.pdf");

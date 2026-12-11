@@ -583,8 +583,10 @@ class DesktopTest : public QObject {
         win.hide();
         QVERIFY(QFile::remove(dir.filePath("季度报告")));
         QVERIFY(QDir(root).mkdir("新目录") && put("新目录/后台报告", "background"));
-        QTRY_VERIFY(win.snapshot() && std::any_of(win.snapshot()->entries.cbegin(), win.snapshot()->entries.cend(),
-            [](const sf::Entry &e) { return e.name == "后台报告"; }));
+        QTRY_VERIFY(
+            win.snapshot() &&
+            std::any_of(win.snapshot()->entries.cbegin(), win.snapshot()->entries.cend(),
+                        [](const sf::Entry &e) { return e.name() == QStringLiteral("后台报告"); }));
         win.presentSearch();
         QTRY_COMPARE(names(), QStringList{"后台报告"});
         QCOMPARE(edit->text(), QString("报告"));

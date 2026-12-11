@@ -71,7 +71,7 @@ QVariant ResultModel::data(const QModelIndex &idx, int role) const {
         return {};
     const auto &e = data_->entries[rows_[idx.row()]];
     if (role == Qt::ToolTipRole)
-        return displayPath(e.path);
+        return displayPath(e.path());
     if (role == Qt::TextAlignmentRole && idx.column() == 2)
         return int(Qt::AlignRight | Qt::AlignVCenter);
     if (role == Qt::DecorationRole && idx.column() == 0)
@@ -80,9 +80,9 @@ QVariant ResultModel::data(const QModelIndex &idx, int role) const {
         return {};
     switch (idx.column()) {
     case 0:
-        return e.name;
+        return e.name().toString();
     case 1:
-        return e.parent;
+        return e.parent();
     case 2:
         return displaySize(e.size);
     case 3:

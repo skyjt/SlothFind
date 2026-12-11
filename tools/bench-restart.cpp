@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
                     return 1;
                 for (const auto &e : view->entries) {
                     const auto record =
-                        e.path.toHex() + '\t' + QByteArray::number(e.id.device) + '\t' +
+                        e.path().toHex() + '\t' + QByteArray::number(e.id.device) + '\t' +
                         QByteArray::number(e.id.inode) + '\t' + QByteArray::number(e.id.mode) + '\t' +
                         QByteArray::number(e.size) + '\t' + QByteArray::number(e.modified) + '\t' +
                         QByteArray::number(e.id.changeSec) + '\t' +
