@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Create a private desktop benchmark tree and independent ordered-result digests (Python 3.7+)."""
 import argparse
+from array import array
 import hashlib
 import json
 import os
 from pathlib import Path
 import random
+import stat
 import struct
+import sys
 import unicodedata
 
 TOPICS = "年度报告 季度报告 预算决算 会议纪要 项目计划 采购订单 采购合同 工资报表 业务简报 客户清单 培训资料 办公通知 工程图纸 部门总结 调研报告 发票明细 产品说明 质量评审 变更记录 开发日志 核算底稿 运维手册 供货协议 资产台账".split()
@@ -38,7 +41,7 @@ def queries(seed, files):
     return list(regular) + list("报批单项012é")
 
 
-def build(root, groups, seed):
+def build(root, groups, seed, list_orders=False):
     rng = random.Random(seed)
     # Keep the oracle in this separate process, including its sort buffers.
     rows = []
@@ -65,10 +68,38 @@ def build(root, groups, seed):
                 if serial == 0:
                     name = "远端季度报告-独有验收.pdf"
                 path = remember(parent, name)
-                with open(os.path.join(root, path), "xb"):
-                    pass
+                full = os.path.join(root, path)
+                with open(full, "xb") as stream:
+                    if list_orders:
+                        # Sparse sizes and repeated timestamps exercise tie breaks without filling the disk.
+                        stream.truncate((serial * 7919 % 4093) * 1024)
+                if list_orders:
+                    when = 1600000000 + (serial * 3571 % 8191)
+                    os.utime(full, (when, when))
                 serial += 1
     return sorted(rows)
+
+
+def list_order_digests(root, rows):
+    sizes, modified = [], []
+    for _, name, parent in rows:
+        info = os.stat(os.path.join(root, parent, name), follow_symlinks=False)
+        sizes.append(-1 if stat.S_ISDIR(info.st_mode) else info.st_size)
+        modified.append(info.st_mtime_ns // 1000000000)
+    ranks = range(len(rows))
+    orders = {}
+    for column, primary in (("name", lambda i: rows[i][0]), ("parent", lambda i: rows[i][2]),
+                            ("size", sizes.__getitem__), ("modified", modified.__getitem__)):
+        for desc in (False, True):
+            indices = sorted(ranks, key=primary, reverse=desc)
+            if column == "size":
+                indices = [i for i in indices if sizes[i] >= 0] + [i for i in indices if sizes[i] < 0]
+            words = array("I", indices)
+            assert words.itemsize == 4
+            if sys.byteorder != "little":
+                words.byteswap()
+            orders[column + ("-desc" if desc else "-asc")] = hashlib.sha256(words).hexdigest()
+    return orders
 
 
 def reference(rows, words):
@@ -99,14 +130,20 @@ if __name__ == "__main__":
     parser.add_argument("manifest", type=Path, help="new JSON file outside the tree")
     parser.add_argument("--groups", type=int, default=1000, help="1..1000, each with 50 directories and 950 files")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--list-orders", action="store_true",
+                        help="vary file sizes and dates and independently hash all eight list orders")
     args = parser.parse_args()
     tree, manifest = args.tree.resolve(), args.manifest.resolve()
     if not 1 <= args.groups <= 1000 or tree in manifest.parents or manifest == tree or manifest.exists():
         parser.error("use 1..1000 groups and a new manifest outside the tree")
     tree.mkdir(mode=0o700)
-    records = build(os.fsencode(tree), args.groups, args.seed)
+    root = os.fsencode(tree)
+    records = build(root, args.groups, args.seed, args.list_orders)
     digest, terms = reference(records, queries(args.seed, args.groups * 950))
+    manifest_data = dict(seed=args.seed, entries=len(records), directories=args.groups * 50,
+                         paths_sha256=digest, queries=terms)
+    if args.list_orders:
+        manifest_data["list_orders"] = list_order_digests(root, records)
     with manifest.open("x", encoding="utf-8") as output:
-        json.dump(dict(seed=args.seed, entries=len(records), directories=args.groups * 50,
-                       paths_sha256=digest, queries=terms), output, ensure_ascii=False, indent=1)
+        json.dump(manifest_data, output, ensure_ascii=False, indent=1)
         output.write("\n")

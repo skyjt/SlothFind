@@ -1,0 +1,16 @@
+# SlothFind dev9 百万项结果表验证
+
+测试使用 Qt 5.11 的 X11 主窗口。95 万个文件与 5 万个目录采用 dev8 的固定名称语料，另给文件分配稀疏大小和修改时间，刻意保留同值。独立 Python 程序读取磁盘属性，对四个字段的升序、降序分别生成完整顺序的 SHA-256。每次点击从鼠标按下前计时，到 Qt 完成本次正确列表的首次绘制，再核对全部行号与表头箭头。连续点击父目录、大小、修改时间时只验收最后一次请求。[语料生成器](../tools/make-corpus.py) · [结果表基准](../tools/bench-list.cpp)
+
+从仓库根目录运行。请使用可容纳一百万个目录项的本地文件系统和普通用户。下面的命令把配置、索引和样本放在临时目录。
+
+~~~sh
+list_dir=$(mktemp -d)
+export XDG_CONFIG_HOME="$list_dir/config" XDG_CACHE_HOME="$list_dir/cache"
+python3 tools/make-corpus.py "$list_dir/tree" "$list_dir/manifest.json" --list-orders
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+cmake --build build --target slothfind-list-bench -j 4
+dbus-run-session -- xvfb-run -a build/slothfind-list-bench "$list_dir/tree" "$list_dir/manifest.json" 100 30 > "$list_dir/list.jsonl"
+~~~
+
+每轮依次测四列的首次切换、反向与再次切回，另测一次快速连点。全选后通过实际的 Ctrl+C 打开确认框，按 Esc 取消，核对选中计数和原剪贴板。滚动按单调时钟每秒驱动 60 次，以实际绘制的相邻帧计算间隔。独立的 4 毫秒 GUI 定时器记录最长回调间隔，真值摘要计算放在计时区外。
