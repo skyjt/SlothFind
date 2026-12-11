@@ -28,6 +28,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QScopedValueRollback>
 #include <QStatusBar>
 #include <QTableView>
 #include <QToolButton>
@@ -348,7 +349,8 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     connect(table_, &QTableView::doubleClicked, this, [this] { execute(Action::Open); });
     connect(table_, &QWidget::customContextMenuRequested, this, &MainWindow::contextMenu);
     connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
-        invalidateAction();
+        if (!restoringSelection_)
+            invalidateAction();
         status();
     });
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++clipboardSeq_; });
@@ -632,6 +634,7 @@ void MainWindow::clearIndexView() {
     if (queryStop_)
         queryStop_->store(true);
     snapshot_.reset();
+    withheld_.clear();
     selectionChanges_ = {};
     previousOrder_.reset();
     refreshRows_ = sortOnly_ = false;
@@ -644,6 +647,10 @@ void MainWindow::clearIndexView() {
     banner_->hide();
 }
 void MainWindow::beginScan() {
+    startFullScan(false);
+}
+void MainWindow::startFullScan(bool lostEvents) {
+    lostEvents_ = lostEvents;
     ++scanSeq_;
     stopPreview();
     hasCache_ = false;
@@ -701,19 +708,32 @@ void MainWindow::readChanges() {
         return;
     index_->drain(changes_);
     if (changes_.rebuild) {
-        beginScan();
+        startFullScan(true);
         return;
     }
     if (changes_.empty())
         return;
-    // Withdraw old paths immediately if a previously visible directory may have moved or lost access.
-    if (changedDirectory(changes_, snapshot_)) {
-        clearIndexView();
-        emit snapshotChanged();
-        status();
-    }
+    invalidateAction();
+    withholdDirectories(changes_);
     if (!changeTimer_.isActive())
         changeTimer_.start();
+}
+void MainWindow::withholdDirectories(const FileChanges &changes) {
+    QSet<QByteArray> newlyWithheld;
+    const auto displayed = model_->snapshot();
+    for (const auto &path : changes.subtrees) {
+        if (!withheld_.contains(path) &&
+            ((snapshot_ && (snapshot_->directories.contains(path) || snapshot_->rootIds.contains(path))) ||
+             (displayed && (displayed->directories.contains(path) || displayed->rootIds.contains(path)))))
+            newlyWithheld.insert(path);
+    }
+    if (newlyWithheld.isEmpty())
+        return;
+    withheld_.unite(newlyWithheld);
+    model_->withhold(newlyWithheld);
+    // Paint and actions revoke the old branch immediately. Compact large result sets on the query worker.
+    requestQuery(false, true);
+    emit snapshotChanged();
 }
 void MainWindow::toggleScanPause() {
     if (!scanning() || !scanGate_)
@@ -747,12 +767,18 @@ void MainWindow::scanFinished() {
     // Events queued during a scan can already invalidate the scope we were about to publish.
     index_->drain(changes_);
     if (changes_.rebuild) {
-        beginScan();
+        startFullScan(true);
         return;
     }
+    if (!changes_.empty() || index_->lastWasFull() || view->skipped || !view->available)
+        invalidateAction();
     if ((!liveUpdate_ && !changes_.empty()) || changedDirectory(changes_, view)) {
         cacheNeedsFull_ = true;
-        clearIndexView();
+        selectionChanges_.merge(scanBatch_);
+        if (hadPreview)
+            clearIndexView();
+        else
+            withholdDirectories(changes_);
         launchScan(true);
         emit snapshotChanged();
         status();
@@ -771,6 +797,8 @@ void MainWindow::scanFinished() {
     cacheWriter_.submit(view, scanBatch_);
     cacheNeedsFull_ = false;
     snapshot_ = std::move(view);
+    withheld_.clear();
+    lostEvents_ = false;
     listenForChanges();
     emit snapshotChanged();
     const auto first = firstAction_;
@@ -861,10 +889,11 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
         if (hasCache_ && isVisible())
             previewTimer_.start();
     }
-    sortOnly_ = sortOnly && error_.isEmpty() && model_->shows(snapshot_);
+    sortOnly_ = sortOnly && withheld_.isEmpty() && error_.isEmpty() && model_->shows(snapshot_);
     refreshRows_ = (indexChanged || (sortOnly && !sortOnly_)) && isVisible() && bool(model_->snapshot());
     ++querySeq_;
-    invalidateAction();
+    if (!indexChanged)
+        invalidateAction();
     firstAction_ = FirstAction::None;
     pending_ = !scope_.root.isEmpty() && (scanRunning_ || bool(snapshot_));
     if (queryStop_)
@@ -914,13 +943,27 @@ void MainWindow::launchQuery() {
     const bool reverse = reorder && visibleField_ == spec.order;
     const auto previousView = refreshRows_ ? model_->snapshot() : Snapshot{};
     const auto changes = selectionChanges_;
+    const auto withheld = withheld_;
     auto rows = reorder || previousView ? model_->rows() : QVector<int>{};
-    queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, rows, previousView, changes]() mutable {
+    queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, rows, previousView, changes, withheld]() mutable {
         const auto cancelled = [stop] { return stop->load(); };
         DesktopResult desktop;
         auto &result = desktop.query;
         if (!reorder) {
             result = search(*data, spec, cancelled);
+            if (!withheld.isEmpty() && !result.cancelled) {
+                int kept = 0;
+                for (int row = 0; row < result.rows.size(); ++row) {
+                    if (row % 1024 == 0 && cancelled()) {
+                        result.cancelled = true;
+                        return desktop;
+                    }
+                    const int id = result.rows.at(row);
+                    if (!underChangedTree(data->entries[id].path(), withheld))
+                        result.rows[kept++] = id;
+                }
+                result.rows.resize(kept);
+            }
             if (previousView && !result.cancelled) {
                 desktop.previousRows = ResultView::previousRows(*previousView, rows, *data,
                                                                 result.rows, changes, cancelled);
@@ -962,9 +1005,11 @@ void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRo
             table_->scrollTo(anchor, QAbstractItemView::PositionAtTop);
     } else {
         table_->setHighlights(result);
-        if (refreshRows_)
+        if (refreshRows_) {
+            // Restoring the same selection after a live update is not a new user action.
+            QScopedValueRollback<bool> restoring(restoringSelection_, true);
             table_->replaceLiveRows(*model_, snapshot_, std::move(result.rows), spec_, selectionChanges_, previousRows);
-        else
+        } else
             model_->replace(snapshot_, std::move(result.rows));
         refreshRows_ = false;
         selectionChanges_ = {};
@@ -1077,6 +1122,8 @@ void MainWindow::status() {
 QString MainWindow::coverageStatus() const {
     if (paused_)
         return "扫描已暂停";
+    if (lostEvents_ || !withheld_.isEmpty())
+        return "校验中";
     if (scanning())
         return hasCache_ ? "校验中" : "正在读取";
     if (scope_.root.isEmpty())
@@ -1158,7 +1205,7 @@ void MainWindow::showCoverage() {
         chooseRoot();
         return;
     }
-    switch (coverageDialog(this, scope_, snapshot_, scanning() && hasCache_, cacheError_)) {
+    switch (coverageDialog(this, scope_, snapshot_, lostEvents_ || !withheld_.isEmpty() || (scanning() && hasCache_), cacheError_)) {
     case CoverageChoice::Settings:
         emit optionsRequested(OptionsDialog::Index);
         break;
@@ -1175,7 +1222,8 @@ void MainWindow::invalidateAction() {
         actionStop_->store(true);
 }
 void MainWindow::execute(Action action, QVector<int> ids) {
-    if (!model_->shows(snapshot_))
+    const auto data = model_->snapshot();
+    if (!data || (!model_->shows(snapshot_) && !refreshRows_))
         return;
     SelectedRows selected;
     int count = 0;
@@ -1195,7 +1243,7 @@ void MainWindow::execute(Action action, QVector<int> ids) {
     }
     if (!count)
         return;
-    const auto data = snapshot_;
+    const auto revoked = model_->withheld() | withheld_;
     const auto clipSeq = clipboardSeq_;
     const bool large = count > 10000;
     if (large || (action == Action::Open && count > 5)) {
@@ -1204,7 +1252,7 @@ void MainWindow::execute(Action action, QVector<int> ids) {
         if (!confirmChange(this, QString(open ? "继续打开选中的 %1 项？" : "继续处理选中的 %1 项？").arg(count),
                            open ? "系统可能同时打开多个关联程序窗口。" : "将处理当前选择的全部项目。",
                            open ? "继续打开" : "继续") ||
-            previous != actionSeq_ || data != snapshot_)
+            previous != actionSeq_ || data != model_->snapshot())
             return;
     }
     const int first = selected.order.at(selected.ranges.first().first);
@@ -1214,6 +1262,7 @@ void MainWindow::execute(Action action, QVector<int> ids) {
         return;
     if (action == Action::Properties)
         selected = {{first}, {{0, 0}}};
+    selected.withheld = revoked;
     invalidateAction();
     const auto seq = actionSeq_;
     actionStop_ = std::make_shared<std::atomic_bool>(false);
@@ -1239,7 +1288,7 @@ void MainWindow::execute(Action action, QVector<int> ids) {
                 progress->hide();
                 progress->deleteLater();
             }
-            if (cancelled() || seq != actionSeq_ || data != snapshot_)
+            if (cancelled() || seq != actionSeq_)
                 return;
             if (!result.error.isEmpty()) {
                 notify(result.error, true);
@@ -1283,7 +1332,7 @@ void MainWindow::execute(Action action, QVector<int> ids) {
                 });
             } else if (action == Action::Properties) {
                 const auto answer = propertiesDialog(this, data->entries[first]);
-                if (seq != actionSeq_ || data != snapshot_)
+                if (seq != actionSeq_ || data != model_->snapshot())
                     return;
                 if (answer == PropertyChoice::CopyPath)
                     execute(Action::CopyPath, {first});
@@ -1314,6 +1363,8 @@ void MainWindow::execute(Action action, QVector<int> ids) {
 }
 void MainWindow::contextMenu(const QPoint &p) {
     const auto idx = table_->indexAt(p);
+    if (idx.isValid() && !(idx.flags() & Qt::ItemIsEnabled))
+        return;
     if (idx.isValid() && !table_->selectionModel()->isRowSelected(idx.row(), {}))
         table_->selectRow(idx.row());
     if (!idx.isValid() || !table_->selectionModel()->hasSelection())

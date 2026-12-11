@@ -19,8 +19,15 @@ QString displaySize(qint64 bytes) {
 int ResultModel::rowCount(const QModelIndex &p) const {
     return p.isValid() ? 0 : rows_.size();
 }
+void ResultModel::withhold(const QSet<QByteArray> &paths) {
+    withheld_.unite(paths);
+    if (rowCount())
+        emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+}
 void ResultModel::replace(Snapshot d, QVector<int> rows) {
     beginResetModel();
+    if (d != data_)
+        withheld_.clear();
     data_ = std::move(d);
     rows_ = std::move(rows);
     endResetModel();
@@ -70,6 +77,8 @@ QVariant ResultModel::data(const QModelIndex &idx, int role) const {
     if (!idx.isValid() || !data_ || idx.row() >= rows_.size())
         return {};
     const auto &e = data_->entries[rows_[idx.row()]];
+    if (!withheld_.isEmpty() && underChangedTree(e.path(), withheld_))
+        return {};
     if (role == Qt::ToolTipRole)
         return displayPath(e.path());
     if (role == Qt::TextAlignmentRole && idx.column() == 2)

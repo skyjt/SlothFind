@@ -40,6 +40,7 @@ struct Catalog {
 using Snapshot = std::shared_ptr<const Catalog>;
 
 bool within(const QByteArray &path, const QByteArray &root);
+bool underChangedTree(QByteArray path, const QSet<QByteArray> &trees);
 QString displayPath(const QByteArray &raw);
 QString folded(const QString &text);
 bool nameBefore(const Entry &a, const Entry &b);

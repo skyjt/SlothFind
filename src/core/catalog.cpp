@@ -338,9 +338,12 @@ namespace {
 QByteArray parentOf(const QByteArray &path) {
     return path.left(qMax(1, path.lastIndexOf('/')));
 }
+} // namespace
 bool underChangedTree(QByteArray path, const QSet<QByteArray> &trees) {
     if (trees.isEmpty())
         return false;
+    if (trees.size() == 1)
+        return within(path, *trees.cbegin());
     for (;;) {
         if (trees.contains(path))
             return true;
@@ -349,6 +352,7 @@ bool underChangedTree(QByteArray path, const QSet<QByteArray> &trees) {
         path = parentOf(path);
     }
 }
+namespace {
 // Open a known directory from its recorded root. Recheck each ancestor, mount and permission.
 int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mounts &mounts,
                          quint64 &device, IndexWatcher *guard = nullptr) {

@@ -72,6 +72,8 @@ class MainWindow : public QMainWindow {
     void listenForChanges();
     void readChanges();
     void clearIndexView();
+    void withholdDirectories(const FileChanges &changes);
+    void startFullScan(bool lostEvents);
     void requestQuery(bool sortOnly = false, bool indexChanged = false);
     void launchQuery();
     void launchPreview();
@@ -125,6 +127,8 @@ class MainWindow : public QMainWindow {
     quint64 previewSeq_ = 0, previewRunningSeq_ = 0;
     bool hasCache_ = false, previewRunning_ = false, cacheNeedsFull_ = true;
     QString cacheError_;
+    bool lostEvents_ = false, restoringSelection_ = false;
+    QSet<QByteArray> withheld_;
     FileChanges changes_, scanBatch_, selectionChanges_;
     QSocketNotifier *notifier_ = nullptr;
     QTimer changeTimer_, retryTimer_;

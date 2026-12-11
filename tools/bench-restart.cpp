@@ -1,3 +1,4 @@
+#include "bench-manifest.h"
 #include "ui/mainwindow.h"
 #include <QApplication>
 #include <QElapsedTimer>
@@ -49,17 +50,9 @@ int main(int argc, char **argv) {
                 QFile file(QString::fromLocal8Bit(argv[5]));
                 if (!file.open(QIODevice::WriteOnly))
                     return 1;
-                for (const auto &e : view->entries) {
-                    const auto id = e.identity();
-                    const auto record = e.path().toHex() + '\t' + QByteArray::number(id.device) + '\t' +
-                                        QByteArray::number(id.inode) + '\t' +
-                                        QByteArray::number(id.mode) + '\t' + QByteArray::number(e.size) +
-                                        '\t' + QByteArray::number(e.modified) + '\t' +
-                                        QByteArray::number(id.changeSec) + '\t' +
-                                        QByteArray::number(qint64(id.changeNs)) + '\n';
-                    if (file.write(record) != record.size())
+                for (const auto &e : view->entries)
+                    if (!sfbench::writeEntry(file, e))
                         return 1;
-                }
                 if (!file.flush())
                     return 1;
             }

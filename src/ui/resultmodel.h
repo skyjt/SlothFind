@@ -10,7 +10,12 @@ class ResultModel : public QAbstractTableModel {
     int columnCount(const QModelIndex &parent = {}) const override {
         return parent.isValid() ? 0 : 4;
     }
+    void withhold(const QSet<QByteArray> &paths);
+    const QSet<QByteArray> &withheld() const { return withheld_; }
     Qt::ItemFlags flags(const QModelIndex &index) const override {
+        if (index.isValid() && !withheld_.isEmpty() &&
+            underChangedTree(data_->entries[rows_.at(index.row())].path(), withheld_))
+            return Qt::NoItemFlags;
         const auto flags = QAbstractTableModel::flags(index);
         return index.isValid() ? flags | Qt::ItemIsDragEnabled : flags;
     }
@@ -40,6 +45,7 @@ class ResultModel : public QAbstractTableModel {
     bool dark_ = false;
     int sortColumn_ = 0;
     bool descending_ = false;
+    QSet<QByteArray> withheld_;
     Snapshot data_;
     QVector<int> rows_;
 };

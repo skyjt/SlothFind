@@ -98,6 +98,12 @@ Transfer prepareSelection(const Snapshot &snap, const SelectedRows &selection, A
             items.resize(count);
             std::copy_n(selection.order.constBegin() + row, count, items.begin());
             row += count;
+            if (!selection.withheld.isEmpty())
+                for (int id : items)
+                    if (underChangedTree(snap->entries[id].path(), selection.withheld)) {
+                        result.error = QStringLiteral("所选目录正在校验，请重新选择。");
+                        return result;
+                    }
             auto part = prepare(snap, items, action);
             if (!part.error.isEmpty())
                 return part;

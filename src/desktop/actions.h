@@ -17,6 +17,7 @@ struct Transfer {
 struct SelectedRows {
     QVector<int> order;
     QVector<QPair<int, int>> ranges; // Inclusive row spans in visual order.
+    QSet<QByteArray> withheld{};
 };
 Transfer prepare(const Snapshot &snapshot, const QVector<int> &items, Action action);
 Transfer prepareSelection(const Snapshot &snapshot, const SelectedRows &selection, Action action,

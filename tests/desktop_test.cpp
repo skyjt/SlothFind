@@ -699,6 +699,61 @@ class DesktopTest : public QObject {
         QVERIFY(::rename(QFile::encodeName(replacement.fileName()), QFile::encodeName(path("C"))) == 0);
         QTRY_COMPARE(selected(), QStringList{root.filePath("A")});
     }
+    void directoryChangesKeepUnrelatedRows() {
+        QTemporaryDir dir, outside;
+        QVERIFY(QDir(dir.path()).mkdir("team") && QDir(dir.path()).mkdir("team-old"));
+        const auto stable = dir.filePath("team-old/report.txt");
+        for (const auto &path : {stable, dir.filePath("team/report.txt")}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.write("document");
+        }
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        auto *model = table->model();
+        win.findChild<QLineEdit *>("searchEdit")->setText("report.txt");
+        auto rowFor = [&](const QString &path) {
+            for (int i = 0; i < model->rowCount(); ++i)
+                if (model->index(i, 0).data(Qt::ToolTipRole).toString() == path)
+                    return i;
+            return -1;
+        };
+        QTRY_COMPARE(model->rowCount(), 2);
+        dragDivider(table->horizontalHeader(), 0, 212);
+        table->selectRow(rowFor(stable));
+        QDesktopServices::setUrlHandler("file", this, "openFile");
+        struct ResetHandler { ~ResetHandler() { QDesktopServices::unsetUrlHandler("file"); } } guard;
+        const auto branch = dir.filePath("team");
+        const auto renamed = dir.filePath("archive");
+        for (const auto &move : {qMakePair(branch, renamed), qMakePair(renamed, outside.filePath("archive"))}) {
+            const auto old = move.first + "/report.txt";
+            const int oldRow = rowFor(old);
+            QVERIFY(oldRow >= 0);
+            bool observed = false;
+            opened = QUrl();
+            const auto listener = connect(&win, &sf::MainWindow::snapshotChanged, [&] {
+                if (observed || win.coverageStatus() != "校验中")
+                    return;
+                observed = true;
+                QVERIFY(!model->index(oldRow, 0).data().isValid());
+                QVERIFY(!model->index(oldRow, 0).data(Qt::ToolTipRole).isValid());
+                QCOMPARE(model->flags(model->index(oldRow, 0)), Qt::ItemFlags(Qt::NoItemFlags));
+                QVERIFY(table->selectionModel()->isRowSelected(rowFor(stable), {}));
+                QTest::keyClick(table, Qt::Key_Return);
+            });
+            QVERIFY(QDir().rename(move.first, move.second));
+            QTRY_VERIFY(observed);
+            QTRY_COMPARE(opened.toLocalFile(), stable);
+            const bool inside = move.first == branch;
+            QTRY_VERIFY(win.coverageStatus() == "实时监听" && model->rowCount() == (inside ? 2 : 1) &&
+                        (!inside || rowFor(renamed + "/report.txt") >= 0));
+            QVERIFY(rowFor(old) < 0);
+            QVERIFY(table->selectionModel()->isRowSelected(rowFor(stable), {}));
+            QCOMPARE(table->horizontalHeader()->sectionSize(0), 212);
+            disconnect(listener);
+        }
+    }
     void liveSearchAndBackground() {
         QTemporaryDir dir;
         const auto root = dir.path();
