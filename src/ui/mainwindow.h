@@ -91,7 +91,8 @@ class MainWindow : public QMainWindow {
     void contextMenu(const QPoint &point);
     void setAppearance(const QString &mode);
     void focusSearch();
-    void activateFirst();
+    enum class FirstAction { None, Focus, Remember, Open };
+    void activateFirst(FirstAction action);
 
     QSettings settings_;
     Preferences prefs_;
@@ -126,7 +127,7 @@ class MainWindow : public QMainWindow {
     std::shared_ptr<std::atomic_bool> queryStop_;
     quint64 scanSeq_ = 0, scanning_ = 0, querySeq_ = 0, querying_ = 0, actionSeq_ = 0,
             clipboardSeq_ = 0;
-    bool scanRunning_ = false, queryRunning_ = false, enterWhenReady_ = false, pending_ = false,
+    bool scanRunning_ = false, queryRunning_ = false, pending_ = false,
          composing_ = false, sortOnly_ = false, askedRoot_ = false;
     QTimer queryTimer_, feedbackTimer_;
     QFrame *searchFrame_, *banner_, *emptyState_;
@@ -147,7 +148,8 @@ class MainWindow : public QMainWindow {
     QToolButton *coverage_, *shortcutNotice_;
     ResultModel *model_;
     QString error_;
-    bool shown_ = false, recordOnActivation_ = false, paused_ = false;
+    bool shown_ = false, paused_ = false;
+    FirstAction firstAction_ = FirstAction::None;
     QPalette systemPalette_, appliedPalette_;
 };
 } // namespace sf

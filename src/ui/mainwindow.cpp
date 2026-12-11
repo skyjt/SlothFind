@@ -540,7 +540,7 @@ void MainWindow::focusSearch() {
     edit_->selectAll();
 }
 void MainWindow::presentSearch() {
-    enterWhenReady_ = false;
+    firstAction_ = FirstAction::None;
     if (isMinimized())
         setWindowState(windowState() & ~Qt::WindowMinimized);
     show();
@@ -594,6 +594,7 @@ void MainWindow::showEvent(QShowEvent *event) {
     edit_->setFocus();
 }
 void MainWindow::hideEvent(QHideEvent *event) {
+    firstAction_ = FirstAction::None;
     if (scanning()) {
         if (previewGuard_)
             clearIndexView();
@@ -631,7 +632,7 @@ void MainWindow::clearIndexView() {
     snapshot_.reset();
     previousOrder_.reset();
     refreshRows_ = sortOnly_ = false;
-    enterWhenReady_ = false;
+    firstAction_ = FirstAction::None;
     error_.clear();
     message_->clear();
     model_->replace({}, {});
@@ -763,9 +764,9 @@ void MainWindow::scanFinished() {
     snapshot_ = std::move(view);
     listenForChanges();
     emit snapshotChanged();
-    const bool enter = enterWhenReady_;
+    const auto first = firstAction_;
     requestQuery(false, keepRows);
-    enterWhenReady_ = enter;
+    firstAction_ = first;
 }
 void MainWindow::stopPreview() {
     ++previewSeq_;
@@ -855,7 +856,7 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
     sortOnly_ = sortOnly && error_.isEmpty() && model_->shows(snapshot_);
     ++querySeq_;
     ++actionSeq_;
-    enterWhenReady_ = false;
+    firstAction_ = FirstAction::None;
     pending_ = !scope_.root.isEmpty() && (scanRunning_ || bool(snapshot_));
     if (queryStop_)
         queryStop_->store(true);
@@ -882,9 +883,8 @@ void MainWindow::launchQuery() {
     if (sortOnly_ && spec_.order == visibleField_ && spec_.descending == visibleDescending_) {
         pending_ = false;
         status();
-        if (enterWhenReady_)
-            activateFirst();
-        enterWhenReady_ = false;
+        if (firstAction_ != FirstAction::None)
+            activateFirst(firstAction_);
         return;
     }
     if (sortOnly_ && previousOrder_ && previousOrder_->field == spec_.order &&
@@ -950,23 +950,24 @@ void MainWindow::displayQuery(QueryResult result) {
     if (!banner_->isVisible() || !error_.isEmpty())
         message_->setText(error_);
     status();
-    if (enterWhenReady_)
-        activateFirst();
-    enterWhenReady_ = false;
+    if (firstAction_ != FirstAction::None)
+        activateFirst(firstAction_);
 }
-void MainWindow::activateFirst() {
+void MainWindow::activateFirst(FirstAction action) {
     if (pending_ || (scanning() && !model_->rowCount())) {
-        enterWhenReady_ = true;
+        firstAction_ = action;
         return;
     }
-    if (model_->rowCount()) {
-        if (recordOnActivation_)
+    firstAction_ = FirstAction::None;
+    if (model_->rowCount() && isVisible()) {
+        if (action != FirstAction::Focus)
             rememberQuery();
         table_->setCurrentIndex(model_->index(0, 0));
         table_->selectRow(0);
         table_->setFocus();
+        if (action == FirstAction::Open)
+            execute(Action::Open);
     }
-    recordOnActivation_ = false;
 }
 void MainWindow::status() {
     if (!count_)
@@ -1280,6 +1281,8 @@ void MainWindow::contextMenu(const QPoint &p) {
     menu.exec(table_->viewport()->mapToGlobal(p));
 }
 bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
+    if (obj == edit_ && event->type() == QEvent::FocusOut)
+        firstAction_ = FirstAction::None;
     if (obj == edit_ && (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut))
         updateStyleFlag(searchFrame_, "focused", event->type() == QEvent::FocusIn);
     if (obj == edit_ && event->type() == QEvent::InputMethod)
@@ -1315,8 +1318,11 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
     }
     if (obj == edit_) {
         if (!mods && (k == Qt::Key_Return || k == Qt::Key_Enter || k == Qt::Key_Down)) {
-            recordOnActivation_ = k != Qt::Key_Down;
-            activateFirst();
+            auto action = FirstAction::Focus;
+            if (k != Qt::Key_Down)
+                action = firstAction_ == FirstAction::Focus || firstAction_ == FirstAction::Open
+                             ? FirstAction::Open : FirstAction::Remember;
+            activateFirst(action);
             return true;
         }
 

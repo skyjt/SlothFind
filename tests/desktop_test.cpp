@@ -56,6 +56,7 @@ class DesktopTest : public QObject {
     Q_CLASSINFO("D-Bus Interface", "org.freedesktop.FileManager1")
     QStringList located;
     QUrl opened;
+    int openedCount = 0;
     QTemporaryDir config;
   public slots:
     void ShowItems(const QStringList &urls, const QString &) {
@@ -63,6 +64,7 @@ class DesktopTest : public QObject {
     }
     void openFile(const QUrl &url) {
         opened = url;
+        ++openedCount;
     }
   private slots:
     void initTestCase() {
@@ -336,6 +338,63 @@ class DesktopTest : public QObject {
         QTRY_VERIFY(!table->isColumnHidden(3));
         QVERIFY(!table->isColumnHidden(2));
         QVERIFY(table->columnViewportPosition(3) + table->columnWidth(3) <= table->viewport()->width());
+    }
+    void rapidCommittedInput() {
+        QTemporaryDir dir;
+        for (const auto &name : {"A-报告.txt", "B-年度报告.txt", "C-终稿.txt"}) {
+            QFile f(dir.filePath(name));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write("document");
+        }
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind");
+        const auto previousDelay = settings.value("queryDelay");
+        settings.setValue("queryDelay", 80);
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        if (previousDelay.isValid())
+            settings.setValue("queryDelay", previousDelay);
+        else
+            settings.remove("queryDelay");
+        win.show();
+        win.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&win));
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        auto *table = win.findChild<QTableView *>("resultView");
+        QTRY_COMPARE(table->model()->rowCount(), 3);
+        QDesktopServices::setUrlHandler("file", this, "openFile");
+        struct HandlerGuard {
+            ~HandlerGuard() { QDesktopServices::unsetUrlHandler("file"); }
+        } guard;
+        auto submit = [&](const QString &text) {
+            edit->selectAll();
+            QInputMethodEvent commit;
+            commit.setCommitString(text);
+            QApplication::sendEvent(edit, &commit);
+        };
+        edit->setFocus();
+        submit("报告");
+        QTRY_COMPARE(table->model()->rowCount(), 2);
+        const int before = openedCount;
+        QInputMethodEvent compose("niandu", {});
+        QApplication::sendEvent(edit, &compose);
+        QTest::keyClick(edit, Qt::Key_Return);
+        QVERIFY(edit->hasFocus());
+        submit("年度报告");
+        QTest::keyClick(edit, Qt::Key_Down);
+        QTest::keyClick(edit, Qt::Key_Return);
+        QTRY_COMPARE(openedCount, before + 1);
+        QCOMPARE(opened, QUrl::fromLocalFile(dir.filePath("B-年度报告.txt")));
+
+        edit->setFocus();
+        submit("报告X");
+        QTest::keyClick(edit, Qt::Key_Backspace);
+        QTest::keyClick(edit, Qt::Key_Down);
+        QTest::keyClick(edit, Qt::Key_Return);
+        edit->selectAll();
+        QApplication::clipboard()->setText("终稿");
+        QTest::keyClick(edit, Qt::Key_V, Qt::ControlModifier);
+        QTRY_COMPARE(table->model()->index(0, 0).data().toString(), QString("C-终稿.txt"));
+        QCOMPARE(openedCount, before + 1);
+        QVERIFY(edit->hasFocus());
     }
     void rememberManualColumnWidths() {
         QTemporaryDir dir;
