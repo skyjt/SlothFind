@@ -16,20 +16,31 @@ struct Identity {
     quint32 mode = 0;
     qint32 changeNs = 0; // POSIX nanoseconds are in [0, 999999999].
     qint64 changeSec = 0;
+    bool operator==(const Identity &other) const {
+        return device == other.device && inode == other.inode && mode == other.mode &&
+               changeSec == other.changeSec && changeNs == other.changeNs;
+    }
 };
 
 // Built by a single directory scan, then shared read-only by entries in any snapshot.
 struct EntryNames : QSharedData {
+    struct Alternate {
+        int displayLength, keyLength, rawOffset;
+    };
+    quint64 device = 0;
+    QVector<Alternate> alternates;
     QByteArray directory, originalBytes;
     QString displayDirectory, text;
 };
 class DirectoryEntries;
 struct Entry {
-    Identity id;
     qint64 size = -1;
     qint64 modified = 0;
-    bool directory() const { return S_ISDIR(id.mode); }
-    bool link() const { return S_ISLNK(id.mode); }
+    bool directory() const { return S_ISDIR(mode_); }
+    bool link() const { return S_ISLNK(mode_); }
+    Identity identity() const {
+        return {names_ ? names_->device : 0, inode_, mode_, changeNs_, changeSec_};
+    }
     QByteArray path() const;
     const QByteArray &rawParent() const;
     bool samePath(const Entry &other) const;
@@ -37,19 +48,38 @@ struct Entry {
     const QString &parent() const;
     QByteArray rawName() const;
     QStringRef name() const {
-        return names_ ? QStringRef(&names_->text, textOffset_, nameLength_) : QStringRef();
+        if (!names_)
+            return {};
+        const auto *extra = alternate();
+        return QStringRef(&names_->text, textOffset_, extra ? extra->displayLength : lengthOrIndex_);
     }
     QStringRef nameKey() const {
-        return !names_ || separateKeyLength_ < 0
-                   ? name()
-                   : QStringRef(&names_->text, textOffset_ + nameLength_, separateKeyLength_);
+        if (!names_)
+            return {};
+        if (lengthOrIndex_ >= 0)
+            return QStringRef(&names_->text, textOffset_, lengthOrIndex_);
+        const auto &extra = *alternate();
+        return extra.keyLength < 0
+                   ? QStringRef(&names_->text, textOffset_, extra.displayLength)
+                   : QStringRef(&names_->text, textOffset_ + extra.displayLength, extra.keyLength);
     }
-
   private:
     friend class DirectoryEntries;
+    const EntryNames::Alternate *alternate() const {
+        return lengthOrIndex_ >= 0 || !names_ ? nullptr : &names_->alternates.at(-1 - lengthOrIndex_);
+    }
+    int rawOffset() const {
+        const auto *extra = alternate();
+        return extra ? extra->rawOffset : -1;
+    }
     QExplicitlySharedDataPointer<EntryNames> names_;
-    // Negative offsets/lengths reuse the display spelling for raw UTF-8 or the folded key.
-    int rawOffset_ = -1, textOffset_ = 0, nameLength_ = 0, separateKeyLength_ = -1;
+    quint64 inode_ = 0;
+    qint64 changeSec_ = 0;
+    quint32 mode_ = 0;
+    qint32 changeNs_ = 0;
+    int textOffset_ = 0;
+    // Common names only need their length. A negative value indexes the block's alternate spellings.
+    int lengthOrIndex_ = 0;
 };
 
 // A builder belongs to one directory and finishes before its entries are published.

@@ -19,10 +19,9 @@ int main(int argc, char **argv) {
     for (int i = 0; i < count; ++i) {
         const auto name =
             QString("%1-%2.txt").arg(i, 7, 10, QChar('0')).arg(i % 100 == 0 ? "年度报告" : "工作记录");
-        auto e = siblings.make(name.toUtf8());
-        e.size = i % 10000;
-        e.id.mode = (i % 20 == 19 ? S_IFDIR : S_IFREG) | 0644;
-        catalog.entries.building().append(std::move(e));
+        sf::Identity id;
+        id.mode = (i % 20 == 19 ? S_IFDIR : S_IFREG) | 0644;
+        catalog.entries.building().append(siblings.make(name.toUtf8(), id, i % 10000));
     }
     catalog.nameOrdered = true;
     for (const QString &term : QStringList{"报告", "未收录", ""}) {

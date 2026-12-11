@@ -22,7 +22,8 @@ QString blockedOpen(const Entry &e, const QByteArray &raw) {
     static const QStringList programs = {"desktop", "sh",  "bash",     "zsh", "ksh", "py",  "pl",
                                          "rb",      "run", "appimage", "exe", "com", "bat", "cmd"};
     const bool program = programs.contains(QFileInfo(e.name().toString()).suffix().toLower());
-    if (!S_ISREG(e.id.mode) || (e.id.mode & 0111) || program)
+    const auto id = e.identity();
+    if (!S_ISREG(id.mode) || (id.mode & 0111) || program)
         return QStringLiteral("此项可执行或类型特殊。请在文件管理器中确认后打开。");
     const int fd = ::open(raw.constData(), O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
@@ -30,7 +31,7 @@ QString blockedOpen(const Entry &e, const QByteArray &raw) {
     char bytes[4]{};
     struct stat st {};
     const bool same =
-        ::fstat(fd, &st) == 0 && quint64(st.st_dev) == e.id.device && quint64(st.st_ino) == e.id.inode;
+        ::fstat(fd, &st) == 0 && quint64(st.st_dev) == id.device && quint64(st.st_ino) == id.inode;
     const ssize_t n = same ? ::read(fd, bytes, sizeof bytes) : -1;
     ::close(fd);
     const QByteArray first(bytes, n > 0 ? int(n) : 0);

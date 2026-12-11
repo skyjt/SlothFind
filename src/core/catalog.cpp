@@ -381,7 +381,9 @@ bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
     if (dir.get() < 0 || ::fstatat(dir.get(), name, &st, AT_SYMLINK_NOFOLLOW))
         return false;
     const auto now = identity(st);
-    return sameObject(now, e.id) && now.changeSec == e.id.changeSec && now.changeNs == e.id.changeNs;
+    const auto recorded = e.identity();
+    return sameObject(now, recorded) && now.changeSec == recorded.changeSec &&
+           now.changeNs == recorded.changeNs;
 }
 } // namespace
 

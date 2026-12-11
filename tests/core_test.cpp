@@ -146,6 +146,19 @@ class CoreTest : public QObject {
         entries = {};
         QCOMPARE(retained.path(), expected);
     }
+    void perVolumeIdentity() {
+        sf::DirectoryEntries dir("/volume");
+        const sf::Identity first{quint64(1) << 40, quint64(1) << 52, S_IFREG | 0600, 999999999,
+                                 4300000000LL};
+        auto other = first;
+        ++other.device;
+        const auto a = dir.make("A", first, 5000000000LL, -17);
+        const auto b = dir.make("B", other);
+        const auto c = dir.make("C", first);
+        QVERIFY(a.identity() == first && b.identity() == other && c.identity() == first);
+        QCOMPARE(a.size, qint64(5000000000LL));
+        QCOMPARE(a.modified, qint64(-17));
+    }
     void errorsAndDates() {
         for (auto t : QList<QPair<QString, QString>>{{"\"报", "E_QUOTE"},
                                                      {"a |", "E_OPERAND"},

@@ -120,22 +120,24 @@ struct Directory {
     quint64 dev, ino;
 };
 void writeEntry(Statement &put, qint64 dir, const QByteArray &name, const Entry &e) {
+    const auto id = e.identity();
     put.number(1, dir);
     put.blob(2, name);
     put.text(3, e.nameKey().toUtf8());
-    put.number(4, e.id.device);
-    put.number(5, e.id.inode);
-    put.number(6, e.id.mode);
-    put.number(7, e.id.changeSec);
-    put.number(8, e.id.changeNs);
+    put.number(4, id.device);
+    put.number(5, id.inode);
+    put.number(6, id.mode);
+    put.number(7, id.changeSec);
+    put.number(8, id.changeNs);
     put.number(9, e.size);
     put.number(10, e.modified);
     put.run();
 }
 bool sameRecord(const Statement &row, const Entry &e) {
-    return quint64(row.number(1)) == e.id.device && quint64(row.number(2)) == e.id.inode &&
-           row.number(3) == e.id.mode && row.number(4) == e.id.changeSec &&
-           row.number(5) == e.id.changeNs && row.number(6) == e.size && row.number(7) == e.modified;
+    const auto id = e.identity();
+    return quint64(row.number(1)) == id.device && quint64(row.number(2)) == id.inode &&
+           row.number(3) == id.mode && row.number(4) == id.changeSec && row.number(5) == id.changeNs &&
+           row.number(6) == e.size && row.number(7) == e.modified;
 }
 void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove, const Cancel &cancel) {
     QHash<QByteArray, Directory> old;

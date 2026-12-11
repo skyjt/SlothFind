@@ -187,8 +187,9 @@ PropertyChoice propertiesDialog(QWidget *parent, const Entry &e) {
          e.size < 0 ? displaySize(e.size)
                     : QString("%1（%2 字节）").arg(displaySize(e.size)).arg(e.size));
     fact(form, "修改时间", QDateTime::fromSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm:ss"));
-    fact(form, "对象身份", QString("dev %1 · inode %2").arg(e.id.device).arg(e.id.inode));
-    fact(form, "权限", QString("0%1").arg(e.id.mode & 07777, 3, 8, QChar('0')));
+    const auto id = e.identity();
+    fact(form, "对象身份", QString("dev %1 · inode %2").arg(id.device).arg(id.inode));
+    fact(form, "权限", QString("0%1").arg(id.mode & 07777, 3, 8, QChar('0')));
     layout->addStretch();
     auto *buttons = footer(dlg, layout, "完成");
     QObject::connect(buttons->addButton("复制绝对路径", QDialogButtonBox::ActionRole),

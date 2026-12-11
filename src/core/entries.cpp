@@ -13,7 +13,8 @@ const QString &Entry::parent() const {
 QByteArray Entry::rawName() const {
     if (!names_)
         return {};
-    return rawOffset_ < 0 ? name().toUtf8() : QByteArray(names_->originalBytes.constData() + rawOffset_);
+    const int offset = rawOffset();
+    return offset < 0 ? name().toUtf8() : QByteArray(names_->originalBytes.constData() + offset);
 }
 QByteArray Entry::path() const {
     if (!names_)
@@ -28,13 +29,15 @@ void DirectoryEntries::finishBlock() {
     if (block_) {
         block_->originalBytes.squeeze();
         block_->text.squeeze();
+        block_->alternates.squeeze();
     }
 }
 Entry DirectoryEntries::make(const QByteArray &rawName, const Identity &id, qint64 size,
                              qint64 modified) {
-    if (!block_ || count_ == 256) {
+    if (!block_ || count_ == 256 || block_->device != id.device) {
         finishBlock();
         block_ = new EntryNames;
+        block_->device = id.device;
         block_->directory = parent_;
         block_->displayDirectory = shownParent_;
         count_ = 0;
@@ -43,26 +46,32 @@ Entry DirectoryEntries::make(const QByteArray &rawName, const Identity &id, qint
     const auto shown = displayPath(rawName);
     const auto key = folded(shown);
     Entry e;
-    e.id = id;
+    e.inode_ = id.inode;
+    e.mode_ = id.mode;
+    e.changeSec_ = id.changeSec;
+    e.changeNs_ = id.changeNs;
     e.size = size;
     e.modified = modified;
     e.names_ = block_;
     e.textOffset_ = block_->text.size();
-    e.nameLength_ = shown.size();
-    // Qt also consumes a leading UTF-8 BOM. Compare the bytes before sharing the display spelling.
-    if (shown.toUtf8() != rawName) {
-        e.rawOffset_ = block_->originalBytes.size();
-        block_->originalBytes.append(rawName).append(char(0));
-    }
+    e.lengthOrIndex_ = shown.size();
     block_->text.append(shown);
-    if (shown != key) {
-        e.separateKeyLength_ = key.size();
-        block_->text.append(key);
+    // Qt also consumes a leading UTF-8 BOM. Compare bytes before reusing the display spelling.
+    const bool storeBytes = shown.toUtf8() != rawName;
+    const bool storeKey = shown != key;
+    if (storeBytes || storeKey) {
+        e.lengthOrIndex_ = -1 - block_->alternates.size();
+        block_->alternates.append(
+            {shown.size(), storeKey ? key.size() : -1, storeBytes ? block_->originalBytes.size() : -1});
+        if (storeBytes)
+            block_->originalBytes.append(rawName).append(char(0));
+        if (storeKey)
+            block_->text.append(key);
     }
     return e;
 }
 int Entry::compareRawName(const Entry &other) const {
-    if (rawOffset_ < 0 && other.rawOffset_ < 0 && name() == other.name())
+    if (rawOffset() < 0 && other.rawOffset() < 0 && name() == other.name())
         return 0;
     return rawName().compare(other.rawName());
 }
