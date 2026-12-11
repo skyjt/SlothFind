@@ -1,5 +1,6 @@
 #include "core/catalog.h"
 #include <QMap>
+#include <algorithm>
 
 namespace sf {
 const QByteArray &Entry::rawParent() const {
@@ -22,8 +23,20 @@ QByteArray Entry::path() const {
     const auto &base = rawParent();
     return (base == "/" ? base : base + '/') + rawName();
 }
-DirectoryEntries::DirectoryEntries(QByteArray parent)
-    : parent_(std::move(parent)), shownParent_(displayPath(parent_)) {}
+const std::shared_ptr<QString> &ScanText::reserve(int units) {
+    constexpr int capacity = 256 * 1024;
+    if (!current_ || units > current_->capacity() - current_->size()) {
+        current_ = std::make_shared<QString>();
+        current_->reserve(qMax(capacity, units));
+    }
+    return current_;
+}
+ScanText::~ScanText() {
+    if (current_)
+        current_->squeeze();
+}
+DirectoryEntries::DirectoryEntries(QByteArray parent, ScanText *scanText)
+    : scanText_(scanText), parent_(std::move(parent)), shownParent_(displayPath(parent_)) {}
 DirectoryEntries::~DirectoryEntries() { finishBlock(); }
 void DirectoryEntries::finishBlock() {
     if (block_) {
@@ -34,17 +47,23 @@ void DirectoryEntries::finishBlock() {
 }
 Entry DirectoryEntries::make(const QByteArray &rawName, const Identity &id, qint64 size,
                              qint64 modified) {
-    if (!block_ || count_ == 256 || block_->device != id.device) {
+    const auto shown = displayPath(rawName);
+    const auto key = folded(shown);
+    const bool storeKey = shown != key;
+    const auto *pool =
+        scanText_ ? &scanText_->reserve(shown.size() + (storeKey ? key.size() : 0)) : nullptr;
+    if (!block_ || count_ == 256 || block_->device != id.device || (pool && *pool != block_->scanText)) {
         finishBlock();
         block_ = new EntryNames;
+        if (pool)
+            block_->scanText = *pool;
         block_->device = id.device;
         block_->directory = parent_;
         block_->displayDirectory = shownParent_;
         count_ = 0;
     }
     ++count_;
-    const auto shown = displayPath(rawName);
-    const auto key = folded(shown);
+    auto &text = block_->unpackedText();
     Entry e;
     e.inode_ = id.inode;
     e.mode_ = id.mode;
@@ -53,12 +72,11 @@ Entry DirectoryEntries::make(const QByteArray &rawName, const Identity &id, qint
     e.size = size;
     e.modified = modified;
     e.names_ = block_;
-    e.textOffset_ = block_->text.size();
+    e.textOffset_ = text.size();
     e.lengthOrIndex_ = shown.size();
-    block_->text.append(shown);
+    text.append(shown);
     // Qt also consumes a leading UTF-8 BOM. Compare bytes before reusing the display spelling.
     const bool storeBytes = shown.toUtf8() != rawName;
-    const bool storeKey = shown != key;
     if (storeBytes || storeKey) {
         e.lengthOrIndex_ = -1 - block_->alternates.size();
         block_->alternates.append(
@@ -66,7 +84,7 @@ Entry DirectoryEntries::make(const QByteArray &rawName, const Identity &id, qint
         if (storeBytes)
             block_->originalBytes.append(rawName).append(char(0));
         if (storeKey)
-            block_->text.append(key);
+            text.append(key);
     }
     return e;
 }
@@ -126,32 +144,129 @@ const Entry *EntryList::findPath(const QByteArray &raw) const {
     const int row = indexOfPath(raw);
     return row >= 0 ? &(*this)[row] : nullptr;
 }
-void EntryList::appendSlice(const QVector<Entry> &owner, int offset, int length) {
+bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
+    Q_ASSERT(slices_.isEmpty());
+    keys_.reset();
+    if (flat_.size() < 4096 && std::none_of(flat_.cbegin(), flat_.cend(),
+                                            [](const Entry &e) { return e.names_ && e.names_->column; }))
+        return true;
+    auto keys = std::make_shared<NameColumn>();
+    QHash<const EntryNames *, QExplicitlySharedDataPointer<EntryNames>> parents;
+    QSet<EntryNames *> freshParents;
+    for (int row = 0; row < flat_.size(); ++row) {
+        if (!(row % NameColumn::slabSize)) {
+            const int count = qMin(NameColumn::slabSize, flat_.size() - row);
+            int units = 0;
+            for (int i = 0; i < count; ++i)
+                units += flat_.at(row + i).nameKey().size();
+            keys->reserve(count, units);
+        }
+        if (!(row % 256) && cancel && cancel())
+            return false;
+        auto &e = flat_[row];
+        const auto key = e.nameKey();
+        keys->append(row, key);
+        if (!e.names_)
+            continue;
+        if (freshScan) {
+            // Only the unpublished initial enumeration owns these directory blocks.
+            auto *parent = e.names_.data();
+            Q_ASSERT(parent->scanText && !parent->column);
+            freshParents.insert(parent);
+            if (e.lengthOrIndex_ < 0) {
+                auto &extra = parent->alternates[-1 - e.lengthOrIndex_];
+                if (extra.keyLength >= 0) {
+                    extra.displayOffset = parent->text.size();
+                    parent->text.append(e.name());
+                }
+            }
+            e.textOffset_ = row;
+            continue;
+        }
+        auto &parent = parents[e.names_.constData()];
+        if (!parent) {
+            parent = new EntryNames;
+            parent->column = keys;
+            parent->device = e.names_->device;
+            parent->directory = e.rawParent();
+            parent->displayDirectory = e.parent();
+        }
+        // Rebuild the sparse original spellings without altering entries held by earlier snapshots.
+        if (const auto *alternate = e.alternate()) {
+            auto copy = *alternate;
+            if (copy.keyLength >= 0) {
+                copy.displayOffset = parent->text.size();
+                parent->text.append(e.name());
+            }
+            if (copy.rawOffset >= 0) {
+                copy.rawOffset = parent->originalBytes.size();
+                parent->originalBytes.append(e.rawName()).append(char(0));
+            }
+            e.lengthOrIndex_ = -1 - parent->alternates.size();
+            parent->alternates.append(copy);
+        }
+        e.textOffset_ = row;
+        e.names_ = parent;
+    }
+    for (auto *parent : qAsConst(freshParents)) {
+        parent->column = keys;
+        parent->scanText.reset();
+    }
+    keys_ = std::move(keys);
+    return true;
+}
+bool EntryList::matchingNames(const QString &needle, QVector<int> &rows, const Cancel &cancel) const {
+    const auto visit = [&](const QVector<Entry> &owner, const std::shared_ptr<const NameColumn> &keys,
+                           int offset, int length, int outputRow) {
+        if (keys)
+            return keys->matches(offset, length, outputRow, needle, rows, cancel);
+        for (int i = 0; i < length; ++i) {
+            if (!(i % 128) && cancel && cancel())
+                return false;
+            const auto key = owner.at(offset + i).nameKey();
+            if (std::search(key.begin(), key.end(), needle.cbegin(), needle.cend()) != key.end())
+                rows.append(outputRow + i);
+        }
+        return true;
+    };
+    if (slices_.isEmpty())
+        return visit(flat_, keys_, 0, flat_.size(), 0);
+    int row = 0;
+    for (const auto &slice : slices_) {
+        if (!visit(slice.owner, slice.keys, slice.offset, slice.endRow - row, row))
+            return false;
+        row = slice.endRow;
+    }
+    return true;
+}
+void EntryList::appendSlice(const QVector<Entry> &owner, const std::shared_ptr<const NameColumn> &keys,
+                            int offset, int length) {
     if (!length)
         return;
     const int end = size() + length;
     if (!slices_.isEmpty()) {
         auto &last = slices_.last();
         const int used = last.endRow - start(slices_.size() - 1);
-        if (last.owner.constData() == owner.constData() && last.offset + used == offset) {
+        if (last.owner.constData() == owner.constData() && last.keys == keys &&
+            last.offset + used == offset) {
             last.endRow = end;
             return;
         }
     }
-    slices_.append({owner, offset, end});
+    slices_.append({owner, keys, offset, end});
 }
 void EntryList::appendRange(const EntryList &source, int from, int to) {
     if (from == to)
         return;
     if (source.slices_.isEmpty()) {
-        appendSlice(source.flat_, from, to - from);
+        appendSlice(source.flat_, source.keys_, from, to - from);
         return;
     }
     int i = source.sliceFor(from);
     while (from < to) {
         const auto &s = source.slices_.at(i);
         const int stop = qMin(to, s.endRow);
-        appendSlice(s.owner, s.offset + from - source.start(i), stop - from);
+        appendSlice(s.owner, s.keys, s.offset + from - source.start(i), stop - from);
         from = stop;
         ++i;
     }
@@ -183,7 +298,7 @@ EntryList EntryList::updated(const QSet<QByteArray> &removed, const QVector<Entr
             return {};
         }
         out.appendRange(*this, from, it.key());
-        out.appendSlice(added, it->first, it->count);
+        out.appendSlice(added, {}, it->first, it->count);
         from = it.key() + int(it->erase);
     }
     out.appendRange(*this, from, size());
@@ -205,6 +320,10 @@ EntryList EntryList::updated(const QSet<QByteArray> &removed, const QVector<Entr
                 return {};
             }
             compact.flat_.append(e);
+        }
+        if (!compact.packNames(cancel)) {
+            cancelled = true;
+            return {};
         }
         return compact;
     }

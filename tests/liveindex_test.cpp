@@ -200,8 +200,9 @@ class LiveIndexTest : public QObject {
         sf::EntryList base;
         for (int i = 0; i < 4096; ++i)
             base.building().append(makeEntry(i, 10, "/A"));
-        auto current = base;
         QVector<sf::Entry> expected = base.building();
+        QVERIFY(base.packNames());
+        auto current = base;
         auto apply = [&](const QSet<QByteArray> &removed, QVector<sf::Entry> added) {
             bool cancelled = false;
             std::sort(added.begin(), added.end(), sf::nameBefore);
@@ -222,6 +223,12 @@ class LiveIndexTest : public QObject {
                 ++i;
             }
             QCOMPARE(i, expected.size());
+            QVector<int> wanted, actual;
+            for (int row = 0; row < expected.size(); ++row)
+                if (expected.at(row).rawName().contains("02"))
+                    wanted.append(row);
+            QVERIFY(current.matchingNames("02", actual, {}));
+            QCOMPARE(actual, wanted);
         };
         apply({base[100].path(), base[3050].path()},
               {makeEntry(100, 22, "/A"), makeEntry(99, 12, "/B")});

@@ -11,6 +11,9 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <unistd.h>
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 namespace sf {
 namespace {
@@ -123,7 +126,7 @@ void problem(Catalog &c, const QByteArray &path, const QString &why) {
         c.issues.append(displayPath(path) + QStringLiteral(" — ") + why);
 }
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
-               const Cancel &cancel, IndexWatcher *watcher);
+               const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText);
 void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray &name, quint64 device,
                const Mounts &mounts, const Cancel &cancel, IndexWatcher *watcher, bool descend) {
     if (name.startsWith('.'))
@@ -158,10 +161,10 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
         return;
     }
     c.directories.insert(path, identity(opened));
-    enumerate(c, child, path, device, mounts, cancel, watcher);
+    enumerate(c, child, path, device, mounts, cancel, watcher, siblings.scanText());
 }
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
-               const Cancel &cancel, IndexWatcher *watcher) {
+               const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText) {
     DIR *dir = ::fdopendir(owned);
     if (!dir) {
         ::close(owned);
@@ -177,7 +180,7 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
     }
     if (watcher)
         watcher->observe(fd, base);
-    DirectoryEntries siblings(base);
+    DirectoryEntries siblings(base, scanText);
     for (;;) {
         if (cancel && cancel()) {
             c.cancelled = true;
@@ -248,7 +251,8 @@ QString folded(const QString &text) {
     return out == text ? text : out;
 }
 namespace {
-void sortEntries(Catalog &c, const Cancel &cancel) {
+enum class NameStorage { Pack, FreshScan, Delta };
+void sortEntries(Catalog &c, const Cancel &cancel, NameStorage storage = NameStorage::Pack) {
     if (!c.cancelled) {
         struct CancelSort {};
         unsigned comparisons = 0;
@@ -259,12 +263,22 @@ void sortEntries(Catalog &c, const Cancel &cancel) {
                 return nameBefore(a, b);
             });
             c.nameOrdered = true;
+            c.cancelled = storage != NameStorage::Delta &&
+                          !c.entries.packNames(cancel, storage == NameStorage::FreshScan);
         } catch (const CancelSort &) {
             c.cancelled = true;
         }
     }
 }
 } // namespace
+void releaseIndexScratch(int entries) {
+#if defined(__GLIBC__)
+    if (entries >= 65536)
+        ::malloc_trim(0);
+#else
+    Q_UNUSED(entries)
+#endif
+}
 bool localIndexLocation(const QByteArray &path) { return allowedRoot(path, mountTable()); }
 Scope effectiveScope(Scope s) {
     // Caller supplies an absolute raw path. Never resolve a symbolic ancestor implicitly.
@@ -286,6 +300,7 @@ Scope effectiveScope(Scope s) {
 }
 Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
     auto c = std::make_shared<Catalog>();
+    ScanText scanText;
     c->scope = effectiveScope(std::move(scope));
     const auto &s = c->scope;
     const auto mounts = mountTable();
@@ -306,7 +321,7 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
         }
         c->rootIds.insert(root, identity(st));
         c->available = true;
-        enumerate(*c, fd, root, quint64(st.st_dev), mounts, cancel, watcher);
+        enumerate(*c, fd, root, quint64(st.st_dev), mounts, cancel, watcher, &scanText);
         if (c->cancelled)
             return c;
     }
@@ -315,7 +330,8 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
         c->watchError = watcher->error();
     }
     c->checked = QDateTime::currentDateTime();
-    sortEntries(*c, cancel);
+    sortEntries(*c, cancel, NameStorage::FreshScan);
+    releaseIndexScratch(c->entries.size());
     return c;
 }
 namespace {
@@ -517,7 +533,7 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
     for (auto it = delta.directories.cbegin(); it != delta.directories.cend(); ++it)
         next->directories.insert(it.key(), it.value());
     // Keep the old name order and merge only the newly read entries. Unaffected files need no I/O.
-    sortEntries(delta, cancel);
+    sortEntries(delta, cancel, NameStorage::Delta);
     if (delta.cancelled)
         return std::make_shared<Catalog>(std::move(delta));
     next->checked = QDateTime::currentDateTime();
@@ -548,6 +564,7 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
         merged.append(*added);
     next->entries = {};
     next->entries.building().swap(merged);
+    next->cancelled = !next->entries.packNames(cancel);
     return next;
 }
 

@@ -108,7 +108,7 @@ class CoreTest : public QObject {
         QVector<QByteArray> paths;
         {
             sf::DirectoryEntries siblings(parent);
-            for (int i = 0; i < 900; ++i) {
+            for (int i = 0; i < 4352; ++i) {
                 const auto name =
                     QByteArray::number(i / variants.size()) + '-' + variants[i % variants.size()];
                 entries.building().append(siblings.make(name));
@@ -131,7 +131,10 @@ class CoreTest : public QObject {
         };
         std::sort(paths.begin(), paths.end(), rawOrder);
         std::sort(entries.building().begin(), entries.building().end(), sf::nameBefore);
+        const auto beforePacking = entries;
+        QVERIFY(entries.packNames());
         for (int i = 0; i < paths.size(); ++i) {
+            QCOMPARE(beforePacking[i].path(), paths.at(i));
             const auto &path = paths.at(i);
             const auto &e = entries[i];
             const auto name = path.mid(path.lastIndexOf('/') + 1);
@@ -145,6 +148,28 @@ class CoreTest : public QObject {
         const auto expected = paths.at(450);
         entries = {};
         QCOMPARE(retained.path(), expected);
+    }
+    void foldedColumnBoundaries() {
+        sf::NameColumn keys;
+        QVector<QString> names;
+        for (int i = 0; i < 520; ++i) {
+            names.append(i % 7 == 0 ? QString() : i % 5 == 0 ? QString("abcabc") : QString("def𠀀"));
+            keys.append(i, QStringRef(&names.last()));
+        }
+        for (const auto &term :
+             QStringList{"a", "abc", "abcdef", "cdef", "𠀀", "𠀀def", "bcab", QString(150, 'z')}) {
+            for (const int offset : {0, 3, 254, 256, 511}) {
+                const int count = names.size() - offset - 2;
+                QVector<int> found, expected;
+                for (int i = 0; i < count; ++i)
+                    if (names.at(i + offset).contains(term))
+                        expected.append(17 + i);
+                QVERIFY(keys.matches(offset, count, 17, term, found, {}));
+                QCOMPARE(found, expected);
+            }
+        }
+        QVector<int> found;
+        QVERIFY(!keys.matches(0, names.size(), 0, "abc", found, [] { return true; }));
     }
     void perVolumeIdentity() {
         sf::DirectoryEntries dir("/volume");

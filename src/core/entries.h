@@ -1,15 +1,15 @@
 #pragma once
+#include "core/namecolumn.h"
 #include <QByteArray>
 #include <QSet>
 #include <QSharedData>
 #include <QString>
 #include <QVector>
-#include <functional>
+#include <memory>
 #include <iterator>
 #include <sys/stat.h>
 
 namespace sf {
-using Cancel = std::function<bool()>;
 struct Identity {
     quint64 device = 0;
     quint64 inode = 0;
@@ -25,8 +25,12 @@ struct Identity {
 // Built by a single directory scan, then shared read-only by entries in any snapshot.
 struct EntryNames : QSharedData {
     struct Alternate {
-        int displayLength, keyLength, rawOffset;
+        int displayLength, keyLength, rawOffset, displayOffset = 0;
     };
+    std::shared_ptr<const NameColumn> column;
+    std::shared_ptr<QString> scanText;
+    QString &unpackedText() { return scanText ? *scanText : text; }
+    const QString &unpackedText() const { return scanText ? *scanText : text; }
     quint64 device = 0;
     QVector<Alternate> alternates;
     QByteArray directory, originalBytes;
@@ -51,20 +55,30 @@ struct Entry {
         if (!names_)
             return {};
         const auto *extra = alternate();
-        return QStringRef(&names_->text, textOffset_, extra ? extra->displayLength : lengthOrIndex_);
+        if (names_->column) {
+            if (extra && extra->keyLength >= 0)
+                return QStringRef(&names_->text, extra->displayOffset, extra->displayLength);
+            return names_->column->key(textOffset_);
+        }
+        return QStringRef(&names_->unpackedText(), textOffset_,
+                          extra ? extra->displayLength : lengthOrIndex_);
     }
     QStringRef nameKey() const {
         if (!names_)
             return {};
+        if (names_->column)
+            return names_->column->key(textOffset_);
         if (lengthOrIndex_ >= 0)
-            return QStringRef(&names_->text, textOffset_, lengthOrIndex_);
+            return QStringRef(&names_->unpackedText(), textOffset_, lengthOrIndex_);
         const auto &extra = *alternate();
         return extra.keyLength < 0
-                   ? QStringRef(&names_->text, textOffset_, extra.displayLength)
-                   : QStringRef(&names_->text, textOffset_ + extra.displayLength, extra.keyLength);
+                   ? QStringRef(&names_->unpackedText(), textOffset_, extra.displayLength)
+                   : QStringRef(&names_->unpackedText(), textOffset_ + extra.displayLength,
+                                extra.keyLength);
     }
   private:
     friend class DirectoryEntries;
+    friend class EntryList;
     const EntryNames::Alternate *alternate() const {
         return lengthOrIndex_ >= 0 || !names_ ? nullptr : &names_->alternates.at(-1 - lengthOrIndex_);
     }
@@ -82,19 +96,31 @@ struct Entry {
     int lengthOrIndex_ = 0;
 };
 
+// Initial enumeration accumulates spelling data separately from long-lived directory/watch metadata.
+class ScanText {
+  public:
+    const std::shared_ptr<QString> &reserve(int units);
+    ~ScanText();
+
+  private:
+    std::shared_ptr<QString> current_;
+};
+
 // A builder belongs to one directory and finishes before its entries are published.
 class DirectoryEntries {
   public:
-    explicit DirectoryEntries(QByteArray parent);
+    explicit DirectoryEntries(QByteArray parent, ScanText *scanText = nullptr);
     ~DirectoryEntries();
     DirectoryEntries(const DirectoryEntries &) = delete;
     DirectoryEntries &operator=(const DirectoryEntries &) = delete;
     const QByteArray &parentPath() const { return parent_; }
+    ScanText *scanText() const { return scanText_; }
     Entry make(const QByteArray &rawName, const Identity &id = {}, qint64 size = -1,
                qint64 modified = 0);
 
   private:
     void finishBlock();
+    ScanText *scanText_;
     QByteArray parent_;
     QString shownParent_;
     QExplicitlySharedDataPointer<EntryNames> block_;
@@ -106,6 +132,7 @@ class DirectoryEntries {
 class EntryList {
     struct Slice {
         QVector<Entry> owner;
+        std::shared_ptr<const NameColumn> keys;
         int offset;
         int endRow; // Exclusive position in the logical result.
     };
@@ -124,8 +151,11 @@ class EntryList {
     // Mutable storage is used only while building a fresh scan or a batch of changed entries.
     QVector<Entry> &building() {
         Q_ASSERT(slices_.isEmpty());
+        keys_.reset();
         return flat_;
     }
+    bool packNames(const Cancel &cancel = {}, bool freshScan = false);
+    bool matchingNames(const QString &needle, QVector<int> &rows, const Cancel &cancel) const;
     const Entry *findPath(const QByteArray &raw) const;
     EntryList updated(const QSet<QByteArray> &removed, const QVector<Entry> &added, const Cancel &cancel,
                       bool &cancelled) const;
@@ -176,9 +206,11 @@ class EntryList {
     }
     int lowerBound(const Entry &entry) const;
     int indexOfPath(const QByteArray &path) const;
-    void appendSlice(const QVector<Entry> &owner, int offset, int length);
+    void appendSlice(const QVector<Entry> &owner, const std::shared_ptr<const NameColumn> &keys,
+                     int offset, int length);
     void appendRange(const EntryList &source, int from, int to);
     QVector<Entry> flat_;
+    std::shared_ptr<const NameColumn> keys_;
     QVector<Slice> slices_;
     QVector<int> anchors_;
 };

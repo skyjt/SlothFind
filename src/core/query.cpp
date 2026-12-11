@@ -85,6 +85,7 @@ struct Instruction {
 class Parser {
   public:
     Parser(const Search &s, QueryResult &r) : spec(s), out(r) {}
+    QString nameLiteral;
     QVector<Instruction> compile() {
         lex();
         if (!out.error.isEmpty() || tokens.isEmpty())
@@ -288,6 +289,7 @@ class Parser {
                     terms.append(part.literal);
         }
         if (role.isEmpty() && !path && !exact && !wildcard) {
+            nameLiteral = needle;
             if (needle.isEmpty())
                 return [](const Entry &) { return true; };
             if (needle.size() <= 4) {
@@ -318,12 +320,19 @@ class Parser {
 
 QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
     QueryResult result;
-    const auto code = Parser(spec, result).compile();
+    Parser parser(spec, result);
+    const auto code = parser.compile();
     if (!result.error.isEmpty())
         return result;
     QVector<char> stack;
     stack.reserve(code.size());
     const bool single = code.size() == 1 && code.first().op.isNull();
+    if (single && spec.type == Type::All && !parser.nameLiteral.isEmpty()) {
+        result.cancelled = !c.entries.matchingNames(parser.nameLiteral, result.rows, cancel);
+        if (!result.cancelled && !(c.nameOrdered && spec.order == Order::Name && !spec.descending))
+            result.cancelled = !sortRows(c, spec.order, spec.descending, result.rows, cancel);
+        return result;
+    }
     if (code.isEmpty() && spec.type == Type::All)
         result.rows.reserve(c.entries.size());
     auto entry = c.entries.cbegin();

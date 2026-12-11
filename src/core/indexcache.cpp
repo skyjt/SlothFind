@@ -371,7 +371,8 @@ bool IndexCache::store(const Catalog &c, const FileChanges &changes, const Cance
                       "INSERT OR REPLACE INTO entries(parent,name,key,dev,ino,mode,ctime,ns,size,mtime)"
                       " VALUES(?,?,?,?,?,?,?,?,?,?)");
         Statement remove(db_, "DELETE FROM entries WHERE parent=? AND name=?");
-        if (!generation_ || changes.rebuild || !changes.subtrees.isEmpty())
+        const bool full = !generation_ || changes.rebuild || !changes.subtrees.isEmpty();
+        if (full)
             fullStore(db_, c, put, remove, cancel);
         else
             storePaths(db_, c, changes, put, remove, cancel);
@@ -381,6 +382,8 @@ bool IndexCache::store(const Catalog &c, const FileChanges &changes, const Cance
         checkpoint(cancel);
         sql(db_, "COMMIT");
         generation_ += changed;
+        if (full)
+            releaseIndexScratch(c.entries.size());
         error_.clear();
         return true;
     } catch (const Failure &f) {
