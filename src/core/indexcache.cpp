@@ -2,7 +2,6 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
-#include <QRegularExpression>
 #include <QStandardPaths>
 #include <sqlite3.h>
 #include <algorithm>
@@ -286,6 +285,7 @@ void IndexCache::closeDatabase() {
 bool IndexCache::open(const Scope &scope) {
     closeDatabase();
     error_.clear();
+    needsRebuild_ = false;
     digest_ = scopeDigest(scope);
     const auto file = directory_ + "/index.db";
     try {
@@ -379,6 +379,7 @@ bool IndexCache::store(const Catalog &c, const FileChanges &changes, const Cance
             closeDatabase();
             try {
                 discard(directory_ + "/index.db");
+                needsRebuild_ = true;
             } catch (const Failure &e) {
                 error_ = e.message;
             }
@@ -410,9 +411,14 @@ CacheHints IndexCache::hints(const QByteArray &directory, const Scope &scope, co
         if (!meta.next() || meta.bytes(0) != scopeDigest(scope) || meta.number(1) < 1)
             return {};
         // A literal narrows candidate I/O. The common search engine still decides every visible row.
-        static const QRegularExpression plain(QStringLiteral("^[\\p{L}\\p{N}_.-]+$"));
-        const auto term = query.text.trimmed();
-        const bool literal = !query.matchPath && !term.startsWith('-') && plain.match(term).hasMatch();
+        const auto parsed = search(Catalog{}, query);
+        if (!parsed.error.isEmpty())
+            return {};
+        QString term;
+        for (const auto &part : parsed.literals + parsed.exactLiterals)
+            if (!part.contains('/') && part.size() > term.size())
+                term = part;
+        const bool literal = !term.isEmpty();
         Statement candidates(
             raw, literal ? "SELECT d.path,e.name FROM entries e JOIN dirs d ON d.id=e.parent WHERE "
                            "instr(e.key,?)>0 LIMIT 256"

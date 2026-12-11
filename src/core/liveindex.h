@@ -51,9 +51,11 @@ class LiveIndex {
         if (watcher_)
             watcher_->drain(changes);
     }
+    bool lastWasFull() const { return lastFull_; }
     int descriptor() const { return watcher_ ? watcher_->descriptor() : -1; }
 
   private:
+    bool lastFull_ = false;
     Scope scope_;
     Snapshot snapshot_;
     std::unique_ptr<IndexWatcher> watcher_;

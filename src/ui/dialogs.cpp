@@ -118,7 +118,7 @@ std::optional<Scope> chooseScope(QWidget *parent, const Scope &current) {
     result.setPaths(selected());
     return result;
 }
-CoverageChoice coverageDialog(QWidget *parent, const Scope &scope, const Snapshot &snap) {
+CoverageChoice coverageDialog(QWidget *parent, const Scope &scope, const Snapshot &snap, bool verifying, const QString &cacheError) {
     QDialog dlg(parent);
     dlg.setObjectName("coverageDialog");
     dlg.setWindowTitle("目录覆盖详情");
@@ -126,7 +126,8 @@ CoverageChoice coverageDialog(QWidget *parent, const Scope &scope, const Snapsho
     auto *layout = new QVBoxLayout(&dlg);
     layout->setContentsMargins(18, 16, 18, 14);
     dialogHeading(layout,
-                  !snap              ? "正在读取目录"
+                  verifying          ? "正在校验索引"
+                  : !snap            ? "正在读取目录"
                   : !snap->available ? "目录不可用"
                   : snap->skipped    ? "部分目录未覆盖"
                   : !snap->watchError.isEmpty() ? "正在定期校验"
@@ -137,7 +138,11 @@ CoverageChoice coverageDialog(QWidget *parent, const Scope &scope, const Snapsho
     for (const auto &root : scope.paths())
         roots.append(displayPath(root));
     fact(form, "包含目录", roots.join('\n'));
-    if (snap) {
+    if (!cacheError.isEmpty())
+        fact(form, "本地缓存", "仅内存运行 · " + cacheError);
+    if (snap && verifying)
+        fact(form, "校验进度", "已核验的匹配项可立即使用，其余目录仍在读取。");
+    if (snap && !verifying) {
         fact(form, "已收录",
              QString("%1 项 · %2 个已读取目录")
                  .arg(snap->entries.size())

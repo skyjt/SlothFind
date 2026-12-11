@@ -16,6 +16,7 @@ class IndexCache {
     IndexCache &operator=(const IndexCache &) = delete;
     bool open(const Scope &scope);
     bool store(const Catalog &catalog, const FileChanges &changes, const Cancel &cancel = {});
+    bool needsRebuild() const { return needsRebuild_; }
     QString error() const { return error_; }
     qint64 generation() const { return generation_; }
     static CacheHints hints(const QByteArray &directory, const Scope &scope, const Search &query,
@@ -26,6 +27,7 @@ class IndexCache {
     QByteArray directory_, digest_;
     QString error_;
     sqlite3 *db_ = nullptr;
+    bool needsRebuild_ = false;
     int lock_ = -1;
     qint64 generation_ = 0;
 };

@@ -344,7 +344,8 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     nav_->setCurrentRow(start);
 }
 void OptionsDialog::setSnapshot(const Snapshot &s) {
-    summary_->setText(s ? QString("已收录 %1 项　·　未覆盖 %2 处　·　最近校验 %3")
+    summary_->setText(s && s->partial ? QString("正在校验索引 · %1 项已核验").arg(s->entries.size())
+                        : s ? QString("已收录 %1 项　·　未覆盖 %2 处　·　最近校验 %3")
                               .arg(s->entries.size())
                               .arg(s->skipped)
                               .arg(s->checked.toString("HH:mm:ss"))

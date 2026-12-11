@@ -19,7 +19,7 @@ def main(app, receiver):
         sample.write_text("drag fixture")
         runtime = base / "runtime"
         runtime.mkdir(mode=0o700)
-        os.environ.update(XDG_CONFIG_HOME=str(base / "config"), XDG_RUNTIME_DIR=str(runtime),
+        os.environ.update(XDG_CACHE_HOME=str(base / "cache"), XDG_CONFIG_HOME=str(base / "config"), XDG_RUNTIME_DIR=str(runtime),
                           QT_QPA_PLATFORM="xcb", LC_ALL="C.UTF-8")
         stack.enter_context(child(["openbox"]))
         wait_for(lambda: "window id" in run(["xprop", "-root", "_NET_SUPPORTING_WM_CHECK"]), "WM")

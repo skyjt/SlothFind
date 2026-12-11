@@ -155,6 +155,26 @@ class CacheTest : public QObject {
         QVERIFY(rebuilt.store(*next, all()));
         QVERIFY(tree.hints("新件").names.contains(tree.root));
     }
+    void failedWriteKeepsCommittedGeneration() {
+        if (!::getuid())
+            QSKIP("Run as an ordinary user for read-only journal checks");
+        Tree tree;
+        QVERIFY(put(tree.root + "/基准"));
+        sf::IndexCache cache(tree.dir);
+        QVERIFY(cache.open(tree.scope) && cache.store(*sf::scan(tree.scope), all()));
+        QVERIFY(put(tree.root + "/新件"));
+        const auto next = sf::scan(tree.scope);
+        QVERIFY(!::chmod(tree.dir, 0500));
+        const bool saved = cache.store(*next, all());
+        QVERIFY(!::chmod(tree.dir, 0700));
+        QVERIFY(!saved);
+        QVERIFY(!cache.error().isEmpty());
+        QCOMPARE(cache.generation(), qint64(1));
+        QVERIFY(tree.hints("新件").names.isEmpty());
+        QVERIFY(cache.open(tree.scope) && cache.store(*next, all()));
+        QCOMPARE(cache.generation(), qint64(2));
+        QVERIFY(!tree.hints("新件").names.isEmpty());
+    }
     void unusablePrivateDirectory() {
         Tree tree;
         QVERIFY(!::symlink(tree.root, tree.dir));

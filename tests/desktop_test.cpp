@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 static QVector<int> columnWidths(QHeaderView *header) {
     QVector<int> widths;
@@ -66,6 +67,7 @@ class DesktopTest : public QObject {
   private slots:
     void initTestCase() {
         QVERIFY(config.isValid());
+        qputenv("XDG_CACHE_HOME", QFile::encodeName(config.filePath("cache")));
         qputenv("XDG_CONFIG_HOME", QFile::encodeName(config.path()));
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
     }
@@ -596,6 +598,89 @@ class DesktopTest : public QObject {
         QTRY_COMPARE(badge->text(), QString("实时监听"));
         QVERIFY(put("归档/范围外报告", "x") && put("范围内报告", "yes"));
         QTRY_COMPARE(names(), QStringList{"范围内报告"});
+    }
+    void restartReconcilesOfflineChanges() {
+        QTemporaryDir dir;
+        const auto root = QFile::encodeName(dir.path());
+        const auto hiddenParent = root + "/收回权限";
+        QVERIFY(!::mkdir(hiddenParent, 0700));
+        auto write = [&](const QString &relative) {
+            QFile f(dir.filePath(relative));
+            return f.open(QIODevice::WriteOnly) && f.write("contents") == 8;
+        };
+        QVERIFY(write("交接-保留.pdf") && write("交接-旧名.pdf") && write("交接-删除.pdf"));
+        QVERIFY(write("收回权限/交接-个人.pdf"));
+        const sf::Scope scope{root, {}};
+        auto openQuery = [](sf::MainWindow &win) {
+            win.show();
+            win.findChild<QLineEdit *>("searchEdit")->setText("交接 ext:pdf");
+            return win.findChild<QTableView *>("resultView")->model();
+        };
+        {
+            sf::MainWindow first(scope);
+            auto *model = openQuery(first);
+            QTRY_COMPARE(model->rowCount(), 4);
+        }
+        sf::Search spec;
+        spec.text = "交接 ext:pdf";
+        QVERIFY(!sf::IndexCache::hints(sf::cacheDirectory(), scope, spec).names.isEmpty());
+        QVERIFY(QFile::rename(dir.filePath("交接-旧名.pdf"), dir.filePath("交接-改名.pdf")));
+        QVERIFY(QFile::remove(dir.filePath("交接-删除.pdf")));
+        QVERIFY(write("交接-新建.pdf"));
+        const bool checkPermissions = ::geteuid() != 0;
+        if (checkPermissions)
+            QVERIFY(!::chmod(hiddenParent, 0111));
+        {
+            sf::MainWindow second(scope);
+            auto *model = openQuery(second);
+            auto names = [model] {
+                QStringList out;
+                for (int i = 0; i < model->rowCount(); ++i)
+                    out.append(model->index(i, 0).data().toString());
+                return out;
+            };
+            bool stale = false;
+            auto check = [&] {
+                const auto shown = names();
+                stale |= shown.contains("交接-旧名.pdf") || shown.contains("交接-删除.pdf") ||
+                         (checkPermissions && shown.contains("交接-个人.pdf"));
+            };
+            connect(model, &QAbstractItemModel::modelReset, this, check);
+            QStringList expected{"交接-保留.pdf", "交接-改名.pdf", "交接-新建.pdf"};
+            if (!checkPermissions)
+                expected.append("交接-个人.pdf");
+            expected.sort();
+            QTRY_COMPARE(names(), expected);
+            QTRY_VERIFY(!second.scanning());
+            QVERIFY(!stale);
+            disconnect(model, &QAbstractItemModel::modelReset, this, nullptr);
+        }
+        if (checkPermissions)
+            QVERIFY(!::chmod(hiddenParent, 0700));
+    }
+    void inMemoryFallbackAndRetry() {
+        QTemporaryDir dir;
+        const sf::Scope scope{QFile::encodeName(dir.path()), {}};
+        QFile file(dir.filePath("仍可搜索.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        {
+            sf::IndexCache held;
+            QVERIFY(held.open(scope));
+            sf::MainWindow win(scope);
+            win.show();
+            auto *model = win.findChild<QTableView *>("resultView")->model();
+            QTRY_COMPARE(model->rowCount(), 1);
+            QTRY_VERIFY(win.coverageStatus().contains("仅内存运行"));
+            QFile added(dir.filePath("后台更新.txt"));
+            QVERIFY(added.open(QIODevice::WriteOnly));
+            added.close();
+            QTRY_COMPARE(model->rowCount(), 2);
+        }
+        sf::MainWindow retry(scope);
+        retry.show();
+        QTRY_COMPARE(retry.coverageStatus(), QString("实时监听"));
+        QTRY_VERIFY(!sf::IndexCache::hints(sf::cacheDirectory(), scope, {}).names.isEmpty());
     }
     void scopeRevocationDuringPausedScan() {
         QTemporaryDir dir;

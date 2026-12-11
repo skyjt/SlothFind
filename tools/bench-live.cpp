@@ -29,6 +29,7 @@ int main(int argc, char **argv) {
     QTemporaryDir config;
     if (!config.isValid())
         return 1;
+    qputenv("XDG_CACHE_HOME", QFile::encodeName(config.filePath("cache")));
     qputenv("XDG_CONFIG_HOME", QFile::encodeName(config.path()));
     QApplication app(argc, argv);
     const int count = app.arguments().value(1).toInt();

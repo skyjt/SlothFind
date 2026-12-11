@@ -1,6 +1,6 @@
 #pragma once
 #include "desktop/actions.h"
-#include "core/liveindex.h"
+#include "core/cachewriter.h"
 #include "ui/resultmodel.h"
 #include "ui/optionsdialog.h"
 #include <QFutureWatcher>
@@ -22,6 +22,11 @@ class QSocketNotifier;
 namespace sf {
 class ResultView;
 struct ScanGate;
+struct StartupPreview {
+    Snapshot view;
+    std::shared_ptr<IndexWatcher> guard;
+    QueryResult result;
+};
 class MainWindow : public QMainWindow {
     Q_OBJECT
   public:
@@ -69,6 +74,10 @@ class MainWindow : public QMainWindow {
     void clearIndexView();
     void requestQuery(bool sortOnly = false, bool indexChanged = false);
     void launchQuery();
+    void launchPreview();
+    void stopPreview();
+    void previewFinished();
+    void invalidatePreview();
     void scanFinished();
     void queryFinished();
     void displayQuery(QueryResult result);
@@ -101,7 +110,16 @@ class MainWindow : public QMainWindow {
     QFutureWatcher<QueryResult> queryWorker_;
     std::shared_ptr<ScanGate> scanGate_;
     std::shared_ptr<LiveIndex> index_;
-    FileChanges changes_;
+    CacheWriter cacheWriter_;
+    QFutureWatcher<std::shared_ptr<StartupPreview>> previewWorker_;
+    std::shared_ptr<std::atomic_bool> previewStop_;
+    std::shared_ptr<IndexWatcher> previewGuard_;
+    QSocketNotifier *previewNotifier_ = nullptr;
+    QTimer previewTimer_;
+    quint64 previewSeq_ = 0, previewRunningSeq_ = 0;
+    bool hasCache_ = false, previewRunning_ = false, cacheNeedsFull_ = true;
+    QString cacheError_;
+    FileChanges changes_, scanBatch_;
     QSocketNotifier *notifier_ = nullptr;
     QTimer changeTimer_, retryTimer_;
     bool liveUpdate_ = false, refreshRows_ = false, retryDue_ = false;

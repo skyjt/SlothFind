@@ -394,9 +394,10 @@ bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
 }
 } // namespace
 
-Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel) {
+Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel, int siblingBudget) {
     auto c = std::make_shared<Catalog>();
     c->scope = effectiveScope(scope);
+    c->partial = true;
     const auto mounts = mountTable();
     guard.setExcludes(c->scope.excludes);
     // Only configured roots may start a chain, even if a damaged cache points elsewhere.
@@ -417,6 +418,24 @@ Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &
                 continue;
             readChild(*c, parent.get(), it.key(), shown, name, device, mounts, cancel, nullptr, false);
         }
+        // Searching a previously promising directory also picks up offline additions and renames.
+        if (siblingBudget <= 0)
+            continue;
+        Fd copy(::openat(parent.get(), ".", directoryFlags));
+        DIR *stream = copy.get() >= 0 ? ::fdopendir(copy.get()) : nullptr;
+        if (!stream)
+            continue;
+        copy.release();
+        while (siblingBudget > 0) {
+            const auto *item = ::readdir(stream);
+            if (!item || (cancel && cancel()))
+                break;
+            --siblingBudget;
+            const QByteArray name(item->d_name);
+            if (!it.value().contains(name))
+                readChild(*c, parent.get(), it.key(), shown, name, device, mounts, cancel, nullptr, false);
+        }
+        ::closedir(stream);
     }
     FileChanges changed;
     guard.drain(changed);

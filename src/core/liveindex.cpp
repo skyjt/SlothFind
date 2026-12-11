@@ -136,6 +136,7 @@ void IndexWatcher::forget(const QSet<QByteArray> &subtrees) {
     }
 }
 Snapshot LiveIndex::refresh(const Cancel &cancel) {
+    lastFull_ = true;
     watcher_.reset();
     watcher_ = std::make_unique<IndexWatcher>();
     snapshot_ = scan(scope_, cancel, watcher_.get());
@@ -144,6 +145,7 @@ Snapshot LiveIndex::refresh(const Cancel &cancel) {
 Snapshot LiveIndex::update(const FileChanges &changes, const Cancel &cancel) {
     if (!snapshot_ || changes.rebuild || snapshot_->skipped)
         return refresh(cancel);
+    lastFull_ = false;
     if (changes.empty())
         return snapshot_;
     watcher_->forget(changes.subtrees);

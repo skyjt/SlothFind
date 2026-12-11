@@ -32,6 +32,7 @@ struct Catalog {
     int skipped = 0;
     int watchCount = 0;
     QString watchError;
+    bool partial = false;
     bool nameOrdered = false;
     bool available = false;
     bool cancelled = false;
@@ -48,7 +49,7 @@ struct CacheHints {
 };
 bool localIndexLocation(const QByteArray &path);
 Scope effectiveScope(Scope scope);
-Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel = {});
+Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel = {}, int siblingBudget = 0);
 Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr);
 Snapshot reconcile(const Catalog &previous, const FileChanges &changes, IndexWatcher &watcher,
                    const Cancel &cancel = {});

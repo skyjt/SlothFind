@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.13)
 project(SlothFind VERSION 0.1.0 LANGUAGES CXX)
-set(SLOTHFIND_DEV_REV 5)
+set(SLOTHFIND_DEV_REV 6)
 add_compile_definitions(SLOTHFIND_VERSION="${PROJECT_VERSION}-dev${SLOTHFIND_DEV_REV}")
 file(WRITE "${CMAKE_BINARY_DIR}/slothfind-deb-version" "${PROJECT_VERSION}~dev${SLOTHFIND_DEV_REV}\n")
 
@@ -28,7 +28,7 @@ target_include_directories(slothfind_core PUBLIC src)
 target_link_libraries(slothfind_core PUBLIC Qt5::Core PRIVATE PkgConfig::GLIB PkgConfig::SQLITE)
 add_executable(slothfind-cli src/cli.cpp)
 target_link_libraries(slothfind-cli PRIVATE slothfind_core)
-add_library(slothfind_ui STATIC src/desktop/actions.cpp src/desktop/globalshortcut.cpp
+add_library(slothfind_ui STATIC src/core/cachewriter.cpp src/desktop/actions.cpp src/desktop/globalshortcut.cpp
     src/desktop/instance.cpp src/desktop/resident.cpp src/ui/icons.cpp src/ui/resultheader.cpp
     src/ui/resultmodel.cpp src/ui/resultview.cpp src/ui/dialogs.cpp src/ui/optionsdialog.cpp src/ui/appearance.cpp src/ui/mainwindow.cpp)
 target_link_libraries(slothfind_ui PUBLIC slothfind_core Qt5::Widgets Qt5::DBus Qt5::Network Qt5::Concurrent PkgConfig::XCB)
@@ -45,6 +45,8 @@ install(PROGRAMS tools/probe-uos20.sh DESTINATION share/slothfind)
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt5 5.11 REQUIRED COMPONENTS Test)
+    add_executable(slothfind-restart-bench EXCLUDE_FROM_ALL tools/bench-restart.cpp assets/assets.qrc)
+    target_link_libraries(slothfind-restart-bench PRIVATE slothfind_ui)
     add_executable(slothfind-live-bench EXCLUDE_FROM_ALL tools/bench-live.cpp assets/assets.qrc)
     target_link_libraries(slothfind-live-bench PRIVATE slothfind_ui)
     add_executable(slothfind-query-bench EXCLUDE_FROM_ALL tools/bench-query.cpp)
