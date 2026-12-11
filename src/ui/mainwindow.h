@@ -80,7 +80,7 @@ class MainWindow : public QMainWindow {
     void invalidatePreview();
     void scanFinished();
     void queryFinished();
-    void displayQuery(QueryResult result);
+    void displayQuery(QueryResult result, const QVector<int> &previousRows = {});
     void status();
     void showCoverage();
     void execute(Action action, QVector<int> ids = {});
@@ -109,7 +109,11 @@ class MainWindow : public QMainWindow {
     bool visibleDescending_ = false;
     std::optional<SortedRows> previousOrder_;
     QFutureWatcher<Snapshot> scanWorker_;
-    QFutureWatcher<QueryResult> queryWorker_;
+    struct DesktopResult {
+        QueryResult query;
+        QVector<int> previousRows;
+    };
+    QFutureWatcher<DesktopResult> queryWorker_;
     std::shared_ptr<ScanGate> scanGate_;
     std::shared_ptr<LiveIndex> index_;
     CacheWriter cacheWriter_;
@@ -121,7 +125,7 @@ class MainWindow : public QMainWindow {
     quint64 previewSeq_ = 0, previewRunningSeq_ = 0;
     bool hasCache_ = false, previewRunning_ = false, cacheNeedsFull_ = true;
     QString cacheError_;
-    FileChanges changes_, scanBatch_;
+    FileChanges changes_, scanBatch_, selectionChanges_;
     QSocketNotifier *notifier_ = nullptr;
     QTimer changeTimer_, retryTimer_;
     bool liveUpdate_ = false, refreshRows_ = false, retryDue_ = false;

@@ -632,6 +632,7 @@ void MainWindow::clearIndexView() {
     if (queryStop_)
         queryStop_->store(true);
     snapshot_.reset();
+    selectionChanges_ = {};
     previousOrder_.reset();
     refreshRows_ = sortOnly_ = false;
     firstAction_ = FirstAction::None;
@@ -760,6 +761,12 @@ void MainWindow::scanFinished() {
     if (!changes_.empty())
         changeTimer_.start();
     const bool keepRows = (liveUpdate_ || hadPreview) && snapshot_ && view->available && !view->skipped;
+    if (keepRows) {
+        selectionChanges_.merge(scanBatch_);
+        for (const auto &path : changes_.changedNames)
+            selectionChanges_.add(path, false, true);
+        selectionChanges_.rebuild |= index_->lastWasFull();
+    }
     scanBatch_.rebuild |= index_->lastWasFull() || cacheNeedsFull_;
     cacheWriter_.submit(view, scanBatch_);
     cacheNeedsFull_ = false;
@@ -854,8 +861,8 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
         if (hasCache_ && isVisible())
             previewTimer_.start();
     }
-    refreshRows_ = indexChanged && isVisible() && bool(model_->snapshot());
     sortOnly_ = sortOnly && error_.isEmpty() && model_->shows(snapshot_);
+    refreshRows_ = (indexChanged || (sortOnly && !sortOnly_)) && isVisible() && bool(model_->snapshot());
     ++querySeq_;
     invalidateAction();
     firstAction_ = FirstAction::None;
@@ -905,16 +912,25 @@ void MainWindow::launchQuery() {
     auto stop = queryStop_;
     const bool reorder = sortOnly_;
     const bool reverse = reorder && visibleField_ == spec.order;
-    auto rows = reorder ? model_->rows() : QVector<int>{};
-    queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, rows]() mutable {
+    const auto previousView = refreshRows_ ? model_->snapshot() : Snapshot{};
+    const auto changes = selectionChanges_;
+    auto rows = reorder || previousView ? model_->rows() : QVector<int>{};
+    queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, rows, previousView, changes]() mutable {
         const auto cancelled = [stop] { return stop->load(); };
-        if (!reorder)
-            return search(*data, spec, cancelled);
-        QueryResult result;
+        DesktopResult desktop;
+        auto &result = desktop.query;
+        if (!reorder) {
+            result = search(*data, spec, cancelled);
+            if (previousView && !result.cancelled)
+                desktop.previousRows = ResultView::previousRows(*previousView, rows, *data,
+                                                                result.rows, changes, cancelled);
+            result.cancelled |= cancelled();
+            return desktop;
+        }
         result.rows.swap(rows);
         result.cancelled = reverse ? !reverseRows(*data, spec.order, result.rows, cancelled)
                                    : !sortRows(*data, spec.order, spec.descending, result.rows, cancelled);
-        return result;
+        return desktop;
     }));
 }
 void MainWindow::queryFinished() {
@@ -925,18 +941,18 @@ void MainWindow::queryFinished() {
             queryTimer_.start();
         return;
     }
-    if (!snapshot_ || result.cancelled)
+    if (!snapshot_ || result.query.cancelled)
         return;
-    displayQuery(std::move(result));
+    displayQuery(std::move(result.query), result.previousRows);
 }
-void MainWindow::displayQuery(QueryResult result) {
+void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRows) {
     pending_ = false;
     error_ = result.error.isEmpty() ? QString() : errorMessage(result);
     if (sortOnly_) {
         previousOrder_ = SortedRows{visibleField_, visibleDescending_, model_->rows()};
         QPersistentModelIndex anchor(table_->indexAt(QPoint(1, 1)));
         const bool atTop = table_->verticalScrollBar()->value() == 0;
-        model_->reorder(std::move(result.rows));
+        table_->reorderRows(*model_, std::move(result.rows));
         if (atTop)
             table_->scrollToTop();
         else if (anchor.isValid())
@@ -944,10 +960,11 @@ void MainWindow::displayQuery(QueryResult result) {
     } else {
         table_->setHighlights(result);
         if (refreshRows_)
-            table_->replaceLiveRows(*model_, snapshot_, std::move(result.rows), spec_);
+            table_->replaceLiveRows(*model_, snapshot_, std::move(result.rows), spec_, selectionChanges_, previousRows);
         else
             model_->replace(snapshot_, std::move(result.rows));
         refreshRows_ = false;
+        selectionChanges_ = {};
     }
     visibleField_ = spec_.order;
     visibleDescending_ = spec_.descending;

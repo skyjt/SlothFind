@@ -6,10 +6,11 @@
 namespace sf {
 // One batch describes paths to reconcile with the current filesystem, independent of event order.
 struct FileChanges {
-    QSet<QByteArray> paths, subtrees;
+    QSet<QByteArray> paths, subtrees, changedNames;
     bool rebuild = false;
     bool empty() const { return !rebuild && paths.isEmpty(); }
-    void add(const QByteArray &path, bool subtree);
+    void add(const QByteArray &path, bool subtree, bool changedName = false);
+    void merge(const FileChanges &next);
 };
 
 class IndexWatcher {

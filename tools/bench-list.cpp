@@ -1,5 +1,6 @@
 #include "bench-window.h"
 #include "ui/mainwindow.h"
+#include <QBitArray>
 #include <QClipboard>
 #include <QDialog>
 #include <QFile>
@@ -11,6 +12,7 @@
 #include <QLabel>
 #include <QScrollBar>
 #include <QTableView>
+#include <QTemporaryFile>
 #include <QtTest/QTest>
 #include <algorithm>
 #include <cstdio>
@@ -76,7 +78,7 @@ class ListBench {
         QElapsedTimer elapsed;
         qint64 us = -1;
         app_.frameComplete = [&] {
-            if (us < 0 && count_->text() == readyText_ && header_->sortIndicatorSection() == column &&
+            if (us < 0 && count_->text().startsWith(readyText_) && header_->sortIndicatorSection() == column &&
                 header_->sortIndicatorOrder() == (desc ? Qt::DescendingOrder : Qt::AscendingOrder))
                 us = elapsed.nsecsElapsed() / 1000;
         };
@@ -99,6 +101,51 @@ class ListBench {
         record({{"event","sort"},{"round",round},{"stage",stage},{"order",order},{"us",us},
                 {"gui_gap_us",gap},{"sha256",QString::fromLatin1(hash)},{"ok",ok}});
         return ok;
+    }
+
+    bool liveSelection(const QString &root) {
+        table_->setFocus();
+        QTest::keyClick(table_, Qt::Key_A, Qt::ControlModifier);
+        const auto selectedText = QString(" · 已选 %1 项").arg(entries_);
+        if (!sort(2, true, "selected", 0) || count_->text() != readyText_ + selectedText) {
+            std::fprintf(stderr, "Selection after sort: %s\n", qPrintable(count_->text()));
+            return false;
+        }
+        // The test root itself is excluded from the index. Adding a child there leaves the
+        // independent directory mtime oracle intact after the temporary file is removed.
+        QTemporaryFile file(root + "/SlothFind-dev9-XXXXXX.txt");
+        QElapsedTimer clock;
+        heartbeat_.start();
+        clock.start();
+        if (!file.open() || file.fileName().isEmpty() || file.write("live") != 4 || !file.flush())
+            return false;
+        file.close();
+        if (!waitFor([&] { return count_->text() == QString("%1 项结果").arg(entries_+1) + selectedText; }, 10000)) {
+            std::fprintf(stderr, "Selection after create: %s\n", qPrintable(count_->text()));
+            return false;
+        }
+        const auto createUs = clock.nsecsElapsed()/1000;
+        const auto createGap = heartbeat_.finish();
+        // The only unselected item must be this new child, whichever row its size sorted into.
+        const auto ranges = table_->selectionModel()->selection();
+        QBitArray covered(entries_+1);
+        for (const auto &r : ranges)
+            covered.fill(true, r.top(), r.bottom()+1);
+        int missing = 0;
+        while (missing < covered.size() && covered.testBit(missing))
+            ++missing;
+        const bool rightFile = missing < covered.size() && covered.count(false) == 1 &&
+            model_.snapshot()->entries[model_.entryIndex(missing)].path() == QFile::encodeName(file.fileName());
+        heartbeat_.start();
+        clock.restart();
+        if (!file.remove() || !waitFor([&] { return count_->text() == readyText_ + selectedText; }, 10000))
+            return false;
+        const auto removeUs = clock.nsecsElapsed()/1000;
+        const auto removeGap = heartbeat_.finish();
+        record({{"event","live_selection"},{"items",entries_},{"create_us",createUs},{"remove_us",removeUs},
+                {"gui_gap_us",qMax(createGap,removeGap)},{"ok",rightFile}});
+        table_->clearSelection();
+        return rightFile;
     }
 
     bool cancelAll() {
@@ -204,8 +251,9 @@ int main(int argc, char **argv) {
     sfbench::FrameApplication app(argc, argv);
     const auto args = app.arguments();
     const int rounds = args.value(3).toInt(), seconds = args.value(4).toInt();
-    if (args.size()!=5 || app.platformName()!="xcb" || rounds < 1 || rounds > 100 || seconds < 1 || seconds > 60) {
-        std::fprintf(stderr,"Usage: slothfind-list-bench ROOT MANIFEST ROUNDS(1..100) SCROLL_SECONDS(1..60)\n");
+    const bool live = args.size() == 6 && args.last() == "--live-selection";
+    if ((!live && args.size()!=5) || app.platformName()!="xcb" || rounds < 1 || rounds > 100 || seconds < 1 || seconds > 60) {
+        std::fprintf(stderr,"Usage: slothfind-list-bench ROOT MANIFEST ROUNDS(1..100) SCROLL_SECONDS(1..60) [--live-selection]\n");
         return 2;
     }
     const auto root = QFile::encodeName(QFileInfo(args[1]).canonicalFilePath());
@@ -229,5 +277,5 @@ int main(int argc, char **argv) {
         if (!bench.sort(3,true,"burst",round))
             return 1;
     }
-    return bench.cancelAll() && bench.scroll(seconds) ? 0 : 1;
+    return bench.cancelAll() && (!live || bench.liveSelection(args[1])) && bench.scroll(seconds) ? 0 : 1;
 }

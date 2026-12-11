@@ -9,17 +9,27 @@ constexpr uint32_t events = IN_CREATE | IN_CLOSE_WRITE | IN_MODIFY | IN_ATTRIB |
                             IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT;
 constexpr int maxChangedPaths = 4096;
 } // namespace
-void FileChanges::add(const QByteArray &path, bool subtree) {
+void FileChanges::add(const QByteArray &path, bool subtree, bool changedName) {
     if (rebuild)
         return;
     paths.insert(path);
     if (subtree)
         subtrees.insert(path);
+    if (changedName)
+        changedNames.insert(path);
     if (paths.size() > maxChangedPaths) {
         paths.clear();
         subtrees.clear();
+        changedNames.clear();
         rebuild = true;
     }
+}
+void FileChanges::merge(const FileChanges &next) {
+    if (next.rebuild)
+        rebuild = true;
+    if (!rebuild)
+        for (const auto &path : next.paths)
+            add(path, next.subtrees.contains(path), next.changedNames.contains(path));
 }
 IndexWatcher::IndexWatcher() : fd_(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) {
     if (fd_ < 0)
@@ -110,7 +120,8 @@ void IndexWatcher::drain(FileChanges &changes) {
                     break;
                 }
             if (!ignored)
-                changes.add(path, event.mask & IN_ISDIR);
+                changes.add(path, event.mask & IN_ISDIR,
+                            event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO));
         }
     }
 }

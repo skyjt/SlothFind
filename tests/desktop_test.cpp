@@ -71,9 +71,14 @@ class DesktopTest : public QObject {
   private slots:
     void initTestCase() {
         QVERIFY(config.isValid());
-        qputenv("XDG_CACHE_HOME", QFile::encodeName(config.filePath("cache")));
-        qputenv("XDG_CONFIG_HOME", QFile::encodeName(config.path()));
-        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, config.path());
+    }
+    void init() {
+        const auto dir = config.filePath(QTest::currentTestFunction());
+        QVERIFY(QDir().mkpath(dir));
+        qputenv("XDG_CACHE_HOME", QFile::encodeName(dir + "/cache"));
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(dir));
+        QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir);
+        QApplication::clipboard()->clear();
     }
     void cancelledFirstScope() {
         sf::MainWindow win;
@@ -211,8 +216,9 @@ class DesktopTest : public QObject {
         };
         const QString byName = "a.txt m.txt z.txt", bySize = "m.txt z.txt a.txt";
         QCOMPARE(names(), byName);
-        view->setCurrentIndex(view->model()->index(1, 0));
-        view->selectRow(1);
+        QTest::mouseClick(view->viewport(), Qt::LeftButton, {},
+                          view->visualRect(view->model()->index(1, 0)).center());
+        QCOMPARE(view->selectionModel()->selectedRows().size(), 1);
         auto *head = view->horizontalHeader();
         auto click = [&](int col) {
             QTest::mouseClick(head->viewport(), Qt::LeftButton, {},
@@ -279,7 +285,7 @@ class DesktopTest : public QObject {
             win.shortcutSettingsRequested();
         };
         setLogin(true);
-        QFile entry(config.filePath("autostart/slothfind-background.desktop"));
+        QFile entry(QDir(QFile::decodeName(qgetenv("XDG_CONFIG_HOME"))).filePath("autostart/slothfind-background.desktop"));
         QVERIFY(entry.open(QIODevice::ReadOnly));
         QVERIFY(entry.readAll().contains("Exec=slothfind --background\n"));
         entry.close();
@@ -681,6 +687,13 @@ class DesktopTest : public QObject {
         QCOMPARE(selected(), QString("季度报告"));
         const auto widths = columnWidths(header);
         QVERIFY(put("年度报告", "123456789"));
+        QTRY_COMPARE(names(), (QStringList{"年度报告", "季度报告"}));
+        QCOMPARE(selected(), QString("季度报告"));
+        QVERIFY(put("季度报告", "变更后的同一份报告"));
+        QTRY_COMPARE(names(), (QStringList{"季度报告", "年度报告"}));
+        QCOMPARE(selected(), QString("季度报告"));
+        QCOMPARE(columnWidths(header), widths);
+        QVERIFY(put("季度报告", "123"));
         QTRY_COMPARE(names(), (QStringList{"年度报告", "季度报告"}));
         QCOMPARE(selected(), QString("季度报告"));
         QVERIFY(QFile::rename(dir.filePath("年度报告"), dir.filePath("已归档")));

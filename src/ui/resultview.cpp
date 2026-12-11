@@ -1,5 +1,7 @@
 #include "ui/resultview.h"
 #include "ui/resultmodel.h"
+#include "core/liveindex.h"
+#include <QBitArray>
 #include <QScrollBar>
 #include <algorithm>
 #include <QFontDatabase>
@@ -153,50 +155,164 @@ void ResultView::scrollContentsBy(int dx, int dy) {
     QTableView::scrollContentsBy(dx, dy);
     hoverRow(viewport()->underMouse() ? rowAt(viewport()->mapFromGlobal(QCursor::pos()).y()) : -1);
 }
-void ResultView::replaceLiveRows(ResultModel &model, Snapshot data, QVector<int> rows, const Search &order) {
+namespace {
+bool sameSelectionTarget(const Entry &old, const Entry &next, const FileChanges &changes) {
+    if (&old == &next)
+        return true;
+    if (!old.samePath(next))
+        return false;
+    const auto before = old.identity(), after = next.identity();
+    if (changes.changedNames.isEmpty() && before == after)
+        return true;
+    const auto path = old.path();
+    if (changes.changedNames.contains(path))
+        return false;
+    // Only a witnessed in-place update may change ctime and keep the old selection.
+    return before == after || (!changes.rebuild && changes.paths.contains(path) &&
+           before.device == after.device && before.inode == after.inode && before.mode == after.mode);
+}
+
+void selectSpan(QItemSelection &out, const ResultModel &model, int first, int last) {
+    out.select(model.index(first, 0), model.index(last, model.columnCount()-1));
+}
+
+template<typename IsSelected>
+QItemSelection collectRanges(const ResultModel &model, IsSelected selected) {
+    QItemSelection out;
+    int first = -1;
+    for (int i = 0; i < model.rowCount(); ++i) {
+        if (selected(i)) {
+            if (first < 0)
+                first = i;
+        } else if (first >= 0) {
+            selectSpan(out, model, first, i-1);
+            first = -1;
+        }
+    }
+    if (first >= 0)
+        selectSpan(out, model, first, model.rowCount()-1);
+    return out;
+}
+} // namespace
+
+void ResultView::reorderRows(ResultModel &model, QVector<int> rows) {
+    const auto selection = selectionModel()->selection();
+    if (selection.isEmpty()) {
+        model.reorder(std::move(rows));
+        return;
+    }
+    const bool all = selection.size() == 1 && selection.first().height() == model.rowCount() &&
+                     selection.first().width() == model.columnCount();
+    QBitArray selected;
+    if (!all) {
+        selected.resize(model.snapshot()->entries.size());
+        for (const auto &range : selection)
+            for (int i = range.top(); i <= range.bottom(); ++i)
+                selected.setBit(model.entryIndex(i));
+    }
+    // Qt 5 otherwise tracks individual persistent indexes for a multi-row selection during a layout change.
+    selectionModel()->clearSelection();
+    model.reorder(std::move(rows));
+    QItemSelection restored;
+    if (all)
+        selectSpan(restored, model, 0, model.rowCount()-1);
+    else
+        restored = collectRanges(model, [&](int i) { return selected.testBit(model.entryIndex(i)); });
+    selectionModel()->select(restored, QItemSelectionModel::ClearAndSelect);
+}
+
+QVector<int> ResultView::previousRows(const Catalog &old, const QVector<int> &oldRows, const Catalog &next,
+                                      const QVector<int> &rows, const FileChanges &changes, const Cancel &cancel) {
+    // Small lists resolve individual selected files. Large lists are merged once on the query worker.
+    if (oldRows.size() < 4096 || rows.isEmpty() || !old.nameOrdered || !next.nameOrdered)
+        return {};
+    QVector<int> positions(old.entries.size(), -1), byNewId(next.entries.size(), -1), result(rows.size());
+    for (int i = 0; i < oldRows.size(); ++i) {
+        if (i % 2048 == 0 && cancel())
+            return {};
+        positions[oldRows.at(i)] = i;
+    }
+    int i = 0, j = 0;
+    while (i < old.entries.size() && j < next.entries.size()) {
+        if (((i+j) % 2048 < 2) && cancel())
+            return {};
+        const auto &a = old.entries[i], &b = next.entries[j];
+        if (&a != &b && nameBefore(a, b)) {
+            ++i;
+        } else if (&a != &b && nameBefore(b, a)) {
+            ++j;
+        } else {
+            if (positions.at(i) >= 0 && sameSelectionTarget(a, b, changes))
+                byNewId[j] = positions.at(i);
+            ++i;
+            ++j;
+        }
+    }
+    for (int row = 0; row < rows.size(); ++row) {
+        if (row % 2048 == 0 && cancel())
+            return {};
+        result[row] = byNewId.at(rows.at(row));
+    }
+    return result;
+}
+
+void ResultView::replaceLiveRows(ResultModel &model, Snapshot data, QVector<int> rows, const Search &order,
+                                 const FileChanges &changes, const QVector<int> &previous) {
     const auto prev = model.snapshot();
     const auto &oldRows = model.rows();
-    // Resolve the old entry in the new result order. A replacement at the same path loses selection.
-    auto locate = [&](int oldRow, int hint = -1) {
+    const auto locate = [&](int oldRow) {
         if (oldRow < 0 || oldRow >= oldRows.size())
             return -1;
-        const auto &old = prev->entries[oldRows[oldRow]];
-        auto matches = [&](int i) {
-            if (i < 0 || i >= rows.size())
-                return false;
-            const auto &e = data->entries[rows.at(i)];
-            return e.samePath(old) && e.identity() == old.identity();
-        };
-        if (matches(hint))
-            return hint;
-        const auto pos = std::lower_bound(rows.cbegin(), rows.cend(), old, [&](int i, const Entry &e) {
-            return resultBefore(data->entries[i], e, order);
+        if (!previous.isEmpty())
+            return previous.indexOf(oldRow);
+        const auto &old = prev->entries[oldRows.at(oldRow)];
+        if (oldRow < rows.size() && sameSelectionTarget(old, data->entries[rows.at(oldRow)], changes))
+            return oldRow;
+        // A file can change size or mtime while selected. Search the new order using its new metadata.
+        const auto *now = data->entries.findPath(old.path());
+        if (!now || !sameSelectionTarget(old, *now, changes))
+            return -1;
+        const auto it = std::lower_bound(rows.cbegin(), rows.cend(), *now, [&](int id, const Entry &e) {
+            return resultBefore(data->entries[id], e, order);
         });
-        const int i = int(pos - rows.cbegin());
-        return matches(i) ? i : -1;
+        return it != rows.cend() && &data->entries[*it] == now ? int(it - rows.cbegin()) : -1;
     };
     const int current = locate(currentIndex().row());
     const int anchor = verticalScrollBar()->value() ? locate(rowAt(0)) : -1;
-    const int horizontal = horizontalScrollBar()->value();
-    QVector<QPair<int, int>> ranges;
-    for (const auto &range : selectionModel()->selection()) {
-        int hint = -1;
-        for (int old = range.top(); old <= range.bottom(); ++old) {
-            const int row = locate(old, hint);
-            if (row < 0)
-                continue;
-            hint = row + 1;
-            if (!ranges.isEmpty() && ranges.last().second + 1 == row)
-                ranges.last().second = row;
-            else
-                ranges.append({row, row});
+    const int scroll = verticalScrollBar()->value(), horizontal = horizontalScrollBar()->value();
+    const auto selection = selectionModel()->selection();
+    QBitArray selected;
+    QVector<int> individual;
+    if (!selection.isEmpty() && !rows.isEmpty()) {
+        if (previous.isEmpty()) {
+            for (const auto &range : selection)
+                for (int i = range.top(); i <= range.bottom(); ++i) {
+                    const int row = locate(i);
+                    if (row >= 0)
+                        individual.append(row);
+                }
+            std::sort(individual.begin(), individual.end());
+        } else {
+            selected.resize(oldRows.size());
+            for (const auto &range : selection)
+                selected.fill(true, range.top(), range.bottom()+1);
         }
     }
-    const int scroll = verticalScrollBar()->value();
     model.replace(std::move(data), std::move(rows));
     QItemSelection restored;
-    for (const auto &range : ranges)
-        restored.select(model.index(range.first, 0), model.index(range.second, model.columnCount() - 1));
+    if (!selected.isEmpty()) {
+        restored = collectRanges(model, [&](int row) {
+            const int old = previous.at(row);
+            return old >= 0 && selected.testBit(old);
+        });
+    } else {
+        for (int i = 0; i < individual.size();) {
+            const int first = individual.at(i++);
+            while (i < individual.size() && individual.at(i) == individual.at(i-1)+1)
+                ++i;
+            selectSpan(restored, model, first, individual.at(i-1));
+        }
+    }
     selectionModel()->select(restored, QItemSelectionModel::ClearAndSelect);
     selectionModel()->setCurrentIndex(model.index(current, 0), QItemSelectionModel::NoUpdate);
     if (anchor >= 0)
@@ -205,6 +321,7 @@ void ResultView::replaceLiveRows(ResultModel &model, Snapshot data, QVector<int>
         verticalScrollBar()->setValue(scroll);
     horizontalScrollBar()->setValue(horizontal);
 }
+
 void ResultView::startDrag(Qt::DropActions) {
     emit dragFilesRequested();
 }
