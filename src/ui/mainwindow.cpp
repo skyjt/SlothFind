@@ -7,6 +7,7 @@
 #include <QSocketNotifier>
 #include <QFrame>
 #include <QProgressBar>
+#include <QProgressDialog>
 #include <QMutex>
 #include <QWaitCondition>
 #include <QStyle>
@@ -347,7 +348,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     connect(table_, &QTableView::doubleClicked, this, [this] { execute(Action::Open); });
     connect(table_, &QWidget::customContextMenuRequested, this, &MainWindow::contextMenu);
     connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
-        ++actionSeq_;
+        invalidateAction();
         status();
     });
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++clipboardSeq_; });
@@ -411,6 +412,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
         cacheWriter_.setScope(scanSeq_, scope_);
 }
 MainWindow::~MainWindow() {
+    invalidateAction();
     stopPreview();
     disconnectWatcher();
     saveGeometryIfEnabled();
@@ -626,7 +628,7 @@ void MainWindow::disconnectWatcher() {
 }
 void MainWindow::clearIndexView() {
     ++querySeq_;
-    ++actionSeq_;
+    invalidateAction();
     if (queryStop_)
         queryStop_->store(true);
     snapshot_.reset();
@@ -855,7 +857,7 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
     refreshRows_ = indexChanged && isVisible() && bool(model_->snapshot());
     sortOnly_ = sortOnly && error_.isEmpty() && model_->shows(snapshot_);
     ++querySeq_;
-    ++actionSeq_;
+    invalidateAction();
     firstAction_ = FirstAction::None;
     pending_ = !scope_.root.isEmpty() && (scanRunning_ || bool(snapshot_));
     if (queryStop_)
@@ -1147,41 +1149,77 @@ void MainWindow::showCoverage() {
         break;
     }
 }
+void MainWindow::invalidateAction() {
+    ++actionSeq_;
+    if (actionStop_)
+        actionStop_->store(true);
+}
 void MainWindow::execute(Action action, QVector<int> ids) {
     if (!model_->shows(snapshot_))
         return;
+    SelectedRows selected;
+    int count = 0;
     if (ids.isEmpty()) {
-        auto indexes = table_->selectionModel()->selectedRows();
-        if (indexes.isEmpty())
-            return;
-        const auto selection = actionSeq_;
-        const auto data = snapshot_;
-        if ((action == Action::Open && indexes.size() > 5) || indexes.size() > 10000) {
-            const bool open = action == Action::Open;
-            if (!confirmChange(this,
-                               QString(open ? "继续打开选中的 %1 项？" : "继续处理选中的 %1 项？")
-                                   .arg(indexes.size()),
-                               open ? "系统可能同时打开多个关联程序窗口。"
-                                    : "将处理当前选择的全部项目。",
-                               open ? "继续打开" : "继续") ||
-                selection != actionSeq_ || data != snapshot_)
-                return;
+        selected.order = model_->rows();
+        for (const auto &range : table_->selectionModel()->selection()) {
+            if (range.left() == 0) {
+                selected.ranges.append({range.top(), range.bottom()});
+                count += range.height();
+            }
         }
-        std::sort(indexes.begin(), indexes.end(),
-                  [](const auto &a, const auto &b) { return a.row() < b.row(); });
-        for (const auto &idx : indexes)
-            ids.append(model_->entryIndex(idx.row()));
+        std::sort(selected.ranges.begin(), selected.ranges.end());
+    } else {
+        count = ids.size();
+        selected.order = std::move(ids);
+        selected.ranges.append({0, count - 1});
     }
-    if (action == Action::Properties)
-        ids.resize(1);
-    const auto seq = ++actionSeq_, clipSeq = clipboardSeq_;
+    if (!count)
+        return;
     const auto data = snapshot_;
+    const auto clipSeq = clipboardSeq_;
+    const bool large = count > 10000;
+    if (large || (action == Action::Open && count > 5)) {
+        const auto previous = actionSeq_;
+        const bool open = action == Action::Open;
+        if (!confirmChange(this, QString(open ? "继续打开选中的 %1 项？" : "继续处理选中的 %1 项？").arg(count),
+                           open ? "系统可能同时打开多个关联程序窗口。" : "将处理当前选择的全部项目。",
+                           open ? "继续打开" : "继续") ||
+            previous != actionSeq_ || data != snapshot_)
+            return;
+    }
+    const int first = selected.order.at(selected.ranges.first().first);
+    const bool writesClipboard = action == Action::Copy || action == Action::CopyPath ||
+                                 action == Action::CopyName || action == Action::CopyParent;
+    if (writesClipboard && clipSeq != clipboardSeq_)
+        return;
+    if (action == Action::Properties)
+        selected = {{first}, {{0, 0}}};
+    invalidateAction();
+    const auto seq = actionSeq_;
+    actionStop_ = std::make_shared<std::atomic_bool>(false);
+    const auto stop = actionStop_;
+    const auto cancelled = [stop] { return stop->load(); };
+    QProgressDialog *progress = nullptr;
+    if (large && action != Action::Properties) {
+        progress = new QProgressDialog(QString("正在准备选中的 %1 项…").arg(count), "取消", 0, 0, this);
+        progress->setWindowTitle("准备文件操作");
+        progress->setMinimumDuration(0);
+        connect(progress, &QProgressDialog::canceled, this, [stop] { stop->store(true); });
+        connect(progress, &QDialog::rejected, this, [stop] { stop->store(true); });
+        progress->show();
+    }
     auto *job = new QFutureWatcher<Transfer>(this);
-    connect(
-        job, &QFutureWatcher<Transfer>::finished, this, [this, job, data, ids, action, seq, clipSeq] {
+    if (writesClipboard)
+        connect(QApplication::clipboard(), &QClipboard::dataChanged, job, [stop] { stop->store(true); });
+    connect(job, &QFutureWatcher<Transfer>::finished, this,
+        [this, job, data, selected, action, seq, clipSeq, cancelled, progress, count, first] {
             const auto result = job->result();
             job->deleteLater();
-            if (seq != actionSeq_ || data != snapshot_)
+            if (progress) {
+                progress->hide();
+                progress->deleteLater();
+            }
+            if (cancelled() || seq != actionSeq_ || data != snapshot_)
                 return;
             if (!result.error.isEmpty()) {
                 notify(result.error, true);
@@ -1200,7 +1238,7 @@ void MainWindow::execute(Action action, QVector<int> ids) {
                     }
                 say("已提交打开请求。");
             } else if (action == Action::Reveal) {
-                reveal(result.urls, this, say, [this, data, ids, seq, say](QUrl parent) {
+                reveal(result.urls, this, say, [this, data, selected, cancelled, seq, say](QUrl parent) {
                     if (seq != actionSeq_)
                         return;
                     // A delayed fallback must verify the selection again before opening its parent.
@@ -1221,36 +1259,38 @@ void MainWindow::execute(Action action, QVector<int> ids) {
                                        true, true);
                             });
                     check->setFuture(
-                        QtConcurrent::run([data, ids] { return prepare(data, ids, Action::Reveal); }));
+                        QtConcurrent::run([data, selected, cancelled] { return prepareSelection(data, selected, Action::Reveal, cancelled); }));
                 });
             } else if (action == Action::Properties) {
-                const auto answer = propertiesDialog(this, data->entries[ids.first()]);
+                const auto answer = propertiesDialog(this, data->entries[first]);
                 if (seq != actionSeq_ || data != snapshot_)
                     return;
                 if (answer == PropertyChoice::CopyPath)
-                    execute(Action::CopyPath, ids);
+                    execute(Action::CopyPath, {first});
                 if (answer == PropertyChoice::Reveal)
-                    execute(Action::Reveal, ids);
+                    execute(Action::Reveal, {first});
             } else if (action == Action::Drag) {
                 if (!(QApplication::mouseButtons() & Qt::LeftButton) || !isVisible() ||
                     QApplication::activeModalWidget())
                     return;
                 // The X11 target can request the payload after exec returns. Qt owns the drag.
                 auto *drag = new QDrag(table_);
-                drag->setMimeData(fileMime(result.urls));
+                drag->setMimeData(fileMime(result));
                 drag->exec(Qt::CopyAction, Qt::CopyAction);
             } else if (clipSeq == clipboardSeq_) {
                 auto *clipboard = QApplication::clipboard();
                 if (action == Action::Copy) {
-                    clipboard->setMimeData(fileMime(result.urls));
-                    say(QStringLiteral("已复制 %1 个文件引用。").arg(result.urls.size()));
+                    clipboard->setMimeData(fileMime(result));
+                    say(QStringLiteral("已复制 %1 个文件引用。").arg(count));
                 } else {
-                    clipboard->setText(result.text.join('\n'));
+                    clipboard->setText(result.clipboardText);
                     say(result.ambiguous ? "已复制文本，名称内含换行。" : "已复制文本。");
                 }
             }
         });
-    job->setFuture(QtConcurrent::run([data, ids, action] { return prepare(data, ids, action); }));
+    job->setFuture(QtConcurrent::run([data, selected, action, cancelled] {
+        return prepareSelection(data, selected, action, cancelled);
+    }));
 }
 void MainWindow::contextMenu(const QPoint &p) {
     const auto idx = table_->indexAt(p);

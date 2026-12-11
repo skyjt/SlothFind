@@ -22,6 +22,8 @@
 #include <QMenuBar>
 #include <QMouseEvent>
 #include <QProcess>
+#include <QProgressDialog>
+#include <QPointer>
 #include <QScrollBar>
 #include <QStandardPaths>
 #include <QTableView>
@@ -104,6 +106,50 @@ class DesktopTest : public QObject {
         QCOMPARE(snapshot->entries.size(), 1);
         QVERIFY(!sf::prepare(snapshot, {0}, sf::Action::Open).error.isEmpty());
         QVERIFY(sf::prepare(snapshot, {0}, sf::Action::Reveal).error.isEmpty());
+    }
+    void cancelConfirmedBulkCopy() {
+        QTemporaryDir dir;
+        const int entries = 10010;
+        for (int i = 0; i < entries; ++i) {
+            QFile file(dir.filePath(QString("报告%1.txt").arg(i, 5, 10, QChar('0'))));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        QTRY_COMPARE(table->model()->rowCount(), entries);
+        table->setFocus();
+        QTest::keyClick(table, Qt::Key_A, Qt::ControlModifier);
+        auto *clipboard = QApplication::clipboard();
+        clipboard->setText("原剪贴板");
+        bool confirmed = false;
+        QTimer::singleShot(0, &win, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                confirmed = dialog->windowTitle().contains(QString::number(entries));
+                dialog->accept();
+            }
+        });
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QVERIFY(confirmed);
+        QPointer<QProgressDialog> progress = win.findChild<QProgressDialog *>();
+        QVERIFY(progress);
+        QTest::keyClick(progress.data(), Qt::Key_Escape);
+        QTRY_VERIFY(progress.isNull());
+        QCOMPARE(clipboard->text(), QString("原剪贴板"));
+
+        // Two disjoint ranges, selected bottom first, spanning several preparation batches.
+        table->clearSelection();
+        QItemSelection selection;
+        for (int first : {450, 20})
+            selection.select(table->model()->index(first, 0), table->model()->index(first+139, 3));
+        table->selectionModel()->select(selection, QItemSelectionModel::Select);
+        QList<QUrl> expected;
+        for (int first : {20, 450})
+            for (int row = first; row < first+140; ++row)
+                expected.append(QUrl::fromLocalFile(dir.filePath(table->model()->index(row, 0).data().toString())));
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QTRY_COMPARE(clipboard->mimeData()->urls(), expected);
+        clipboard->clear();
     }
     void themeTextContrast() {
         QTemporaryDir dir;

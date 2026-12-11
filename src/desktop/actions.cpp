@@ -8,6 +8,7 @@
 #include <QFileInfo>
 #include <QMap>
 #include <QTimer>
+#include <algorithm>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -80,15 +81,48 @@ Transfer prepare(const Snapshot &snap, const QVector<int> &items, Action action)
     }
     return transfer;
 }
-QMimeData *fileMime(const QList<QUrl> &urls) {
-    auto *data = new QMimeData;
-    data->setUrls(urls);
-    QByteArray copied("copy");
-    for (const auto &url : urls) {
-        copied.append('\n');
-        copied.append(url.toEncoded(QUrl::FullyEncoded));
+Transfer prepareSelection(const Snapshot &snap, const SelectedRows &selection, Action action,
+                          const Cancel &cancel) {
+    Transfer result;
+    const bool files = action == Action::Copy || action == Action::Drag;
+    const bool text = action == Action::CopyPath || action == Action::CopyParent || action == Action::CopyName;
+    if (files)
+        result.desktopCopy = "copy";
+    QVector<int> items;
+    constexpr int batchSize = 128;
+    for (const auto &range : selection.ranges) {
+        for (int row = range.first; row <= range.second;) {
+            if (cancel && cancel())
+                return {};
+            const int count = qMin(batchSize, range.second - row + 1);
+            items.resize(count);
+            std::copy_n(selection.order.constBegin() + row, count, items.begin());
+            row += count;
+            auto part = prepare(snap, items, action);
+            if (!part.error.isEmpty())
+                return part;
+            if (files) {
+                for (const auto &url : part.urls) {
+                    const auto encoded = url.toEncoded(QUrl::FullyEncoded);
+                    result.uriList.append(encoded).append("\r\n");
+                    result.desktopCopy.append('\n').append(encoded);
+                }
+            } else if (text) {
+                if (!result.clipboardText.isEmpty())
+                    result.clipboardText.append('\n');
+                result.clipboardText.append(part.text.join('\n'));
+                result.ambiguous |= part.ambiguous;
+            } else {
+                result.urls.append(part.urls);
+            }
+        }
     }
-    data->setData("x-special/gnome-copied-files", copied);
+    return result;
+}
+QMimeData *fileMime(const Transfer &transfer) {
+    auto *data = new QMimeData;
+    data->setData("text/uri-list", transfer.uriList);
+    data->setData("x-special/gnome-copied-files", transfer.desktopCopy);
     return data;
 }
 void reveal(const QList<QUrl> &targets, QObject *owner, const Notice &notice,
