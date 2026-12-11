@@ -1,0 +1,61 @@
+#pragma once
+
+#include "core/catalog.h"
+#include <QSet>
+
+namespace sf {
+// One batch describes paths to reconcile with the current filesystem, independent of event order.
+struct FileChanges {
+    QSet<QByteArray> paths, subtrees;
+    bool rebuild = false;
+    bool empty() const { return !rebuild && paths.isEmpty(); }
+    void add(const QByteArray &path, bool subtree);
+};
+
+class IndexWatcher {
+  public:
+    IndexWatcher();
+    ~IndexWatcher();
+    IndexWatcher(const IndexWatcher &) = delete;
+    IndexWatcher &operator=(const IndexWatcher &) = delete;
+    int descriptor() const { return fd_; }
+    int count() const { return watches_.size(); }
+    QString error() const { return error_; }
+    void setExcludes(const QVector<QByteArray> &paths) { excludes_ = paths; }
+    // An empty child watches these directory contents. A named child guards one root ancestor.
+    void observe(int directoryFd, const QByteArray &base, const QByteArray &child = {});
+    void drain(FileChanges &changes);
+    void forget(const QSet<QByteArray> &subtrees);
+
+  private:
+    struct Watch {
+        QByteArray base;
+        QSet<QByteArray> edges;
+        bool contents = false;
+    };
+    int fd_;
+    bool exhausted_ = false;
+    QString error_;
+    QHash<int, Watch> watches_;
+    QSet<int> retired_;
+    QVector<QByteArray> excludes_;
+};
+
+// The caller serializes reads and updates. While the worker runs, new changes queue in the kernel.
+class LiveIndex {
+  public:
+    explicit LiveIndex(Scope scope) : scope_(std::move(scope)) {}
+    Snapshot refresh(const Cancel &cancel = {});
+    Snapshot update(const FileChanges &changes, const Cancel &cancel = {});
+    void drain(FileChanges &changes) {
+        if (watcher_)
+            watcher_->drain(changes);
+    }
+    int descriptor() const { return watcher_ ? watcher_->descriptor() : -1; }
+
+  private:
+    Scope scope_;
+    Snapshot snapshot_;
+    std::unique_ptr<IndexWatcher> watcher_;
+};
+} // namespace sf

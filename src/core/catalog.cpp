@@ -1,4 +1,5 @@
 #include "core/catalog.h"
+#include "core/liveindex.h"
 #include <QDir>
 #include <QFile>
 #include <QHash>
@@ -25,6 +26,7 @@ class Fd {
     int get() const {
         return value;
     }
+    int release() { int fd = value; value = -1; return fd; }
     void replace(int fd) {
         if (value >= 0)
             ::close(value);
@@ -96,15 +98,20 @@ bool excluded(const Scope &s, const QByteArray &p) {
             return true;
     return false;
 }
-int openRoot(const QByteArray &path) {
+int openRoot(const QByteArray &path, IndexWatcher *watcher = nullptr) {
     // O_PATH permits ancestors with search permission but without directory-list permission.
     Fd parent(::open("/", O_PATH | O_DIRECTORY | O_CLOEXEC));
+    QByteArray base = "/";
     const auto parts = path.split('/');
     for (const auto &part : parts) {
         if (part.isEmpty())
             continue;
         if (part == "." || part == ".." || parent.get() < 0)
             return -1;
+        if (watcher) {
+            watcher->observe(parent.get(), base, part);
+            base = (base == "/" ? base : base + '/') + part;
+        }
         parent.replace(
             ::openat(parent.get(), part.constData(), O_PATH | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC));
     }
@@ -116,7 +123,46 @@ void problem(Catalog &c, const QByteArray &path, const QString &why) {
         c.issues.append(displayPath(path) + QStringLiteral(" — ") + why);
 }
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
-               const Cancel &cancel) {
+               const Cancel &cancel, IndexWatcher *watcher);
+void readChild(Catalog &c, int fd, const QByteArray &base, const QString &parent, const QByteArray &name,
+               quint64 device, const Mounts &mounts, const Cancel &cancel, IndexWatcher *watcher,
+               bool descend) {
+    if (name.startsWith('.'))
+        return;
+    const QByteArray path = (base == "/" ? base : base + '/') + name;
+    if (excluded(c.scope, path) || mounts.contains(path))
+        return;
+    struct stat st {};
+    if (::fstatat(fd, name.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (errno != ENOENT)
+            problem(c, path, QStringLiteral("无法读取属性"));
+        return;
+    }
+    if (quint64(st.st_dev) != device)
+        return;
+    if (!S_ISDIR(st.st_mode) && st.st_nlink > 1)
+        c.hardLinks.insert(path);
+    QString shown = displayPath(name);
+    c.entries.append({path, shown, parent, folded(shown), identity(st),
+                      S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec});
+    if (!descend || !S_ISDIR(st.st_mode) || path == c.scope.root || c.scope.extraRoots.contains(path))
+        return;
+    const int child = ::openat(fd, name.constData(), directoryFlags);
+    struct stat opened {};
+    if (child < 0) {
+        problem(c, path, QStringLiteral("无法进入目录"));
+        return;
+    }
+    if (::fstat(child, &opened) != 0 || st.st_ino != opened.st_ino || st.st_dev != opened.st_dev) {
+        ::close(child);
+        problem(c, path, QStringLiteral("枚举期间目录已变化"));
+        return;
+    }
+    c.directories.insert(path, identity(opened));
+    enumerate(c, child, path, device, mounts, cancel, watcher);
+}
+void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
+               const Cancel &cancel, IndexWatcher *watcher) {
     DIR *dir = ::fdopendir(owned);
     if (!dir) {
         ::close(owned);
@@ -130,6 +176,8 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
         problem(c, base, QStringLiteral("缺少列举或进入权限"));
         return;
     }
+    if (watcher)
+        watcher->observe(fd, base);
     const QString parent = displayPath(base);
     for (;;) {
         if (cancel && cancel()) {
@@ -144,37 +192,7 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
             return;
         }
         const QByteArray name(d->d_name);
-        if (name.startsWith('.'))
-            continue;
-        const QByteArray path = (base == "/" ? base : base + '/') + name;
-        if (excluded(c.scope, path) || mounts.contains(path))
-            continue;
-        struct stat st {};
-        if (::fstatat(fd, name.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
-            if (errno != ENOENT)
-                problem(c, path, QStringLiteral("无法读取属性"));
-            continue;
-        }
-        if (quint64(st.st_dev) != device)
-            continue;
-        QString shown = displayPath(name);
-        c.entries.append({path, shown, parent, folded(shown), identity(st),
-                          S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec});
-        if (!S_ISDIR(st.st_mode) || path == c.scope.root || c.scope.extraRoots.contains(path))
-            continue;
-        const int child = ::openat(fd, name.constData(), directoryFlags);
-        struct stat opened {};
-        if (child < 0) {
-            problem(c, path, QStringLiteral("无法进入目录"));
-            continue;
-        }
-        if (::fstat(child, &opened) != 0 || st.st_ino != opened.st_ino || st.st_dev != opened.st_dev) {
-            ::close(child);
-            problem(c, path, QStringLiteral("枚举期间目录已变化"));
-            continue;
-        }
-        c.directories.insert(path, identity(opened));
-        enumerate(c, child, path, device, mounts, cancel);
+        readChild(c, fd, base, parent, name, device, mounts, cancel, watcher, true);
         if (c.cancelled)
             return;
     }
@@ -239,7 +257,25 @@ bool nameBefore(const Entry &a, const Entry &b) {
         return an < bn;
     return a.path.left(ax) < b.path.left(bx);
 }
-Snapshot scan(Scope scope, const Cancel &cancel) {
+namespace {
+void sortEntries(Catalog &c, const Cancel &cancel) {
+    if (!c.cancelled) {
+        struct CancelSort {};
+        unsigned comparisons = 0;
+        try {
+            std::sort(c.entries.begin(), c.entries.end(), [&](const Entry &a, const Entry &b) {
+                if (!(++comparisons % 1024) && cancel && cancel())
+                    throw CancelSort{};
+                return nameBefore(a, b);
+            });
+            c.nameOrdered = true;
+        } catch (const CancelSort &) {
+            c.cancelled = true;
+        }
+    }
+}
+} // namespace
+Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
     auto c = std::make_shared<Catalog>();
     c->scope = std::move(scope);
     auto &s = c->scope;
@@ -253,6 +289,8 @@ Snapshot scan(Scope scope, const Cancel &cancel) {
     for (const auto &p : privatePaths)
         s.excludes.append(QFile::encodeName(p));
     const auto mounts = mountTable();
+    if (watcher)
+        watcher->setExcludes(s.excludes);
     for (const auto &root : s.paths()) {
         for (const auto &part : root.split('/'))
             if (part == ".Trash" || part.startsWith(".Trash-"))
@@ -261,7 +299,7 @@ Snapshot scan(Scope scope, const Cancel &cancel) {
             problem(*c, root, QStringLiteral("请选择可核验的本地文件系统目录"));
             continue;
         }
-        const int fd = openRoot(root);
+        const int fd = openRoot(root, watcher);
         struct stat st {};
         if (fd < 0 || ::fstat(fd, &st) != 0 || ::faccessat(fd, ".", R_OK | X_OK, 0) != 0) {
             if (fd >= 0)
@@ -271,66 +309,182 @@ Snapshot scan(Scope scope, const Cancel &cancel) {
         }
         c->rootIds.insert(root, identity(st));
         c->available = true;
-        enumerate(*c, fd, root, quint64(st.st_dev), mounts, cancel);
+        enumerate(*c, fd, root, quint64(st.st_dev), mounts, cancel, watcher);
         if (c->cancelled)
             return c;
     }
-    c->checked = QDateTime::currentDateTime();
-    if (!c->cancelled) {
-        struct CancelSort {};
-        unsigned comparisons = 0;
-        try {
-            std::sort(c->entries.begin(), c->entries.end(), [&](const Entry &a, const Entry &b) {
-                if (!(++comparisons % 1024) && cancel && cancel())
-                    throw CancelSort{};
-                return nameBefore(a, b);
-            });
-            c->nameOrdered = true;
-        } catch (const CancelSort &) {
-            c->cancelled = true;
-        }
+    if (watcher) {
+        c->watchCount = watcher->count();
+        c->watchError = watcher->error();
     }
+    c->checked = QDateTime::currentDateTime();
+    sortEntries(*c, cancel);
     return c;
 }
 namespace {
-bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
+QByteArray parentOf(const QByteArray &path) {
+    return path.left(qMax(1, path.lastIndexOf('/')));
+}
+bool underChangedTree(QByteArray path, const QSet<QByteArray> &trees) {
+    if (trees.isEmpty())
+        return false;
+    for (;;) {
+        if (trees.contains(path))
+            return true;
+        if (path.size() <= 1)
+            return false;
+        path = parentOf(path);
+    }
+}
+// Open a known directory from its recorded root. Recheck each ancestor, mount and permission.
+int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mounts &mounts,
+                         quint64 &device) {
     QByteArray root;
     for (auto it = c.rootIds.cbegin(); it != c.rootIds.cend(); ++it)
-        if (it.key().size() > root.size() && it.key() != e.path && within(e.path, it.key()))
+        if (it.key().size() > root.size() && within(parent, it.key()))
             root = it.key();
-    if (root.isEmpty() || excluded(c.scope, e.path))
-        return false;
-    if (!allowedRoot(root, mounts))
-        return false;
+    if (root.isEmpty() || excluded(c.scope, parent) || !allowedRoot(root, mounts))
+        return -1;
     Fd dir(openRoot(root));
     struct stat st {};
     if (dir.get() < 0 || ::fstat(dir.get(), &st) || !sameObject(identity(st), c.rootIds.value(root)))
-        return false;
-    const auto parts = e.path.mid(root == "/" ? 1 : root.size() + 1).split('/');
-    QByteArray path = root;
-    for (int i = 0; i < parts.size(); ++i) {
-        const auto &part = parts[i];
-        if (part.isEmpty() || part.startsWith('.') || ::faccessat(dir.get(), ".", R_OK | X_OK, 0))
-            return false;
-        path = (path == "/" ? path : path + '/') + part;
-        if (mounts.contains(path))
-            return false;
-        if (i + 1 == parts.size()) {
-            if (::fstatat(dir.get(), part.constData(), &st, AT_SYMLINK_NOFOLLOW))
-                return false;
-            const auto now = identity(st);
-            return sameObject(now, e.id) && now.changeSec == e.id.changeSec &&
-                   now.changeNs == e.id.changeNs;
+        return -1;
+    device = st.st_dev;
+    if (parent != root) {
+        const auto parts = parent.mid(root == "/" ? 1 : root.size() + 1).split('/');
+        auto path = root;
+        for (const auto &part : parts) {
+            if (part.isEmpty() || part.startsWith('.') || ::faccessat(dir.get(), ".", R_OK | X_OK, 0))
+                return -1;
+            path = (path == "/" ? path : path + '/') + part;
+            const auto saved = c.directories.constFind(path);
+            if (mounts.contains(path) || saved == c.directories.cend())
+                return -1;
+            dir.replace(::openat(dir.get(), part.constData(), directoryFlags));
+            if (dir.get() < 0 || ::fstat(dir.get(), &st) || !sameObject(identity(st), saved.value()))
+                return -1;
         }
-        dir.replace(::openat(dir.get(), part.constData(), directoryFlags));
-        const auto saved = c.directories.constFind(path);
-        if (dir.get() < 0 || ::fstat(dir.get(), &st) || saved == c.directories.cend() ||
-            !sameObject(identity(st), saved.value()))
-            return false;
     }
-    return false;
+    return ::faccessat(dir.get(), ".", R_OK | X_OK, 0) ? -1 : dir.release();
+}
+bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
+    const auto name = e.path.mid(e.path.lastIndexOf('/') + 1);
+    if (name.isEmpty() || name.startsWith('.') || excluded(c.scope, e.path) || mounts.contains(e.path))
+        return false;
+    quint64 device;
+    Fd dir(openCatalogDirectory(c, parentOf(e.path), mounts, device));
+    struct stat st {};
+    if (dir.get() < 0 || ::fstatat(dir.get(), name.constData(), &st, AT_SYMLINK_NOFOLLOW))
+        return false;
+    const auto now = identity(st);
+    return sameObject(now, e.id) && now.changeSec == e.id.changeSec && now.changeNs == e.id.changeNs;
 }
 } // namespace
+
+Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher &watcher,
+                   const Cancel &cancel) {
+    // A null result asks the caller to rebuild both the catalog and its watch set.
+    QSet<QByteArray> replaced, branches = changes.subtrees;
+    for (const auto &path : changes.paths) {
+        if (old.rootIds.contains(path) || old.hardLinks.contains(path))
+            return {};
+        if (old.directories.contains(path))
+            branches.insert(path);
+    }
+    QSet<QByteArray> metadata;
+    for (const auto &path : changes.paths) {
+        const auto parent = parentOf(path);
+        if (underChangedTree(parent, branches))
+            continue;
+        replaced.insert(path);
+        if (old.directories.contains(parent))
+            metadata.insert(parent);
+    }
+    // A nested explicit root can also have an entry in its containing root's listing.
+    for (const auto &root : old.scope.paths()) {
+        if (underChangedTree(root, branches))
+            return {};
+        if (!old.rootIds.contains(root) || root == "/")
+            continue;
+        const auto containingDir = parentOf(root);
+        if (old.rootIds.contains(containingDir) || old.directories.contains(containingDir))
+            for (const auto &path : changes.paths)
+                if (parentOf(path) == root) {
+                    metadata.insert(root);
+                    break;
+                }
+    }
+    metadata.subtract(replaced);
+    QHash<QByteArray, QVector<QByteArray>> byParent;
+    for (const auto &path : replaced)
+        byParent[parentOf(path)].append(path);
+    for (const auto &path : metadata)
+        byParent[parentOf(path)].append(path);
+    Catalog delta;
+    delta.scope = old.scope;
+    const auto mounts = mountTable();
+    for (auto group = byParent.cbegin(); group != byParent.cend(); ++group) {
+        quint64 device;
+        Fd dir(openCatalogDirectory(old, group.key(), mounts, device));
+        if (dir.get() < 0)
+            return {};
+        const auto parent = displayPath(group.key());
+        for (const auto &path : group.value()) {
+            if (cancel && cancel()) {
+                delta.cancelled = true;
+                return std::make_shared<Catalog>(std::move(delta));
+            }
+            const auto name = path.mid(path.lastIndexOf('/') + 1);
+            readChild(delta, dir.get(), group.key(), parent, name, device, mounts, cancel, &watcher,
+                      !metadata.contains(path));
+            if (delta.cancelled)
+                return std::make_shared<Catalog>(std::move(delta));
+        }
+    }
+    if (delta.skipped || !delta.hardLinks.isEmpty())
+        return {};
+    auto next = std::make_shared<Catalog>(old);
+    if (!branches.isEmpty()) {
+        for (auto it = next->directories.begin(); it != next->directories.end();)
+            if (underChangedTree(it.key(), branches))
+                it = next->directories.erase(it);
+            else
+                ++it;
+        // A removed subtree might contain one name of a hard-linked object elsewhere.
+        for (const auto &path : old.hardLinks)
+            if (underChangedTree(path, branches))
+                return {};
+    }
+    for (auto it = delta.directories.cbegin(); it != delta.directories.cend(); ++it)
+        next->directories.insert(it.key(), it.value());
+    // Keep the old name order and merge only the newly read entries. Unaffected files need no I/O.
+    sortEntries(delta, cancel);
+    if (delta.cancelled)
+        return std::make_shared<Catalog>(std::move(delta));
+    QVector<Entry> merged;
+    merged.reserve(old.entries.size() + delta.entries.size());
+    auto added = delta.entries.cbegin();
+    for (int i = 0; i < old.entries.size(); ++i) {
+        if (i % 1024 == 0 && cancel && cancel()) {
+            next->cancelled = true;
+            return next;
+        }
+        const auto &entry = old.entries[i];
+        if (replaced.contains(entry.path) || metadata.contains(entry.path) ||
+            underChangedTree(entry.path, branches))
+            continue;
+        while (added != delta.entries.cend() && nameBefore(*added, entry))
+            merged.append(*added++);
+        merged.append(entry);
+    }
+    for (; added != delta.entries.cend(); ++added)
+        merged.append(*added);
+    next->entries.swap(merged);
+    next->checked = QDateTime::currentDateTime();
+    next->watchCount = watcher.count();
+    next->watchError = watcher.error();
+    return next;
+}
 
 bool currentEntry(const Catalog &c, const Entry &e) {
     return currentWithMounts(c, e, mountTable());

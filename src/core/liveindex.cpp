@@ -1,0 +1,156 @@
+#include "core/liveindex.h"
+#include <cerrno>
+#include <sys/inotify.h>
+#include <unistd.h>
+
+namespace sf {
+namespace {
+constexpr uint32_t events = IN_CREATE | IN_CLOSE_WRITE | IN_MODIFY | IN_ATTRIB | IN_DELETE |
+                            IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT;
+constexpr int maxChangedPaths = 4096;
+} // namespace
+void FileChanges::add(const QByteArray &path, bool subtree) {
+    if (rebuild)
+        return;
+    paths.insert(path);
+    if (subtree)
+        subtrees.insert(path);
+    if (paths.size() > maxChangedPaths) {
+        paths.clear();
+        subtrees.clear();
+        rebuild = true;
+    }
+}
+IndexWatcher::IndexWatcher() : fd_(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) {
+    if (fd_ < 0)
+        error_ = QStringLiteral("系统未能创建目录监听。");
+}
+IndexWatcher::~IndexWatcher() {
+    if (fd_ >= 0)
+        ::close(fd_);
+}
+void IndexWatcher::observe(int directoryFd, const QByteArray &base, const QByteArray &child) {
+    if (fd_ < 0 || exhausted_)
+        return;
+    // Resolve the already-open, verified directory, even if another process renames its pathname.
+    const auto viaFd = QByteArray("/proc/self/fd/") + QByteArray::number(directoryFd);
+    const auto mask = child.isEmpty() ? events : events & ~(IN_MODIFY | IN_CLOSE_WRITE);
+    const int wd =
+        ::inotify_add_watch(fd_, viaFd.constData(), mask | IN_MASK_ADD | IN_ONLYDIR | IN_EXCL_UNLINK);
+    if (wd < 0) {
+        exhausted_ = errno == ENOSPC || errno == ENOMEM;
+        if (error_.isEmpty())
+            error_ = exhausted_ ? QStringLiteral("系统目录监听配额不足。")
+                                : QStringLiteral("部分目录无法建立监听。");
+        return;
+    }
+    auto &watch = watches_[wd];
+    if (watch.base.isEmpty())
+        watch.base = base;
+    if (watch.base != base) {
+        error_ = QStringLiteral("目录在多个挂载路径出现，需要重新校验。");
+        return;
+    }
+    if (child.isEmpty())
+        watch.contents = true;
+    else
+        watch.edges.insert(child);
+}
+void IndexWatcher::drain(FileChanges &changes) {
+    if (fd_ < 0)
+        return;
+    alignas(inotify_event) char buffer[32768];
+    // Yield after a bounded read. A level-triggered notifier will wake us again if needed.
+    for (int pass = 0; pass < 8 && !changes.rebuild; ++pass) {
+        const ssize_t length = ::read(fd_, buffer, sizeof(buffer));
+        if (length <= 0) {
+            if (length < 0 && errno == EINTR)
+                continue;
+            if (length == 0 || (errno != EAGAIN && errno != EWOULDBLOCK))
+                changes.rebuild = true;
+            return;
+        }
+        for (ssize_t offset = 0; offset < length && !changes.rebuild;) {
+            const auto &event = *reinterpret_cast<const inotify_event *>(buffer + offset);
+            offset += sizeof(inotify_event) + event.len;
+            if (event.mask & (IN_Q_OVERFLOW | IN_UNMOUNT)) {
+                changes.rebuild = true;
+                break;
+            }
+            if (retired_.contains(event.wd)) {
+                if (event.mask & IN_IGNORED)
+                    retired_.remove(event.wd);
+                continue;
+            }
+            auto it = watches_.find(event.wd);
+            if (it == watches_.end())
+                continue;
+            const QByteArray name(event.len ? event.name : "");
+            if (name.isEmpty()) {
+                if (!it->edges.isEmpty()) {
+                    changes.rebuild = true;
+                } else {
+                    changes.add(it->base, true);
+                }
+                if (event.mask & IN_IGNORED)
+                    watches_.erase(it);
+                continue;
+            }
+            if (it->edges.contains(name)) {
+                changes.rebuild = true;
+                continue;
+            }
+            if (!it->contents || name.startsWith('.'))
+                continue;
+            const auto path = (it->base == "/" ? it->base : it->base + '/') + name;
+            bool ignored = false;
+            for (const auto &excluded : excludes_)
+                if (within(path, excluded)) {
+                    ignored = true;
+                    break;
+                }
+            if (!ignored)
+                changes.add(path, event.mask & IN_ISDIR);
+        }
+    }
+}
+void IndexWatcher::forget(const QSet<QByteArray> &subtrees) {
+    if (subtrees.isEmpty())
+        return;
+    for (auto it = watches_.begin(); it != watches_.end();) {
+        auto path = it->base;
+        bool remove = subtrees.contains(path);
+        while (!remove && path.size() > 1) {
+            path.truncate(qMax(1, path.lastIndexOf('/')));
+            remove = subtrees.contains(path);
+        }
+        if (!remove) {
+            ++it;
+            continue;
+        }
+        // The old descriptor can still deliver queued events up to and including IN_IGNORED.
+        const int wd = it.key();
+        ::inotify_rm_watch(fd_, wd);
+        retired_.insert(wd);
+        it = watches_.erase(it);
+    }
+}
+Snapshot LiveIndex::refresh(const Cancel &cancel) {
+    watcher_.reset();
+    watcher_ = std::make_unique<IndexWatcher>();
+    snapshot_ = scan(scope_, cancel, watcher_.get());
+    return snapshot_;
+}
+Snapshot LiveIndex::update(const FileChanges &changes, const Cancel &cancel) {
+    if (!snapshot_ || changes.rebuild || snapshot_->skipped)
+        return refresh(cancel);
+    if (changes.empty())
+        return snapshot_;
+    watcher_->forget(changes.subtrees);
+    auto next = reconcile(*snapshot_, changes, *watcher_, cancel);
+    if (!next)
+        return refresh(cancel);
+    snapshot_ = std::move(next);
+    return snapshot_;
+}
+} // namespace sf

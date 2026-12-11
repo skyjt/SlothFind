@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QStringList>
 #include <QHash>
+#include <QSet>
 #include <QVector>
 #include <functional>
 #include <memory>
@@ -11,6 +12,8 @@
 
 namespace sf {
 using Cancel = std::function<bool()>;
+class IndexWatcher;
+struct FileChanges;
 struct Scope {
     QByteArray root;
     QVector<QByteArray> excludes;
@@ -46,8 +49,11 @@ struct Catalog {
     QDateTime checked;
     QVector<Entry> entries;
     QHash<QByteArray, Identity> directories;
+    QSet<QByteArray> hardLinks;
     QStringList issues;
     int skipped = 0;
+    int watchCount = 0;
+    QString watchError;
     bool nameOrdered = false;
     bool available = false;
     bool cancelled = false;
@@ -58,7 +64,9 @@ bool within(const QByteArray &path, const QByteArray &root);
 QString displayPath(const QByteArray &raw);
 QString folded(const QString &text);
 bool nameBefore(const Entry &a, const Entry &b);
-Snapshot scan(Scope scope, const Cancel &cancel = {});
+Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr);
+Snapshot reconcile(const Catalog &previous, const FileChanges &changes, IndexWatcher &watcher,
+                   const Cancel &cancel = {});
 // Reopens the recorded root and parent chain. The returned path still belongs to the recorded entry.
 bool currentEntry(const Catalog &catalog, const Entry &entry);
 bool currentEntries(const Catalog &catalog, const QVector<int> &indices);
