@@ -395,6 +395,15 @@ class DesktopTest : public QObject {
         QTRY_COMPARE(table->model()->index(0, 0).data().toString(), QString("C-终稿.txt"));
         QCOMPARE(openedCount, before + 1);
         QVERIFY(edit->hasFocus());
+
+        submit("年度");
+        QTest::keyClick(edit, Qt::Key_Down);
+        QTest::keyClick(edit, Qt::Key_Return);
+        QInputMethodEvent nextComposition("zhong", {});
+        QApplication::sendEvent(edit, &nextComposition);
+        QTRY_COMPARE(table->model()->index(0, 0).data().toString(), QString("B-年度报告.txt"));
+        QCOMPARE(openedCount, before + 1);
+        QVERIFY(edit->hasFocus());
     }
     void rememberManualColumnWidths() {
         QTemporaryDir dir;

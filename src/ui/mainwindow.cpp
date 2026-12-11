@@ -1285,8 +1285,11 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
         firstAction_ = FirstAction::None;
     if (obj == edit_ && (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut))
         updateStyleFlag(searchFrame_, "focused", event->type() == QEvent::FocusIn);
-    if (obj == edit_ && event->type() == QEvent::InputMethod)
+    if (obj == edit_ && event->type() == QEvent::InputMethod) {
         composing_ = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+        if (composing_)
+            firstAction_ = FirstAction::None;
+    }
     if (obj == edit_ && composing_)
         return QMainWindow::eventFilter(obj, event);
     if (obj == edit_ &&

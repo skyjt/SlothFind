@@ -1,6 +1,10 @@
 #include "ui/mainwindow.h"
 #include <QApplication>
+#include <QClipboard>
 #include <QCryptographicHash>
+#include <QDesktopServices>
+#include <QtTest/QTest>
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -25,7 +29,12 @@ struct Term {
 };
 
 class FrameApplication : public QApplication {
+    Q_OBJECT
+  public slots:
+    void recordOpen(const QUrl &url) { opened.append(url); }
+
   public:
+    QList<QUrl> opened;
     using QApplication::QApplication;
     QObject *window = nullptr, *surface = nullptr;
     std::function<void()> frameComplete;
@@ -107,6 +116,62 @@ class Desktop {
         app_.frameComplete = {};
         return elapsed;
     }
+    bool bursts(const QString &expectedPath) {
+        if (!QFileInfo(expectedPath).isFile())
+            return false;
+        const auto expectedUrl = QUrl::fromLocalFile(expectedPath);
+        const auto name = QFileInfo(expectedPath).fileName();
+        const QString finalText = "独有验收";
+        QDesktopServices::setUrlHandler("file", &app_, "recordOpen");
+        struct Guard {
+            ~Guard() { QDesktopServices::unsetUrlHandler("file"); }
+        } guard;
+        int staleFrames = 0;
+        app_.surface = table_->viewport();
+        app_.frameComplete = [&] {
+            if (edit_->text() == finalText && model_->rowCount() &&
+                (model_->rowCount() != 1 || model_->index(0, 0).data().toString() != name))
+                ++staleFrames;
+        };
+        const auto submit = [&](const QString &text) {
+            edit_->selectAll();
+            QInputMethodEvent event;
+            event.setCommitString(text);
+            QApplication::sendEvent(edit_, &event);
+        };
+        bool ok = true;
+        for (int i = 0; i < 100 && ok; ++i) {
+            edit_->setFocus();
+            submit("path:*报告*");
+            QTest::qWait(3); // Let the previous request enter the normal worker queue.
+            if (i % 3 == 0) {
+                QInputMethodEvent composing("duyou", {});
+                QApplication::sendEvent(edit_, &composing);
+                submit(finalText);
+            } else if (i % 3 == 1) {
+                submit(finalText + 'X');
+                QTest::keyClick(edit_, Qt::Key_Backspace);
+            } else {
+                edit_->selectAll();
+                QApplication::clipboard()->setText(finalText);
+                QTest::keyClick(edit_, Qt::Key_V, Qt::ControlModifier);
+            }
+            QTest::keyClick(edit_, Qt::Key_Down);
+            QWidget *target = QApplication::focusWidget();
+            if (!target)
+                target = edit_;
+            QTest::keyClick(target, Qt::Key_Return);
+            ok = waitFor([&] { return app_.opened.size() >= i + 1; }, 5000) &&
+                 app_.opened.size() == i + 1 && app_.opened.last() == expectedUrl &&
+                 model_->rowCount() == 1 && model_->index(0, 0).data().toString() == name;
+        }
+        app_.frameComplete = {};
+        std::printf(
+            "{\"mode\":\"burst\",\"requested\":100,\"opens\":%d,\"stale_frames\":%d,\"ok\":%s}\n",
+            app_.opened.size(), staleFrames, ok && !staleFrames ? "true" : "false");
+        return ok && !staleFrames;
+    }
+
   private:
     FrameApplication &app_;
     sf::MainWindow window_;
@@ -128,11 +193,16 @@ bool correctRows(const QVector<int> &rows, const Term &term) {
 int main(int argc, char **argv) {
     FrameApplication app(argc, argv);
     const auto args = app.arguments();
-    const bool gui = args.value(1) == "desktop";
-    const int rounds = args.size() == 5 ? args.at(4).toInt() : 5;
+    const bool burst = args.value(1) == "burst";
+    const bool gui = burst || args.value(1) == "desktop";
+    const int rounds = !burst && args.size() == 5 ? args.at(4).toInt() : 5;
     if (args.size() < 4 || args.size() > 5 || (!gui && args.value(1) != "engine") ||
-        (gui && app.platformName() != "xcb") || rounds < 1 || rounds > 5) {
-        std::fprintf(stderr, "Usage: slothfind-frame-bench engine|desktop ABSOLUTE_ROOT MANIFEST [ROUNDS 1..5]\n");
+        (burst && args.size() != 5) || (gui && app.platformName() != "xcb") || rounds < 1 ||
+        rounds > 5) {
+        std::fprintf(
+            stderr,
+            "Usage: slothfind-frame-bench engine|desktop ABSOLUTE_ROOT MANIFEST [ROUNDS 1..5]\n"
+            "       slothfind-frame-bench burst ABSOLUTE_ROOT MANIFEST EXPECTED_RELATIVE_FILE\n");
         return 2;
     }
     const auto root = QFile::encodeName(QFileInfo(args[2]).canonicalFilePath());
@@ -160,6 +230,8 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "Ordered relative paths differ from reference or index is incomplete\n");
         return 1;
     }
+    if (burst)
+        return desktop->bursts(QDir(args[2]).absoluteFilePath(args[4])) ? 0 : 1;
     QVector<int> order(terms.size());
     std::iota(order.begin(), order.end(), 0);
     std::mt19937 rng(manifest["seed"].toInt());
@@ -202,3 +274,5 @@ int main(int argc, char **argv) {
         }
     }
 }
+
+#include "bench-first-frame.moc"
