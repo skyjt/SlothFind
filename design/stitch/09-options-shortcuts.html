@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind 选项 - 快捷键与后台</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      --qt-backdrop: #ECEEF2;
+      --qt-window: #F6F7F9;
+      --qt-base: #FFFFFF;
+      --qt-alt-base: #F8F9FB;
+      --qt-border: #D5D9E1;
+      --qt-hairline: #EAECEF;
+      --qt-ink-primary: #1D2230;
+      --qt-ink-secondary: #596271;
+      --qt-ink-heading: #404958;
+      --qt-cobalt: #3153C9;
+      --qt-selected-bg: #EAF0FF;
+      --qt-selected-ink: #233E9E;
+      --qt-amber-bg: #FAF1DF;
+      --qt-amber-border: #E8D2A6;
+      --qt-amber-ink: #805515;
+    }
+
+    body {
+      font-family: "Noto Sans SC", "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--qt-backdrop);
+      color: var(--qt-ink-primary);
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    .font-mono-qt {
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .qt-dialog {
+      width: 760px;
+      height: 485px;
+      background-color: var(--qt-base);
+      border: 1px solid var(--qt-border);
+      border-radius: 8px;
+      box-shadow: 0 4px 16px rgba(29, 34, 48, 0.08);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .qt-header {
+      height: 36px;
+      background-color: var(--qt-window);
+      border-bottom: 1px solid var(--qt-hairline);
+      display: flex;
+      align-items: center;
+      padding: 0 14px;
+      flex-shrink: 0;
+    }
+
+    .qt-body {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+
+    .qt-nav-rail {
+      width: 164px;
+      background-color: var(--qt-alt-base);
+      border-right: 1px solid var(--qt-hairline);
+      padding: 8px 0;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .qt-nav-item {
+      height: 32px;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      font-size: 12.5px;
+      color: var(--qt-ink-primary);
+      border-left: 3px solid transparent;
+      cursor: pointer;
+      transition: background-color 0.1s ease;
+    }
+
+    .qt-nav-item:hover:not(.active) {
+      background-color: #EFF2F7;
+    }
+
+    .qt-nav-item.active {
+      background-color: var(--qt-selected-bg);
+      border-left-color: var(--qt-cobalt);
+      color: var(--qt-selected-ink);
+      font-weight: 600;
+    }
+
+    .qt-content-pane {
+      flex: 1;
+      background-color: var(--qt-base);
+      padding: 18px 24px;
+      overflow-y: auto;
+    }
+
+    .qt-content-pane::-webkit-scrollbar {
+      width: 6px;
+    }
+    .qt-content-pane::-webkit-scrollbar-thumb {
+      background: #D5D9E1;
+      border-radius: 4px;
+    }
+
+    .qt-card {
+      background-color: var(--qt-alt-base);
+      border: 1px solid var(--qt-hairline);
+      border-radius: 8px;
+      padding: 14px 16px;
+    }
+
+    .qt-key-input {
+      width: 160px;
+      height: 28px;
+      background-color: var(--qt-base);
+      border: 1px solid var(--qt-cobalt);
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--qt-ink-primary);
+      text-align: center;
+      outline: none;
+      box-shadow: 0 0 0 1px rgba(49, 83, 201, 0.12);
+    }
+
+    .qt-btn-outline {
+      height: 28px;
+      padding: 0 10px;
+      background-color: var(--qt-base);
+      border: 1px solid var(--qt-border);
+      border-radius: 6px;
+      font-size: 12px;
+      color: var(--qt-ink-primary);
+      cursor: pointer;
+    }
+
+    .qt-btn-outline:hover {
+      background-color: #F4F6FA;
+      border-color: #C3C8D3;
+    }
+
+    .qt-amber-banner {
+      margin-top: 8px;
+      background-color: var(--qt-amber-bg);
+      border: 1px solid var(--qt-amber-border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      color: var(--qt-amber-ink);
+      font-size: 11.5px;
+      line-height: 1.4;
+    }
+
+    .qt-shortcut-row {
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--qt-hairline);
+      padding: 0 4px;
+    }
+
+    .qt-kbd {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      height: 20px;
+      padding: 0 6px;
+      background-color: var(--qt-alt-base);
+      border: 1px solid var(--qt-border);
+      border-radius: 4px;
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      font-size: 11px;
+      color: var(--qt-ink-primary);
+      line-height: 1;
+    }
+
+    .qt-footer {
+      height: 48px;
+      background-color: var(--qt-window);
+      border-top: 1px solid var(--qt-hairline);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+
+    .qt-btn-primary {
+      height: 28px;
+      padding: 0 16px;
+      background-color: var(--qt-cobalt);
+      border: 1px solid var(--qt-cobalt);
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      color: #FFFFFF;
+      cursor: pointer;
+    }
+
+    .qt-btn-primary:hover {
+      background-color: #2846B0;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4">
+<div aria-labelledby="dialog-title" class="qt-dialog" role="dialog">
+<!-- Top Header (36px) -->
+<header class="qt-header">
+<div class="flex items-center gap-2">
+<span class="w-4 h-4 rounded flex items-center justify-center bg-primary text-white">
+<span class="material-symbols-outlined text-[13px]" data-icon="search" style="font-variation-settings: 'FILL' 1;">search</span>
+</span>
+<h1 class="text-[12.5px] font-semibold tracking-tight text-[#1D2230]" id="dialog-title">SlothFind 选项</h1>
+</div>
+</header>
+<!-- Main Body -->
+<div class="qt-body">
+<!-- Left Navigation Rail (164px) -->
+<nav aria-label="选项分类" class="qt-nav-rail">
+<button class="qt-nav-item text-left" type="button"><svg class="w-4 h-4 shrink-0 mr-2" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>常规</button>
+<button class="qt-nav-item text-left" type="button"><svg class="w-4 h-4 shrink-0 mr-2" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><line x1="22" x2="2" y1="12" y2="12"></line><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path><line x1="6" x2="6.01" y1="16" y2="16"></line><line x1="10" x2="10.01" y1="16" y2="16"></line></svg>索引</button>
+<button class="qt-nav-item text-left" type="button"><svg class="w-4 h-4 shrink-0 mr-2" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>搜索</button>
+<button aria-current="page" class="qt-nav-item active text-left" type="button"><svg class="w-4 h-4 shrink-0 mr-2" fill="none" height="16" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="16" xmlns="http://www.w3.org/2000/svg"><rect height="16" rx="2" width="20" x="2" y="4"></rect><path d="M6 8h.001"></path><path d="M10 8h.001"></path><path d="M14 8h.001"></path><path d="M18 8h.001"></path><path d="M8 12h.001"></path><path d="M12 12h.001"></path><path d="M16 12h.001"></path><path d="M7 16h10"></path></svg>快捷键与后台</button>
+</nav>
+<!-- Right Content Pane -->
+<main class="qt-content-pane" style="padding: 14px 24px;">
+<!-- Heading Row -->
+<div class="flex items-center justify-between mb-3.5">
+<h2 class="text-[17px] font-bold text-[#1D2230] leading-tight">快捷键与后台</h2>
+<span class="px-2 py-0.5 text-[11px] font-medium rounded-full bg-[#F4F6FA] border border-[#EAECEF] text-[#596271]">
+            X11 全局监听
+          </span>
+</div>
+<!-- Section 1: Global Hotkey Card -->
+<section class="qt-card" style="padding: 10px 14px;">
+<div class="flex items-center justify-between gap-3">
+<label class="text-[12.5px] font-medium text-[#1D2230]" for="hotkey-input">全局唤起快捷键</label>
+<div class="flex items-center gap-1.5">
+<input aria-label="全局唤起快捷键录入框" class="qt-key-input font-mono-qt" id="hotkey-input" readonly="" type="text" value="Win + 空格"/>
+<button class="qt-btn-outline" id="btn-reset-hotkey" type="button">恢复默认</button>
+<button class="qt-btn-outline" id="btn-disable-hotkey" type="button">禁用</button>
+</div>
+</div>
+<p class="mt-2.5 text-[11.5px] text-[#596271] leading-relaxed">
+            Win 键在录入框中显示为 Meta。Wayland 会话或组合键被占用时，可在系统设置绑定 <code class="font-mono-qt px-1 py-0.5 bg-[#FFFFFF] border border-[#EAECEF] rounded text-[11px] text-[#1D2230]">slothfind --show</code>。
+          </p>
+<!-- Inline Amber Conflict Notice Banner -->
+<div class="qt-amber-banner" role="alert">
+<span class="material-symbols-outlined text-[15px] shrink-0" data-icon="warning">warning</span>
+<span>示例冲突提示：Win+空格 已被输入法或桌面占用，原有效绑定将继续保留。</span>
+</div>
+</section>
+<!-- Section 2: Window Keyboard Shortcuts Table -->
+<section class="mt-[14px]" style="margin-top: 10px;">
+<h3 class="text-[12.5px] font-bold text-[#404958] mb-1.5">窗口内快捷键</h3>
+<div class="grid grid-cols-2 gap-x-6">
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">聚焦并全选搜索框</span>
+<span class="flex items-center gap-1">
+<kbd class="qt-kbd">Ctrl+F</kbd>
+<span class="text-[11px] text-[#596271]">/</span>
+<kbd class="qt-kbd">F3</kbd>
+</span>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">打开文件或进入目录</span>
+<kbd class="qt-kbd">Enter</kbd>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">在父目录中定位</span>
+<kbd class="qt-kbd">Ctrl+Enter</kbd>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">复制文件引用</span>
+<kbd class="qt-kbd">Ctrl+C</kbd>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">复制绝对路径</span>
+<kbd class="qt-kbd">Ctrl+Shift+C</kbd>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">查看属性</span>
+<kbd class="qt-kbd">Alt+Enter</kbd>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">切换区分大小写</span>
+<kbd class="qt-kbd">Ctrl+I</kbd>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">切换匹配完整路径</span>
+<kbd class="qt-kbd">Ctrl+U</kbd>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">刷新可见项属性</span>
+<kbd class="qt-kbd">F5</kbd>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">返回搜索框 / 隐藏窗口</span>
+<kbd class="qt-kbd">Esc</kbd>
+</div>
+<div class="qt-shortcut-row" style="height: 24px;">
+<span class="text-[12px] text-[#1D2230]">退出 SlothFind</span>
+<kbd class="qt-kbd">Ctrl+Q</kbd>
+</div>
+</div>
+</section>
+</main>
+</div>
+<!-- Footer Bar (48px) -->
+<footer class="qt-footer">
+<span class="text-[11.5px] text-[#596271]">快捷键修改在点击保存后立即生效。</span>
+<div class="flex items-center gap-2">
+<button class="qt-btn-outline px-4" type="button">取消</button>
+<button class="qt-btn-primary" type="button">保存</button>
+</div>
+</footer>
+</div>
+<script>
+    const hotkeyInput = document.getElementById('hotkey-input');
+    const resetBtn = document.getElementById('btn-reset-hotkey');
+    const disableBtn = document.getElementById('btn-disable-hotkey');
+
+    resetBtn.addEventListener('click', () => {
+      hotkeyInput.value = 'Win + 空格';
+      hotkeyInput.classList.remove('text-[#6B7280]');
+    });
+
+    disableBtn.addEventListener('click', () => {
+      hotkeyInput.value = '已禁用';
+      hotkeyInput.classList.add('text-[#6B7280]');
+    });
+  </script>
+</body></html>

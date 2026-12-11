@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind · 树懒查找 — 辅助子界面组件规范表</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background-color: #ECEEF2;
+      color: #1D2230;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-tabular {
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .qt-shadow-sm {
+      box-shadow: 0 2px 6px rgba(29, 34, 48, 0.08), 0 1px 2px rgba(29, 34, 48, 0.04);
+    }
+    .qt-shadow-md {
+      box-shadow: 0 4px 12px rgba(29, 34, 48, 0.09), 0 1px 3px rgba(29, 34, 48, 0.05);
+    }
+  </style>
+</head>
+<body class="min-h-screen p-8 md:p-10">
+<div class="max-w-[1040px] mx-auto">
+<!-- Sheet Header -->
+<header class="mb-8 flex items-center justify-between border-b border-[#D5D9E1] pb-4">
+<div class="flex items-center gap-3">
+<div class="w-7 h-7 rounded bg-primary flex items-center justify-center text-white">
+<span class="material-symbols-outlined text-[18px]">search</span>
+</div>
+<div>
+<h1 class="text-[15px] font-bold text-[#1D2230] tracking-tight">SlothFind · 树懒查找 — 辅助子界面组件规范</h1>
+<p class="text-[11px] text-[#596271]">Cobalt Light · Qt 5.11 Widgets Native Compact Desktop · 1px Crisp Borders</p>
+</div>
+</div>
+<span class="text-[11px] font-mono-tabular px-2.5 py-1 rounded bg-white border border-[#D5D9E1] text-[#596271]">
+        UOS 20 / DDE
+      </span>
+</header>
+<!-- 2x2 Component Grid -->
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-x-10 gap-y-10 items-start">
+<!-- 1. Top-Left: 系统托盘菜单（QSystemTrayIcon） -->
+<section class="flex flex-col items-start">
+<h2 class="text-[12px] font-semibold text-[#596271] mb-3 tracking-wide">系统托盘菜单（QSystemTrayIcon）</h2>
+<div class="w-[244px] bg-white border border-[#D8DCE3] rounded-lg qt-shadow-md overflow-hidden select-none">
+<!-- Header -->
+<div class="px-3 py-2.5 flex items-center justify-between bg-[#F8F9FB]">
+<div class="flex items-center gap-2">
+<div class="w-5 h-5 rounded bg-primary flex items-center justify-center text-white shrink-0">
+<span class="material-symbols-outlined text-[14px]">search</span>
+</div>
+<span class="text-[13px] font-bold text-[#1D2230]">SlothFind</span>
+</div>
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EAF0FF] text-primary text-[10.5px] font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+              实时监听
+            </span>
+</div>
+<div class="h-px bg-[#EAECEF]"></div>
+<!-- Menu Items -->
+<div class="py-1">
+<button class="w-full h-8 px-3 flex items-center justify-between text-left hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2.5 text-[12px] text-[#1D2230]">
+<span class="material-symbols-outlined text-[16px] text-[#596271]">web_asset</span>
+<span>显示查找窗口</span>
+</span>
+<span class="text-[11px] font-mono-tabular text-[#6B7280]">Win+空格</span>
+</button>
+<button class="w-full h-8 px-3 flex items-center justify-between text-left hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2.5 text-[12px] text-[#1D2230]">
+<span class="material-symbols-outlined text-[16px] text-[#596271]">pause</span>
+<span>暂停索引</span>
+</span>
+</button>
+<button class="w-full h-8 px-3 flex items-center justify-between text-left hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2.5 text-[12px] text-[#1D2230]">
+<span class="material-symbols-outlined text-[16px] text-[#596271]">keyboard</span>
+<span>快捷键与后台…</span>
+</span>
+</button>
+<button class="w-full h-8 px-3 flex items-center justify-between text-left hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2.5 text-[12px] text-[#1D2230]">
+<span class="material-symbols-outlined text-[16px] text-[#596271]">settings</span>
+<span>选项…</span>
+</span>
+<span class="text-[11px] font-mono-tabular text-[#6B7280]">Ctrl+P</span>
+</button>
+<div class="my-1 h-px bg-[#EAECEF]"></div>
+<button class="w-full h-8 px-3 flex items-center justify-between text-left hover:bg-[#FCECF0] group transition-colors" type="button">
+<span class="flex items-center gap-2.5 text-[12px] text-[#1D2230] group-hover:text-[#A12C3B]">
+<span class="material-symbols-outlined text-[16px] text-[#596271] group-hover:text-[#A12C3B]">close</span>
+<span>退出 SlothFind</span>
+</span>
+<span class="text-[11px] font-mono-tabular text-[#6B7280] group-hover:text-[#A12C3B]">Ctrl+Q</span>
+</button>
+</div>
+</div>
+</section>
+<!-- 2. Top-Right: 查询语法速查弹窗 -->
+<section class="flex flex-col items-start">
+<h2 class="text-[12px] font-semibold text-[#596271] mb-3 tracking-wide">查询语法速查弹窗</h2>
+<div class="w-full max-w-[460px] bg-white border border-[#D5D9E1] rounded-[10px] qt-shadow-md overflow-hidden">
+<!-- Dialog Header -->
+<div class="px-4 py-3 flex items-center justify-between border-b border-[#EAECEF] bg-[#F8F9FB]">
+<h3 class="text-[13px] font-bold text-[#1D2230]">查询语法速查</h3>
+<button aria-label="关闭" class="w-6 h-6 rounded flex items-center justify-center text-[#596271] hover:bg-[#EAECEF] hover:text-[#1D2230] transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+<!-- Cheat-sheet Table -->
+<div class="p-4">
+<div class="divide-y divide-[#EAECEF] border border-[#EAECEF] rounded-md overflow-hidden">
+<div class="flex items-center gap-3 px-3 py-2 bg-white hover:bg-[#F8F9FB]">
+<div class="w-[178px] shrink-0">
+<code class="inline-block px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#233E9E] font-mono-tabular text-[11px] font-medium">报告 年度|季度 !草稿</code>
+</div>
+<div class="text-[12px] text-[#1D2230]">组合与、或、排除条件（优先级：非 &gt; 或 &gt; 与）</div>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 bg-white hover:bg-[#F8F9FB]">
+<div class="w-[178px] shrink-0">
+<code class="inline-block px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#233E9E] font-mono-tabular text-[11px] font-medium">"年度 报告"</code>
+</div>
+<div class="text-[12px] text-[#1D2230]">双引号匹配含空格或符号的字面短语</div>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 bg-white hover:bg-[#F8F9FB]">
+<div class="w-[178px] shrink-0">
+<code class="inline-block px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#233E9E] font-mono-tabular text-[11px] font-medium">*.pdf  工资?.txt</code>
+</div>
+<div class="text-[12px] text-[#1D2230]">通配符匹配完整名称（? 占一个字符）</div>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 bg-white hover:bg-[#F8F9FB]">
+<div class="w-[178px] shrink-0">
+<code class="inline-block px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#233E9E] font-mono-tabular text-[11px] font-medium">ext:pdf;docx</code>
+</div>
+<div class="text-[12px] text-[#1D2230]">按文件扩展名筛选（仅文件）</div>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 bg-white hover:bg-[#F8F9FB]">
+<div class="w-[178px] shrink-0">
+<code class="inline-block px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#233E9E] font-mono-tabular text-[11px] font-medium">folder:文档  file:</code>
+</div>
+<div class="text-[12px] text-[#1D2230]">仅匹配文件夹或仅匹配文件</div>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 bg-white hover:bg-[#F8F9FB]">
+<div class="w-[178px] shrink-0">
+<code class="inline-block px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#233E9E] font-mono-tabular text-[11px] font-medium">path:归档 报告</code>
+</div>
+<div class="text-[12px] text-[#1D2230]">在含末级名的完整路径中匹配</div>
+</div>
+<div class="flex items-center gap-3 px-3 py-2 bg-white hover:bg-[#F8F9FB]">
+<div class="w-[178px] shrink-0">
+<code class="inline-block px-1.5 py-0.5 rounded bg-[#EEF2FF] text-[#233E9E] font-mono-tabular text-[11px] font-medium">size:&gt;1mb  dm:today</code>
+</div>
+<div class="text-[12px] text-[#1D2230]">按大小（1024 进位）或修改日期筛选</div>
+</div>
+</div>
+</div>
+<!-- Footer -->
+<div class="px-4 py-3 bg-[#F6F7F9] border-t border-[#EAECEF] flex justify-end">
+<button class="px-4 h-7 rounded-[6px] bg-primary hover:bg-[#2744AA] text-white text-[12px] font-medium transition-colors" type="button">
+              我知道了
+            </button>
+</div>
+</div>
+</section>
+<!-- 3. Bottom-Left: 移出索引范围确认 -->
+<section class="flex flex-col items-start">
+<h2 class="text-[12px] font-semibold text-[#596271] mb-3 tracking-wide">移出索引范围确认</h2>
+<div class="w-full max-w-[420px] bg-white border border-[#D5D9E1] rounded-[10px] qt-shadow-md overflow-hidden">
+<!-- Header -->
+<div class="px-4 py-3 flex items-center justify-between border-b border-[#EAECEF] bg-[#F8F9FB]">
+<h3 class="text-[13px] font-bold text-[#1D2230]">移出索引范围</h3>
+<button aria-label="关闭" class="w-6 h-6 rounded flex items-center justify-center text-[#596271] hover:bg-[#EAECEF] hover:text-[#1D2230] transition-colors" type="button">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+<!-- Body -->
+<div class="p-4 flex items-start gap-3">
+<div class="w-9 h-9 rounded-md bg-[#FAF1DF] text-[#805515] flex items-center justify-center shrink-0 border border-[#E8D2A6]">
+<span class="material-symbols-outlined text-[20px]">folder</span>
+</div>
+<div class="space-y-1.5">
+<div class="font-mono-tabular text-[13px] font-bold text-[#1D2230]">/mnt/资料</div>
+<p class="text-[12px] text-[#596271] leading-relaxed">
+                仅将此目录移出 SlothFind 索引，不会删除或改动磁盘上的任何文件。
+              </p>
+</div>
+</div>
+<!-- Footer -->
+<div class="px-4 py-3 bg-[#F6F7F9] border-t border-[#EAECEF] flex justify-end gap-2">
+<button class="px-3.5 h-7 rounded-[6px] bg-white border border-[#D5D9E1] hover:bg-[#F4F6FA] text-[#1D2230] text-[12px] font-medium transition-colors" type="button">
+              取消
+            </button>
+<button class="px-3.5 h-7 rounded-[6px] bg-[#FCECF0] border border-[#F3C4CC] hover:bg-[#F9DCE3] text-[#A12C3B] text-[12px] font-medium transition-colors" type="button">
+              确认移出
+            </button>
+</div>
+</div>
+</section>
+<!-- 4. Bottom-Right: 批量打开确认 & 定位降级提示条 -->
+<section class="flex flex-col items-start">
+<h2 class="text-[12px] font-semibold text-[#596271] mb-3 tracking-wide">批量打开确认 &amp; 定位降级提示条</h2>
+<div class="w-full max-w-[420px] space-y-4">
+<!-- Compact Confirmation Dialog -->
+<div class="bg-white border border-[#D5D9E1] rounded-[10px] qt-shadow-md overflow-hidden">
+<div class="p-4 space-y-1.5">
+<h3 class="text-[13px] font-bold text-[#1D2230]">继续打开选中的 8 项？</h3>
+<p class="text-[12px] text-[#596271]">系统可能同时启动多个关联程序窗口。</p>
+</div>
+<div class="px-4 py-3 bg-[#F6F7F9] border-t border-[#EAECEF] flex justify-end gap-2">
+<button class="px-3.5 h-7 rounded-[6px] bg-white border border-[#D5D9E1] hover:bg-[#F4F6FA] text-[#1D2230] text-[12px] font-medium transition-colors" type="button">
+                取消
+              </button>
+<button class="px-3.5 h-7 rounded-[6px] bg-primary hover:bg-[#2744AA] text-white text-[12px] font-medium transition-colors" type="button">
+                继续打开
+              </button>
+</div>
+</div>
+<!-- 40px Standalone Amber Feedback Strip -->
+<div class="h-10 bg-white border border-[#E8D2A6] border-l-[3px] border-l-[#805515] rounded-[6px] qt-shadow-sm px-3 flex items-center justify-between gap-2">
+<div class="flex items-center gap-2 min-w-0">
+<span class="material-symbols-outlined text-[16px] text-[#805515] shrink-0">warning</span>
+<span class="text-[12px] text-[#1D2230] truncate">已打开父目录，文件管理器未能自动选中目标</span>
+</div>
+<div class="flex items-center gap-1.5 shrink-0">
+<button class="px-2 h-6 rounded bg-[#FAF1DF] hover:bg-[#F4E3C1] border border-[#E8D2A6] text-[#805515] text-[11px] font-medium transition-colors" type="button">
+                重试定位
+              </button>
+<button aria-label="关闭" class="w-5 h-5 rounded flex items-center justify-center text-[#596271] hover:bg-[#F4F6FA] hover:text-[#1D2230] transition-colors" type="button">
+<span class="material-symbols-outlined text-[14px]">close</span>
+</button>
+</div>
+</div>
+</div>
+</section>
+</div>
+</div>
+</body></html>

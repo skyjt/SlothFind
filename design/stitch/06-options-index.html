@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind 选项</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: "Noto Sans SC", "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #ECEEF2;
+      color: #1D2230;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums {
+      font-family: "IBM Plex Mono", "Noto Sans SC", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 450, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .qt-dialog {
+      width: 760px;
+      height: 485px;
+      background-color: #FFFFFF;
+      border: 1px solid #D5D9E1;
+      border-radius: 10px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    .nav-tab {
+      height: 34px;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 10px;
+      font-size: 12.5px;
+      color: #1D2230;
+      cursor: pointer;
+      position: relative;
+      transition: background-color 0.12s ease;
+    }
+    .nav-tab:hover:not(.nav-tab-active) {
+      background-color: #F0F2F5;
+    }
+    .nav-tab-active {
+      background-color: #EAF0FF;
+      color: #233E9E;
+      font-weight: 600;
+    }
+    .nav-tab-active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 5px;
+      bottom: 5px;
+      width: 3px;
+      background-color: #3153C9;
+      border-radius: 0 2px 2px 0;
+    }
+    .qt-btn-outline {
+      height: 26px;
+      padding: 0 10px;
+      border: 1px solid #D5D9E1;
+      background-color: #FFFFFF;
+      color: #1D2230;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      cursor: pointer;
+    }
+    .qt-btn-outline:hover {
+      background-color: #F4F6FA;
+      border-color: #C4C9D4;
+    }
+    .qt-btn-primary {
+      height: 30px;
+      padding: 0 18px;
+      background-color: #3153C9;
+      color: #FFFFFF;
+      border: 1px solid #2846B0;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .qt-btn-primary:hover {
+      background-color: #2947B3;
+    }
+    .remove-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #6B7280;
+      font-size: 15px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .remove-btn:hover {
+      background-color: #FCECF0;
+      color: #A12C3B;
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full flex items-center justify-center p-4">
+<div aria-labelledby="dialog-title" class="qt-dialog" role="dialog">
+<header class="h-[36px] shrink-0 bg-[#F6F7F9] border-b border-[#D5D9E1] px-3.5 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<div class="w-[20px] h-[20px] rounded-[5px] bg-[#3153C9] flex items-center justify-center shrink-0">
+<svg fill="none" height="13" stroke="#FFFFFF" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" viewbox="0 0 24 24" width="13">
+<circle cx="11" cy="11" r="7"></circle>
+<path d="m20 20-3.5-3.5"></path>
+<path d="M9 11h4"></path>
+</svg>
+</div>
+<h1 class="text-[12.5px] font-bold text-[#1D2230] tracking-tight" id="dialog-title">SlothFind 选项</h1>
+</div>
+</header>
+<div class="flex flex-1 min-h-0">
+<aside aria-orientation="vertical" class="w-[164px] shrink-0 bg-[#F8F9FB] border-r border-[#D5D9E1] px-[10px] py-[12px] flex flex-col gap-1" role="tablist">
+<button aria-selected="false" class="nav-tab" data-tab="general" role="tab" type="button">
+<span class="material-symbols-outlined text-[16px] text-[#596271]">settings</span>
+<span>常规</span>
+</button>
+<button aria-selected="true" class="nav-tab nav-tab-active" data-tab="index" role="tab" type="button">
+<span class="material-symbols-outlined text-[16px] text-[#233E9E]">hard_drive</span>
+<span>索引</span>
+</button>
+<button aria-selected="false" class="nav-tab" data-tab="search" role="tab" type="button">
+<span class="material-symbols-outlined text-[16px] text-[#596271]">search</span>
+<span>搜索</span>
+</button>
+<button aria-selected="false" class="nav-tab" data-tab="shortcuts" role="tab" type="button">
+<span class="material-symbols-outlined text-[16px] text-[#596271]">keyboard</span>
+<span>快捷键与后台</span>
+</button>
+</aside>
+<main class="flex-1 bg-[#FFFFFF] px-[24px] py-[18px] overflow-y-auto">
+<section class="tab-pane" id="pane-index">
+<div class="flex items-center justify-between mb-3">
+<h2 class="text-[17px] font-bold text-[#1D2230] leading-tight">索引范围</h2>
+<span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11.5px] font-medium bg-[#FAF1DF] text-[#805515]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#805515]"></span>
+              部分覆盖
+            </span>
+</div>
+<div class="h-[48px] bg-[#F6F7F9] border border-[#EAECEF] rounded-[6px] grid grid-cols-3 divide-x divide-[#EAECEF] mb-3.5">
+<div class="px-3.5 flex flex-col justify-center">
+<span class="text-[11px] text-[#596271] leading-none mb-1">已收录</span>
+<span class="text-[13px] font-semibold text-[#1D2230] tabular-nums leading-none">26,480 项</span>
+</div>
+<div class="px-3.5 flex flex-col justify-center">
+<span class="text-[11px] text-[#596271] leading-none mb-1">监听目录</span>
+<span class="text-[13px] font-semibold text-[#1D2230] tabular-nums leading-none">1,204 个</span>
+</div>
+<div class="px-3.5 flex flex-col justify-center">
+<span class="text-[11px] text-[#596271] leading-none mb-1">最近校验</span>
+<span class="text-[13px] font-semibold text-[#1D2230] tabular-nums leading-none">今天 10:18</span>
+</div>
+</div>
+<div class="flex items-center justify-between mb-1.5">
+<h3 class="text-[12.5px] font-bold text-[#1D2230]">包含目录</h3>
+<button class="qt-btn-outline" type="button">
+<span>+ 添加目录</span>
+</button>
+</div>
+<div class="border border-[#EAECEF] rounded-[6px] divide-y divide-[#EAECEF] bg-[#FFFFFF]">
+<div class="h-[46px] px-3 flex items-center justify-between hover:bg-[#F8F9FB]">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-[26px] h-[26px] rounded-[5px] bg-[#FAF1DF] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[16px] text-[#805515]">folder</span>
+</div>
+<div class="flex items-baseline gap-2 truncate">
+<span class="text-[13px] font-semibold text-[#1D2230]">个人主目录</span>
+<span class="text-[12px] text-[#596271] tabular-nums truncate">/home/lin</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#EAF0FF] text-[#233E9E]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#3153C9]"></span>
+                  实时监听
+                </span>
+<button aria-label="移出个人主目录" class="remove-btn" title="移出目录" type="button">×</button>
+</div>
+</div>
+<div class="h-[46px] px-3 flex items-center justify-between hover:bg-[#F8F9FB]">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-[26px] h-[26px] rounded-[5px] bg-[#FAF1DF] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[16px] text-[#805515]">folder</span>
+</div>
+<div class="flex items-baseline gap-2 truncate">
+<span class="text-[13px] font-semibold text-[#1D2230]">资料盘</span>
+<span class="text-[12px] text-[#596271] tabular-nums truncate">/mnt/资料</span>
+</div>
+</div>
+<div class="flex items-center gap-2 shrink-0">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-[#FAF1DF] text-[#805515]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#805515]"></span>
+                  部分覆盖
+                </span>
+<button class="text-[#6B7280] hover:text-[#1D2230] text-[15px] leading-none px-1" title="查看详情" type="button">›</button>
+<button aria-label="移出资料盘" class="remove-btn" title="移出目录" type="button">×</button>
+</div>
+</div>
+</div>
+<div class="flex items-center justify-between mt-[12px] mb-1.5">
+<h3 class="text-[12.5px] font-bold text-[#1D2230]">排除目录</h3>
+<button class="qt-btn-outline" type="button">
+<span>+ 添加排除</span>
+</button>
+</div>
+<div class="border border-[#EAECEF] rounded-[6px] bg-[#FFFFFF]">
+<div class="h-[42px] px-3 flex items-center justify-between hover:bg-[#F8F9FB]">
+<div class="flex items-center gap-2.5 min-w-0">
+<div class="w-[24px] h-[24px] rounded-[5px] bg-[#F0F2F5] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[15px] text-[#596271]">folder_off</span>
+</div>
+<div class="flex items-baseline gap-2 truncate">
+<span class="text-[12.5px] font-medium text-[#1D2230]">临时目录</span>
+<span class="text-[12px] text-[#596271] tabular-nums truncate">/home/lin/文档/临时</span>
+</div>
+</div>
+<button aria-label="移出临时目录" class="remove-btn shrink-0" title="移出排除" type="button">×</button>
+</div>
+</div>
+<div class="mt-[14px] flex items-center gap-2.5">
+<button class="qt-btn-outline" type="button">
+<span class="material-symbols-outlined text-[14px] text-[#596271]">refresh</span>
+<span>手动校验</span>
+</button>
+<button class="qt-btn-outline" type="button">
+<span class="material-symbols-outlined text-[14px] text-[#596271]">pause</span>
+<span>暂停索引</span>
+</button>
+</div>
+</section>
+<section class="tab-pane hidden" id="pane-general">
+<h2 class="text-[17px] font-bold text-[#1D2230] mb-3">常规</h2>
+<div class="border border-[#EAECEF] rounded-[6px] divide-y divide-[#EAECEF]">
+<label class="h-[44px] px-3.5 flex items-center justify-between cursor-pointer">
+<div>
+<div class="text-[13px] font-medium text-[#1D2230]">开机自动启动</div>
+<div class="text-[11.5px] text-[#596271]">登录 UOS 桌面后在后台静默启动 SlothFind 服务</div>
+</div>
+<input checked="" class="rounded border-[#D5D9E1] text-[#3153C9] focus:ring-[#3153C9]" type="checkbox"/>
+</label>
+<label class="h-[44px] px-3.5 flex items-center justify-between cursor-pointer">
+<div>
+<div class="text-[13px] font-medium text-[#1D2230]">关闭窗口时最小化到托盘</div>
+<div class="text-[11.5px] text-[#596271]">保持实时文件监听，随时通过快捷键呼出</div>
+</div>
+<input checked="" class="rounded border-[#D5D9E1] text-[#3153C9] focus:ring-[#3153C9]" type="checkbox"/>
+</label>
+</div>
+</section>
+<section class="tab-pane hidden" id="pane-search">
+<h2 class="text-[17px] font-bold text-[#1D2230] mb-3">搜索</h2>
+<div class="border border-[#EAECEF] rounded-[6px] divide-y divide-[#EAECEF]">
+<label class="h-[44px] px-3.5 flex items-center justify-between cursor-pointer">
+<div>
+<div class="text-[13px] font-medium text-[#1D2230]">默认匹配完整路径</div>
+<div class="text-[11.5px] text-[#596271]">输入关键词时同时检索文件夹名称与父级路径</div>
+</div>
+<input class="rounded border-[#D5D9E1] text-[#3153C9] focus:ring-[#3153C9]" type="checkbox"/>
+</label>
+<label class="h-[44px] px-3.5 flex items-center justify-between cursor-pointer">
+<div>
+<div class="text-[13px] font-medium text-[#1D2230]">支持拼音首字母检索</div>
+<div class="text-[11.5px] text-[#596271]">例如输入 "zl" 快速匹配 "资料"</div>
+</div>
+<input checked="" class="rounded border-[#D5D9E1] text-[#3153C9] focus:ring-[#3153C9]" type="checkbox"/>
+</label>
+</div>
+</section>
+<section class="tab-pane hidden" id="pane-shortcuts">
+<h2 class="text-[17px] font-bold text-[#1D2230] mb-3">快捷键与后台</h2>
+<div class="border border-[#EAECEF] rounded-[6px] divide-y divide-[#EAECEF]">
+<div class="h-[46px] px-3.5 flex items-center justify-between">
+<span class="text-[13px] font-medium text-[#1D2230]">全局呼出窗口</span>
+<kbd class="px-2 py-1 text-[11.5px] tabular-nums bg-[#F6F7F9] border border-[#D5D9E1] rounded-[4px] text-[#1D2230]">Alt + Space</kbd>
+</div>
+<div class="h-[46px] px-3.5 flex items-center justify-between">
+<span class="text-[13px] font-medium text-[#1D2230]">聚焦搜索框</span>
+<kbd class="px-2 py-1 text-[11.5px] tabular-nums bg-[#F6F7F9] border border-[#D5D9E1] rounded-[4px] text-[#1D2230]">Ctrl + F</kbd>
+</div>
+</div>
+</section>
+</main>
+</div>
+<footer class="h-[48px] shrink-0 bg-[#F6F7F9] border-t border-[#D5D9E1] px-[20px] flex items-center justify-between">
+<p class="text-[11.5px] text-[#6B7280]">移出目录仅影响本机索引，不会改动磁盘上的任何文件。</p>
+<button class="qt-btn-primary" type="button">完成</button>
+</footer>
+</div>
+<script>
+    const tabs = document.querySelectorAll('.nav-tab');
+    const panes = document.querySelectorAll('.tab-pane');
+
+    tabs.forEach(tab => {
+      tab.addEventListener('click', () => {
+        const target = tab.getAttribute('data-tab');
+
+        tabs.forEach(t => {
+          t.classList.remove('nav-tab-active');
+          t.setAttribute('aria-selected', 'false');
+          const icon = t.querySelector('.material-symbols-outlined');
+          if (icon) {
+            icon.classList.remove('text-[#233E9E]');
+            icon.classList.add('text-[#596271]');
+          }
+        });
+
+        tab.classList.add('nav-tab-active');
+        tab.setAttribute('aria-selected', 'true');
+        const activeIcon = tab.querySelector('.material-symbols-outlined');
+        if (activeIcon) {
+          activeIcon.classList.remove('text-[#596271]');
+          activeIcon.classList.add('text-[#233E9E]');
+        }
+
+        panes.forEach(pane => {
+          if (pane.id === `pane-${target}`) {
+            pane.classList.remove('hidden');
+          } else {
+            pane.classList.add('hidden');
+          }
+        });
+      });
+    });
+  </script>
+</body></html>

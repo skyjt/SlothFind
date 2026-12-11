@@ -1,0 +1,467 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind · 树懒查找 — 状态规格看板 (Qt 5.11 Cobalt Light)</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: "Noto Sans SC", "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #ECEEF2;
+      color: #1D2230;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-tabular {
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .qt-window {
+      background-color: #FFFFFF;
+      border: 1px solid #C8CDD6;
+      border-radius: 6px;
+      box-shadow: 0 2px 6px rgba(29, 34, 48, 0.06);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+    @keyframes cobalt-pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+    .pulse-dot {
+      animation: cobalt-pulse 1.6s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen p-8 flex flex-col items-center justify-center">
+<!-- Specification Board Header -->
+<div class="w-full max-w-[1160px] mb-6 flex items-baseline justify-between border-b border-[#D5D9E1] pb-3">
+<div class="flex items-center gap-2.5">
+<span class="inline-flex items-center justify-center w-5 h-5 rounded bg-primary text-white text-[11px] font-bold">S</span>
+<h1 class="text-[15px] font-bold tracking-tight text-[#1D2230]">SlothFind · 树懒查找 — 非默认状态 UI 规格看板</h1>
+<span class="text-[11px] px-2 py-0.5 rounded bg-[#E2E6EE] text-[#596271] font-medium">UOS 20 / Qt 5.11 Cobalt Light</span>
+</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular">
+      Canvas: #ECEEF2 · Base: #FFFFFF · Chrome: #F6F7F9 · Accent: #3153C9
+    </div>
+</div>
+<!-- 2x2 Grid -->
+<div class="w-full max-w-[1160px] grid grid-cols-1 xl:grid-cols-2 gap-x-8 gap-y-7 items-start">
+<!-- ========================================================= -->
+<!-- PANEL A: 状态 1 · 查询语法错误（E_QUOTE） (480x270)       -->
+<!-- ========================================================= -->
+<div class="flex flex-col">
+<div class="mb-2 flex items-center justify-between w-[480px]">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#FFFFFF] border border-[#D5D9E1] text-[11px] font-semibold text-[#1D2230]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#A12C3B]"></span>
+          状态 1 · 查询语法错误（E_QUOTE）
+        </span>
+<span class="text-[11px] text-[#6B7280] font-mono-tabular">480 × 270 (960×485 缩略)</span>
+</div>
+<div class="qt-window w-[480px] h-[270px]">
+<!-- TopNavBar -->
+<header class="flex items-center justify-between w-full h-7 px-3 bg-[#F6F7F9] border-b border-[#D5D9E1] shrink-0">
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-1.5">
+<span class="inline-flex items-center justify-center w-3.5 h-3.5 rounded-[3px] bg-primary text-white text-[9px] font-bold">S</span>
+<span class="text-xs font-bold text-[#1D2230]">SlothFind</span>
+</div>
+<nav class="flex items-center gap-1 text-[11px] font-medium text-[#1D2230]">
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">文件</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">编辑</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">查看</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">工具</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">帮助</span>
+</nav>
+</div>
+<span class="material-symbols-outlined text-[15px] text-[#596271]">settings</span>
+</header>
+<!-- Search Bar Area (2px Solid Red #A12C3B Focus Border) -->
+<div class="px-2.5 py-1.5 bg-[#F6F7F9] border-b border-[#D5D9E1] flex items-center gap-2 shrink-0">
+<div class="flex-1 h-7 bg-[#FFFFFF] rounded-[6px] border-2 border-[#A12C3B] px-2 flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-[#A12C3B]">search</span>
+<span class="text-[12px] text-[#1D2230] font-medium">"报告</span>
+<span class="w-[1.5px] h-3.5 bg-[#A12C3B]"></span>
+</div>
+<span class="material-symbols-outlined text-[14px] text-[#6B7280]">close</span>
+</div>
+<div class="h-7 px-2 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[6px] flex items-center gap-1 text-[11px] text-[#1D2230]">
+<span>全部类型</span>
+<span class="text-[10px] text-[#596271]">⌄</span>
+</div>
+</div>
+<!-- Table Header -->
+<div class="grid grid-cols-[170px_150px_64px_1fr] h-[22px] bg-[#F4F6FA] border-b border-[#D5D9E1] px-2.5 items-center text-[11px] font-medium text-[#596271] shrink-0">
+<div class="flex items-center gap-1 text-primary font-semibold">名称 <span class="text-[9px]">▲</span></div>
+<div>父目录</div>
+<div class="text-right pr-2">大小</div>
+<div>修改时间</div>
+</div>
+<!-- Empty Viewport with Error Overlay -->
+<div class="flex-1 bg-[#FFFFFF] flex items-center justify-center px-6">
+<div class="flex flex-col items-center text-center max-w-[320px]">
+<div class="w-8 h-8 rounded-[6px] bg-[#FCECF0] border border-[#F5D0D8] flex items-center justify-center mb-2">
+<span class="material-symbols-outlined text-[18px] text-[#A12C3B]">error</span>
+</div>
+<h3 class="text-[12.5px] font-bold text-[#1D2230] mb-0.5">查询中的引号未闭合</h3>
+<p class="text-[11px] text-[#596271] leading-snug mb-2.5">
+              E_QUOTE · 第 1 个字符处的双引号缺少配对，请补全后再查找。
+            </p>
+<button class="h-6 px-2.5 rounded-[6px] border border-[#D5D9E1] bg-[#FFFFFF] text-[11px] font-medium text-[#1D2230] hover:bg-[#F4F6FA]">
+              返回搜索框
+            </button>
+</div>
+</div>
+<!-- Bottom Status Bar -->
+<footer class="flex items-center justify-between w-full h-6 px-3 bg-[#F6F7F9] border-t border-[#D5D9E1] text-[11px] shrink-0">
+<span class="text-[#596271]">0 项结果</span>
+<span class="text-[#A12C3B] font-medium flex items-center gap-1">
+<span class="w-1.5 h-1.5 rounded-full bg-[#A12C3B]"></span>
+            语法错误 · E_QUOTE
+          </span>
+</footer>
+</div>
+</div>
+<!-- ========================================================= -->
+<!-- PANEL B: 状态 2 · 部分覆盖且无匹配（琥珀警告态） (480x270) -->
+<!-- ========================================================= -->
+<div class="flex flex-col">
+<div class="mb-2 flex items-center justify-between w-[480px]">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#FFFFFF] border border-[#D5D9E1] text-[11px] font-semibold text-[#1D2230]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#805515]"></span>
+          状态 2 · 部分覆盖且无匹配（琥珀警告态）
+        </span>
+<span class="text-[11px] text-[#6B7280] font-mono-tabular">480 × 270</span>
+</div>
+<div class="qt-window w-[480px] h-[270px]">
+<!-- TopNavBar -->
+<header class="flex items-center justify-between w-full h-7 px-3 bg-[#F6F7F9] border-b border-[#D5D9E1] shrink-0">
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-1.5">
+<span class="inline-flex items-center justify-center w-3.5 h-3.5 rounded-[3px] bg-primary text-white text-[9px] font-bold">S</span>
+<span class="text-xs font-bold text-[#1D2230]">SlothFind</span>
+</div>
+<nav class="flex items-center gap-1 text-[11px] font-medium text-[#1D2230]">
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">文件</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">编辑</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">查看</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">工具</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">帮助</span>
+</nav>
+</div>
+<span class="material-symbols-outlined text-[15px] text-[#596271]">settings</span>
+</header>
+<!-- Search Bar Area -->
+<div class="px-2.5 py-1.5 bg-[#F6F7F9] border-b border-[#D5D9E1] flex items-center gap-2 shrink-0">
+<div class="flex-1 h-7 bg-[#FFFFFF] rounded-[6px] border border-[#D5D9E1] px-2 flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-[#596271]">search</span>
+<span class="text-[12px] text-[#1D2230]">财务审计</span>
+</div>
+<span class="material-symbols-outlined text-[14px] text-[#6B7280]">close</span>
+</div>
+<div class="h-7 px-2 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[6px] flex items-center gap-1 text-[11px] text-[#1D2230]">
+<span>全部类型</span>
+<span class="text-[10px] text-[#596271]">⌄</span>
+</div>
+</div>
+<!-- Table Header -->
+<div class="grid grid-cols-[170px_150px_64px_1fr] h-[22px] bg-[#F4F6FA] border-b border-[#D5D9E1] px-2.5 items-center text-[11px] font-medium text-[#596271] shrink-0">
+<div class="flex items-center gap-1 text-primary font-semibold">名称 <span class="text-[9px]">▲</span></div>
+<div>父目录</div>
+<div class="text-right pr-2">大小</div>
+<div>修改时间</div>
+</div>
+<!-- Empty Viewport with Amber Warning Overlay -->
+<div class="flex-1 bg-[#FFFFFF] flex items-center justify-center px-6">
+<div class="flex flex-col items-center text-center max-w-[340px]">
+<div class="w-8 h-8 rounded-[6px] bg-[#FAF1DF] border border-[#EFE0BE] flex items-center justify-center mb-2">
+<span class="material-symbols-outlined text-[18px] text-[#805515]">folder_off</span>
+</div>
+<h3 class="text-[12.5px] font-bold text-[#1D2230] mb-0.5">已收录范围内无匹配</h3>
+<p class="text-[11px] text-[#596271] leading-snug mb-2.5">
+              1 个目录因权限不足暂时无法读取，其余目录未找到匹配项。
+            </p>
+<div class="flex items-center gap-2">
+<button class="h-6 px-2.5 rounded-[6px] bg-[#EAF0FF] border border-[#C7D6FA] text-[11px] font-semibold text-primary">
+                查看覆盖范围
+              </button>
+<button class="h-6 px-2.5 rounded-[6px] border border-[#D5D9E1] bg-[#FFFFFF] text-[11px] font-medium text-[#1D2230]">
+                清除筛选
+              </button>
+</div>
+</div>
+</div>
+<!-- Bottom Status Bar -->
+<footer class="flex items-center justify-between w-full h-6 px-3 bg-[#F6F7F9] border-t border-[#D5D9E1] text-[11px] shrink-0">
+<span class="text-[#596271]">0 项结果</span>
+<button class="flex items-center gap-1.5 text-[#805515] font-medium hover:underline">
+<span class="w-[7px] h-[7px] rounded-full bg-[#805515]"></span>
+<span>部分覆盖 · 详情 ›</span>
+</button>
+</footer>
+</div>
+</div>
+<!-- ========================================================= -->
+<!-- PANEL C: 状态 3 · 首次建立索引中（渐进可用态） (480x270)   -->
+<!-- ========================================================= -->
+<div class="flex flex-col">
+<div class="mb-2 flex items-center justify-between w-[480px]">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#FFFFFF] border border-[#D5D9E1] text-[11px] font-semibold text-[#1D2230]">
+<span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+          状态 3 · 首次建立索引中（渐进可用态）
+        </span>
+<span class="text-[11px] text-[#6B7280] font-mono-tabular">480 × 270</span>
+</div>
+<div class="qt-window w-[480px] h-[270px]">
+<!-- TopNavBar -->
+<header class="flex items-center justify-between w-full h-7 px-3 bg-[#F6F7F9] border-b border-[#D5D9E1] shrink-0">
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-1.5">
+<span class="inline-flex items-center justify-center w-3.5 h-3.5 rounded-[3px] bg-primary text-white text-[9px] font-bold">S</span>
+<span class="text-xs font-bold text-[#1D2230]">SlothFind</span>
+</div>
+<nav class="flex items-center gap-1 text-[11px] font-medium text-[#1D2230]">
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">文件</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">编辑</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">查看</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">工具</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">帮助</span>
+</nav>
+</div>
+<span class="material-symbols-outlined text-[15px] text-[#596271]">settings</span>
+</header>
+<!-- Search Bar Area -->
+<div class="px-2.5 py-1.5 bg-[#F6F7F9] border-b border-[#D5D9E1] flex items-center gap-2 shrink-0">
+<div class="flex-1 h-7 bg-[#FFFFFF] rounded-[6px] border-2 border-primary px-2 flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-primary">search</span>
+<span class="text-[12px] text-[#1D2230]">报告</span>
+</div>
+<span class="material-symbols-outlined text-[14px] text-[#6B7280]">close</span>
+</div>
+<div class="h-7 px-2 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[6px] flex items-center gap-1 text-[11px] text-[#1D2230]">
+<span>全部类型</span>
+<span class="text-[10px] text-[#596271]">⌄</span>
+</div>
+</div>
+<!-- Table Header -->
+<div class="grid grid-cols-[175px_135px_62px_1fr] h-[22px] bg-[#F4F6FA] border-b border-[#D5D9E1] px-2.5 items-center text-[11px] font-medium text-[#596271] shrink-0">
+<div class="flex items-center gap-1 text-primary font-semibold">名称 <span class="text-[9px]">▲</span></div>
+<div>父目录</div>
+<div class="text-right pr-2">大小</div>
+<div>修改时间</div>
+</div>
+<!-- Slim 2px Cobalt #3153C9 Non-Blocking Progress Hairline -->
+<div class="w-full h-[2px] bg-[#EAECEF] shrink-0">
+<div class="h-full w-[64%] bg-primary"></div>
+</div>
+<!-- 5 Verified Rows -->
+<div class="flex-1 bg-[#FFFFFF] divide-y divide-[#EAECEF] overflow-hidden">
+<!-- Row 1 (Selected) -->
+<div class="grid grid-cols-[175px_135px_62px_1fr] h-[24px] px-2.5 items-center bg-[#EAF0FF] border-l-[3px] border-l-primary pl-[7px]">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#F9EDE9] text-[#994737] text-[8px] font-bold flex items-center justify-center shrink-0">PDF</span>
+<span class="text-[12px] font-semibold text-[#233E9E] truncate">2024年度财务审计报告.pdf</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/home/uos/Documents</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">4.2 MiB</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-18 14:22</div>
+</div>
+<!-- Row 2 -->
+<div class="grid grid-cols-[175px_135px_62px_1fr] h-[24px] px-2.5 items-center">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#EDF2FC] text-[#365A9A] text-[8px] font-bold flex items-center justify-center shrink-0">DOC</span>
+<span class="text-[12px] text-[#1D2230] truncate">Q4系统性能压测报告.docx</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/home/uos/QA/Reports</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">1.8 MiB</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-16 09:45</div>
+</div>
+<!-- Row 3 -->
+<div class="grid grid-cols-[175px_135px_62px_1fr] h-[24px] px-2.5 items-center">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#F7EDF4] text-[#85446A] text-[8px] font-bold flex items-center justify-center shrink-0">XLS</span>
+<span class="text-[12px] text-[#1D2230] truncate">项目交付验收报告汇总.xlsx</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/home/uos/Desktop</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">640 KiB</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-12 17:10</div>
+</div>
+<!-- Row 4 -->
+<div class="grid grid-cols-[175px_135px_62px_1fr] h-[24px] px-2.5 items-center">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#F9EDE9] text-[#994737] text-[8px] font-bold flex items-center justify-center shrink-0">PDF</span>
+<span class="text-[12px] text-[#1D2230] truncate">安全合规基线自查报告.pdf</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/opt/work/security</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">3.1 MiB</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-09 11:05</div>
+</div>
+<!-- Row 5 -->
+<div class="grid grid-cols-[175px_135px_62px_1fr] h-[24px] px-2.5 items-center">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#EDF2FC] text-[#365A9A] text-[8px] font-bold flex items-center justify-center shrink-0">TXT</span>
+<span class="text-[12px] text-[#1D2230] truncate">索引引擎基准测试报告.txt</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/home/uos/dev/slothfind</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">28.4 KiB</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-05 19:33</div>
+</div>
+</div>
+<!-- Bottom Status Bar -->
+<footer class="flex items-center justify-between w-full h-6 px-3 bg-[#F6F7F9] border-t border-[#D5D9E1] text-[11px] shrink-0">
+<span class="text-[#596271]">已收录 <span class="font-mono-tabular font-medium text-[#1D2230]">26,480</span> 项，仍在建立索引</span>
+<span class="flex items-center gap-1.5 text-primary font-medium">
+<span class="w-[7px] h-[7px] rounded-full bg-primary pulse-dot"></span>
+<span>建立中 ›</span>
+</span>
+</footer>
+</div>
+</div>
+<!-- ========================================================= -->
+<!-- PANEL D: 状态 4 · 最小窄窗适配（600 × 300）               -->
+<!-- ========================================================= -->
+<div class="flex flex-col">
+<div class="mb-2 flex items-center justify-between w-[600px]">
+<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#FFFFFF] border border-[#D5D9E1] text-[11px] font-semibold text-[#1D2230]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#365A9A]"></span>
+          状态 4 · 最小窄窗适配（600 × 300）
+        </span>
+<span class="text-[11px] text-[#6B7280] font-mono-tabular">600 × 300 (1:1 最小窗口)</span>
+</div>
+<div class="qt-window w-[600px] h-[300px]">
+<!-- TopNavBar -->
+<header class="flex items-center justify-between w-full h-7 px-3 bg-[#F6F7F9] border-b border-[#D5D9E1] shrink-0">
+<div class="flex items-center gap-3">
+<div class="flex items-center gap-1.5">
+<span class="inline-flex items-center justify-center w-3.5 h-3.5 rounded-[3px] bg-primary text-white text-[9px] font-bold">S</span>
+<span class="text-xs font-bold text-[#1D2230]">SlothFind</span>
+</div>
+<nav class="flex items-center gap-1 text-[11px] font-medium text-[#1D2230]">
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">文件</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">编辑</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">查看</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">工具</span>
+<span class="px-1.5 py-0.5 rounded hover:bg-[#EAECEF]">帮助</span>
+</nav>
+</div>
+<span class="material-symbols-outlined text-[15px] text-[#596271]">settings</span>
+</header>
+<!-- Search Bar Area -->
+<div class="px-2.5 py-1.5 bg-[#F6F7F9] border-b border-[#D5D9E1] flex items-center gap-2 shrink-0">
+<div class="flex-1 h-7 bg-[#FFFFFF] rounded-[6px] border border-[#D5D9E1] px-2 flex items-center justify-between">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[15px] text-[#596271]">search</span>
+<span class="text-[12px] text-[#1D2230]">交付</span>
+</div>
+<span class="material-symbols-outlined text-[14px] text-[#6B7280]">close</span>
+</div>
+<div class="h-7 px-2.5 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[6px] flex items-center gap-1 text-[11px] text-[#1D2230] shrink-0">
+<span>全部类型</span>
+<span class="text-[10px] text-[#596271]">⌄</span>
+</div>
+</div>
+<!-- Table Header (All 4 Columns Visible) -->
+<div class="grid grid-cols-[185px_175px_75px_1fr] h-[22px] bg-[#F4F6FA] border-b border-[#D5D9E1] px-2.5 items-center text-[11px] font-medium text-[#596271] shrink-0">
+<div class="flex items-center gap-1 text-primary font-semibold">名称 <span class="text-[9px]">▲</span></div>
+<div>父目录</div>
+<div class="text-right pr-2">大小</div>
+<div>修改时间</div>
+</div>
+<!-- Table Rows with Middle-Elided Paths -->
+<div class="flex-1 bg-[#FFFFFF] divide-y divide-[#EAECEF] overflow-hidden">
+<!-- Row 1 (Selected) -->
+<div class="grid grid-cols-[185px_175px_75px_1fr] h-[24px] px-2.5 items-center bg-[#EAF0FF] border-l-[3px] border-l-primary pl-[7px]">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#F9EDE9] text-[#994737] text-[8px] font-bold flex items-center justify-center shrink-0">PDF</span>
+<span class="text-[12px] font-semibold text-[#233E9E] truncate">UOS_交付验收报告_v3.pdf</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/home/qa/.../交付资料</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">6.4 MiB</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-19 16:04</div>
+</div>
+<!-- Row 2 -->
+<div class="grid grid-cols-[185px_175px_75px_1fr] h-[24px] px-2.5 items-center">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#F0F2F5] text-[#596271] text-[8px] font-bold flex items-center justify-center shrink-0">ZIP</span>
+<span class="text-[12px] text-[#1D2230] truncate">SlothFind_交付安装包.tar.gz</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/home/qa/.../交付资料</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">14.2 MiB</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-19 15:48</div>
+</div>
+<!-- Row 3 -->
+<div class="grid grid-cols-[185px_175px_75px_1fr] h-[24px] px-2.5 items-center">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#F7EDF4] text-[#85446A] text-[8px] font-bold flex items-center justify-center shrink-0">XLS</span>
+<span class="text-[12px] text-[#1D2230] truncate">交付清单与校验码.xlsx</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/home/qa/.../归档</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">128 KiB</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-18 11:20</div>
+</div>
+<!-- Row 4 -->
+<div class="grid grid-cols-[185px_175px_75px_1fr] h-[24px] px-2.5 items-center">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#EDF2FC] text-[#365A9A] text-[8px] font-bold flex items-center justify-center shrink-0">DOC</span>
+<span class="text-[12px] text-[#1D2230] truncate">交付环境部署说明.docx</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/opt/docs/.../部署</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">890 KiB</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-15 09:12</div>
+</div>
+<!-- Row 5 -->
+<div class="grid grid-cols-[185px_175px_75px_1fr] h-[24px] px-2.5 items-center">
+<div class="flex items-center gap-1.5 min-w-0 pr-2">
+<span class="w-4 h-4 rounded-[3px] bg-[#FAF1DF] text-[#805515] text-[8px] font-bold flex items-center justify-center shrink-0">DIR</span>
+<span class="text-[12px] text-[#1D2230] truncate">交付资料_2025Q1</span>
+</div>
+<div class="text-[11px] text-[#596271] truncate pr-2">/home/qa/workspace</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular text-right pr-2">—</div>
+<div class="text-[11px] text-[#596271] font-mono-tabular truncate">2025-01-14 18:05</div>
+</div>
+</div>
+<!-- Crisp Flat Horizontal Scrollbar -->
+<div class="h-[10px] bg-[#F4F6FA] border-t border-[#EAECEF] px-1 flex items-center shrink-0">
+<div class="h-[6px] w-[58%] rounded-[4px] bg-[#C4C9D4]"></div>
+</div>
+<!-- Bottom Status Bar (Center shortcut hints gracefully hidden) -->
+<footer class="flex items-center justify-between w-full h-6 px-3 bg-[#F6F7F9] border-t border-[#D5D9E1] text-[11px] shrink-0">
+<span class="text-[#596271]">32 项结果 · 已选 1 项</span>
+<span class="flex items-center gap-1.5 text-primary font-medium">
+<span class="w-[7px] h-[7px] rounded-full bg-primary"></span>
+<span>实时监听 ›</span>
+</span>
+</footer>
+</div>
+</div>
+</div>
+</body></html>

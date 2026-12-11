@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind · 树懒查找</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font-family: "Noto Sans SC", "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #ECEEF2;
+      color: #1D2230;
+      margin: 0;
+      padding: 0;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-tabular {
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .qt-window-shadow {
+      box-shadow: 0 10px 30px rgba(29, 34, 48, 0.10), 0 1px 3px rgba(29, 34, 48, 0.06);
+    }
+    .qt-menu-shadow {
+      box-shadow: 0 6px 18px rgba(29, 34, 48, 0.12), 0 1px 4px rgba(29, 34, 48, 0.06);
+    }
+    .qt-banner-shadow {
+      box-shadow: 0 4px 12px rgba(29, 34, 48, 0.08);
+    }
+    /* Flat Qt Scrollbar */
+    .qt-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .qt-scroll::-webkit-scrollbar-track {
+      background: #FFFFFF;
+    }
+    .qt-scroll::-webkit-scrollbar-thumb {
+      background: #D5D9E1;
+      border-radius: 4px;
+    }
+    .qt-scroll::-webkit-scrollbar-thumb:hover {
+      background: #B8C0CE;
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full flex items-center justify-center p-6 select-none">
+<!-- SlothFind Native Qt 5.11 Window (960x485) -->
+<div class="w-[960px] h-[485px] bg-[#FFFFFF] border border-[#D5D9E1] rounded-lg qt-window-shadow flex flex-col overflow-hidden relative">
+<!-- 1. Top Menu Bar (28px height, #F6F7F9 background, bottom 1px #D5D9E1 border) -->
+<header class="flex items-center justify-between w-full h-7 px-3 bg-[#F6F7F9] border-b border-[#D5D9E1] shrink-0">
+<div class="flex items-center gap-2">
+<!-- SlothFind Sloth Mark -->
+<div class="flex items-center gap-1.5">
+<svg class="w-4 h-4 text-primary shrink-0" fill="none" viewbox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+<rect fill="#3153C9" height="20" rx="5" width="20" x="2" y="2"></rect>
+<circle cx="12" cy="12" fill="#FFFFFF" r="6"></circle>
+<circle cx="9.8" cy="11.2" fill="#1D2230" r="1.1"></circle>
+<circle cx="14.2" cy="11.2" fill="#1D2230" r="1.1"></circle>
+<path d="M10.5 14C11.2 14.7 12.8 14.7 13.5 14" stroke="#1D2230" stroke-linecap="round" stroke-width="1.2"></path>
+</svg>
+<span class="font-display text-xs font-bold text-[#1D2230] tracking-tight">SlothFind</span>
+</div>
+<span class="text-[#D5D9E1] text-xs">|</span>
+<nav class="flex items-center gap-0.5 text-xs font-medium text-[#1D2230]">
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF] transition-colors" type="button">文件</button>
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF] transition-colors" type="button">编辑</button>
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF] transition-colors" type="button">查看</button>
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF] transition-colors" type="button">工具</button>
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF] transition-colors" type="button">帮助</button>
+</nav>
+</div>
+<div class="flex items-center">
+<button class="w-5 h-5 flex items-center justify-center rounded hover:bg-[#EAECEF] text-[#596271] hover:text-[#1D2230] transition-colors" title="设置" type="button">
+<span class="material-symbols-outlined text-[15px]">settings</span>
+</button>
+</div>
+</header>
+<!-- 2. Search Bar Band (40px height, #F6F7F9 background) -->
+<div class="h-10 px-3 bg-[#F6F7F9] border-b border-[#D5D9E1] flex items-center gap-2 shrink-0">
+<!-- Search Input Box (normal unfocused 1px #D5D9E1 border since focus is in file list) -->
+<div class="flex-1 h-7 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[6px] px-2 flex items-center gap-1.5">
+<span class="material-symbols-outlined text-[16px] text-[#6B7280]">search</span>
+<input class="flex-1 bg-transparent border-0 p-0 text-[13px] text-[#1D2230] focus:ring-0 focus:outline-none leading-none" id="search-input" placeholder="输入文件名、通配符或路径..." type="text" value="年度工作报告"/>
+<!-- Inline clean flat toggles without double outer box -->
+<div class="flex items-center gap-0.5">
+<button class="h-5 px-1.5 rounded text-[11px] font-medium text-[#596271] hover:bg-[#F4F6FA] hover:text-[#1D2230] transition-colors" title="区分大小写 (Alt+C)" type="button">Aa</button>
+<button class="h-5 px-1.5 rounded text-[11px] font-mono-tabular font-medium text-[#596271] hover:bg-[#F4F6FA] hover:text-[#1D2230] transition-colors" title="匹配路径 (Alt+P)" type="button">/</button>
+<button class="w-5 h-5 flex items-center justify-center rounded text-[13px] text-[#6B7280] hover:bg-[#F4F6FA] hover:text-[#1D2230] transition-colors" id="clear-search" title="清除 (Esc)" type="button">×</button>
+</div>
+</div>
+<!-- Right Filter Dropdown ("文档 ⌄" active filter highlighted cleanly) -->
+<button class="h-7 px-2.5 bg-[#EAF0FF] border border-[#3153C9]/30 rounded-[6px] flex items-center gap-1 text-xs font-medium text-[#233E9E] hover:bg-[#DFE8FF] transition-colors shrink-0" type="button">
+<span>文档</span>
+<span class="material-symbols-outlined text-[15px] text-primary">expand_more</span>
+</button>
+</div>
+<!-- 3. Compact 4-Column File Table (24px row height, #FFFFFF bg) -->
+<div class="flex-1 bg-[#FFFFFF] overflow-hidden flex flex-col relative">
+<!-- Table Header -->
+<div class="h-6 bg-[#F8F9FB] border-b border-[#D5D9E1] grid grid-cols-[290px_1fr_84px_126px] items-center text-[11px] font-medium text-[#596271] shrink-0" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 h-full flex items-center justify-between border-r border-[#EAECEF] text-primary font-semibold cursor-pointer" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span>名称</span>
+<span class="text-[10px] leading-none">↑</span>
+</div>
+<div class="px-3 h-full flex items-center border-r border-[#EAECEF] cursor-pointer hover:text-[#1D2230]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">父目录</div>
+<div class="px-3 h-full flex items-center justify-end border-r border-[#EAECEF] cursor-pointer hover:text-[#1D2230]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">大小</div>
+<div class="px-3 h-full flex items-center cursor-pointer hover:text-[#1D2230]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">修改时间</div>
+</div>
+<!-- Table Body (14 compact 24px rows) -->
+<div class="flex-1 overflow-y-auto qt-scroll divide-y divide-[#EAECEF]" id="file-table-body">
+<!-- Row 1 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#EDF2FC] text-[#365A9A] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">description</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">2025 年度工作报告_终稿.docx</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/文档/历史归档</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">1.84 MiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2025-12-28 17:42</div>
+</div>
+<!-- Row 2 (MULTI-SELECTED) -->
+<div class="file-row selected h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] bg-[#EAF0FF] border-l-[3px] border-l-primary cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="pl-[9px] pr-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#F9EDE9] text-[#994737] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">picture_as_pdf</span>
+</span>
+<span class="text-[13px] font-semibold text-[#233E9E] truncate">2026 年度工作报告.pdf</span>
+</div>
+<div class="px-3 text-[#233E9E]/80 truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/文档/年度归档</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#233E9E]/80" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">4.62 MiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#233E9E]/80" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-03-18 14:20</div>
+</div>
+<!-- Row 3 (MULTI-SELECTED - Same-named file in different directory) -->
+<div class="file-row selected h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] bg-[#EAF0FF] border-l-[3px] border-l-primary cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="pl-[9px] pr-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#F9EDE9] text-[#994737] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">picture_as_pdf</span>
+</span>
+<span class="text-[13px] font-semibold text-[#233E9E] truncate">2026 年度工作报告.pdf</span>
+</div>
+<div class="px-3 text-[#233E9E]/80 truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/项目/青屿/交付</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#233E9E]/80" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">4.62 MiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#233E9E]/80" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-03-19 09:05</div>
+</div>
+<!-- Row 4 (MULTI-SELECTED) -->
+<div class="file-row selected h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] bg-[#EAF0FF] border-l-[3px] border-l-primary cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="pl-[9px] pr-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#F7EDF4] text-[#85446A] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">table_chart</span>
+</span>
+<span class="text-[13px] font-semibold text-[#233E9E] truncate">2026 年度工作报告_指标附表.xlsx</span>
+</div>
+<div class="px-3 text-[#233E9E]/80 truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/项目/青屿/交付</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#233E9E]/80" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">642.0 KiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#233E9E]/80" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-03-19 09:12</div>
+</div>
+<!-- Row 5 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#F1EDF8] text-[#685195] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">slideshow</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">2026 年度工作报告_汇报演示.pptx</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/文档/演示文稿</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">12.4 MiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-03-17 19:30</div>
+</div>
+<!-- Row 6 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#EDF2FC] text-[#365A9A] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">description</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">2026 年度工作报告_初稿.md</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/笔记/工作日志</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">38.5 KiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-02-11 11:08</div>
+</div>
+<!-- Row 7 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#EDF2FC] text-[#365A9A] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">description</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">部门年度工作报告汇总_研发部.docx</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/文档/部门协同</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2.15 MiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-03-10 16:45</div>
+</div>
+<!-- Row 8 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#F9EDE9] text-[#994737] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">picture_as_pdf</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">产品线年度工作报告_Q4复盘.pdf</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/项目/产品规划</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">3.40 MiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-01-22 10:15</div>
+</div>
+<!-- Row 9 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#EDF2FC] text-[#365A9A] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">description</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">关于提交年度工作报告的通知.txt</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/下载/办公通知</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">4.20 KiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-01-05 09:30</div>
+</div>
+<!-- Row 10 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#F7EDF4] text-[#85446A] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">table_chart</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">年度工作报告_经费决算明细.csv</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/文档/财务核对</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">128.4 KiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-03-04 15:22</div>
+</div>
+<!-- Row 11 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#EDF2FC] text-[#365A9A] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">description</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">年度工作报告_评审意见记录.docx</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/文档/年度归档</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">412.0 KiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-03-18 11:50</div>
+</div>
+<!-- Row 12 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#F9EDE9] text-[#994737] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">picture_as_pdf</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">年度工作报告_模板规范_v2.pdf</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/模板/公文标准</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">920.5 KiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2025-11-14 14:00</div>
+</div>
+<!-- Row 13 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#EDF2FC] text-[#365A9A] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">description</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">青屿项目年度工作报告_摘要.md</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/项目/青屿/文档</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">19.8 KiB</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-03-16 18:10</div>
+</div>
+<!-- Row 14 -->
+<div class="file-row h-6 grid grid-cols-[290px_1fr_84px_126px] items-center text-[12px] hover:bg-[#F4F6FA] cursor-pointer" style="grid-template-columns: 33% 38% 92px 142px; height: 24px;">
+<div class="px-3 flex items-center gap-2 min-w-0" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
+<span class="w-4 h-4 rounded-[4px] bg-[#FAF1DF] text-[#805515] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[12px]">folder</span>
+</span>
+<span class="text-[13px] text-[#1D2230] truncate">2026 年度工作报告附件包</span>
+</div>
+<div class="px-3 text-[#596271] truncate" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">/home/lin/文档/年度归档</div>
+<div class="px-3 text-right font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">—</div>
+<div class="px-3 font-mono-tabular text-[11.5px] text-[#596271]" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">2026-03-18 14:25</div>
+</div>
+</div>
+<!-- Native-style Qt Context Menu floating crisply over the right-middle of row 3 -->
+<div class="absolute top-[74px] left-[490px] w-[220px] bg-[#FFFFFF] border border-[#D5D9E1] rounded-lg qt-menu-shadow py-1 z-30" id="context-menu">
+<!-- 打开 -->
+<button class="w-full h-7 px-2.5 flex items-center justify-between text-xs text-[#1D2230] hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-[#596271]">open_in_new</span>
+<span>打开</span>
+</span>
+<span class="font-mono-tabular text-[10.5px] text-[#6B7280]">Enter</span>
+</button>
+<!-- 在父目录中定位 (highlighted hover item in #EAF0FF with #233E9E text) -->
+<button class="w-full h-7 px-2.5 flex items-center justify-between text-xs bg-[#EAF0FF] text-[#233E9E] font-medium" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-primary">folder_open</span>
+<span>在父目录中定位</span>
+</span>
+<span class="font-mono-tabular text-[10.5px] text-[#233E9E]/80">Ctrl+Enter</span>
+</button>
+<!-- thin divider -->
+<div class="my-1 border-t border-[#EAECEF]"></div>
+<!-- 复制文件 -->
+<button class="w-full h-7 px-2.5 flex items-center justify-between text-xs text-[#1D2230] hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-[#596271]">content_copy</span>
+<span>复制文件</span>
+</span>
+<span class="font-mono-tabular text-[10.5px] text-[#6B7280]">Ctrl+C</span>
+</button>
+<!-- 复制绝对路径 -->
+<button class="w-full h-7 px-2.5 flex items-center justify-between text-xs text-[#1D2230] hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-[#596271]">link</span>
+<span>复制绝对路径</span>
+</span>
+<span class="font-mono-tabular text-[10.5px] text-[#6B7280]">Ctrl+Shift+C</span>
+</button>
+<!-- 复制名称 -->
+<button class="w-full h-7 px-2.5 flex items-center justify-between text-xs text-[#1D2230] hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-[#596271]">title</span>
+<span>复制名称</span>
+</span>
+</button>
+<!-- 复制所在目录路径 -->
+<button class="w-full h-7 px-2.5 flex items-center justify-between text-xs text-[#1D2230] hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-[#596271]">drive_file_move</span>
+<span>复制所在目录路径</span>
+</span>
+</button>
+<!-- thin divider -->
+<div class="my-1 border-t border-[#EAECEF]"></div>
+<!-- 属性 -->
+<button class="w-full h-7 px-2.5 flex items-center justify-between text-xs text-[#1D2230] hover:bg-[#F4F6FA] transition-colors" type="button">
+<span class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-[#596271]">info</span>
+<span>属性</span>
+</span>
+<span class="font-mono-tabular text-[10.5px] text-[#6B7280]">Alt+Enter</span>
+</button>
+</div>
+<!-- Non-intrusive Slim Inline Feedback Banner (34px height) floating cleanly just above bottom status bar -->
+<div class="absolute bottom-2.5 left-3 right-3 h-[34px] bg-[#FFFFFF] border border-[#D5D9E1] border-l-[3px] border-l-primary rounded-[6px] qt-banner-shadow px-3 flex items-center justify-between z-20" id="feedback-banner">
+<div class="flex items-center gap-2 text-xs text-[#1D2230]">
+<span class="material-symbols-outlined text-[16px] text-primary" style="font-variation-settings: 'FILL' 1;">check_circle</span>
+<span>已复制 3 个文件引用 — 可直接在文件管理器按 <span class="font-mono-tabular font-medium text-[#233E9E]">Ctrl+V</span> 粘贴</span>
+</div>
+<button class="w-5 h-5 flex items-center justify-center rounded text-[#6B7280] hover:bg-[#F4F6FA] hover:text-[#1D2230] transition-colors text-sm" id="close-banner" title="关闭提示" type="button">×</button>
+</div>
+</div>
+<!-- 4. Bottom Status Bar (26px height, #F6F7F9 background, top 1px #D5D9E1 border) -->
+<footer class="flex items-center justify-between w-full h-[26px] px-3 bg-[#F6F7F9] border-t border-[#D5D9E1] text-[11px] text-[#596271] shrink-0">
+<!-- Left -->
+<div class="font-medium text-[#596271]" id="status-count">12 项结果 · 已选 3 项</div>
+<!-- Center Keycaps -->
+<div class="flex items-center gap-3 text-[11px] text-[#596271]">
+<span class="flex items-center gap-1">
+<kbd class="px-1 py-0.2 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[4px] font-mono-tabular text-[10px] text-[#1D2230]">Enter</kbd>
+<span>打开</span>
+</span>
+<span class="flex items-center gap-1">
+<kbd class="px-1 py-0.2 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[4px] font-mono-tabular text-[10px] text-[#1D2230]">Ctrl+Enter</kbd>
+<span>定位</span>
+</span>
+<span class="flex items-center gap-1">
+<kbd class="px-1 py-0.2 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[4px] font-mono-tabular text-[10px] text-[#1D2230]">Ctrl+C</kbd>
+<span>复制</span>
+</span>
+</div>
+<!-- Right Cobalt Dot -->
+<button class="flex items-center gap-1.5 text-[11px] text-[#596271] hover:text-[#1D2230] transition-colors" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-primary inline-block"></span>
+<span>实时监听 ›</span>
+</button>
+</footer>
+</div>
+<script>
+    (function () {
+      const closeBanner = document.getElementById('close-banner');
+      const banner = document.getElementById('feedback-banner');
+      if (closeBanner && banner) {
+        closeBanner.addEventListener('click', () => {
+          banner.style.display = 'none';
+        });
+      }
+
+      const clearBtn = document.getElementById('clear-search');
+      const searchInput = document.getElementById('search-input');
+      if (clearBtn && searchInput) {
+        clearBtn.addEventListener('click', () => {
+          searchInput.value = '';
+          searchInput.focus();
+        });
+      }
+    })();
+  </script>
+</body></html>

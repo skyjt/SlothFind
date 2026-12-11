@@ -25,9 +25,9 @@ X11 会话中默认按 **Win+空格** 显示窗口并选中搜索文本。关闭
 
 ## 桌面 UI 设计
 
-当前设计采用灰白和炭灰两套底色。钴蓝标出键盘焦点、选中行和主操作，名称与父目录并排，便于辨认同名文件。设计源文件含 28 个分层画面，可导入 Figma。离线原型使用示例文件，可演练查找、定位和复制粘贴。
+当前设计采用灰白和炭灰两套底色。钴蓝标出键盘焦点、选中行和主操作，名称与父目录并排，便于辨认同名文件。早期设计源文件含 28 个分层画面，可导入 Figma；2026-12-11 基于现有 `dev2/dev3` 紧凑 22px 列表和 Qt 5.11 性能约束，已在 Google Stitch 补齐全部 12 屏完整设计稿与工程落地规格。
 
-[分层设计稿（.fig）](design/SlothFind-钴蓝版.fig) · [离线交互原型](design/SlothFind-桌面交互原型.html) · [浅色主窗口](design/SlothFind-主窗口.png) · [深色主窗口](design/SlothFind-深色主窗口.png)
+[完整 UI 设计与 Qt 5.11 落地规格（DESIGN.md）](design/DESIGN.md) · [Stitch 12 屏导出清单](design/stitch/manifest.json) · [分层设计稿（.fig）](design/SlothFind-钴蓝版.fig) · [离线交互原型](design/SlothFind-桌面交互原型.html) · [浅色主窗口](design/SlothFind-主窗口.png) · [深色主窗口](design/SlothFind-深色主窗口.png)
 
 ## 架构结论
 

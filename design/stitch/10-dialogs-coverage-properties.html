@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+
+<html class="light" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind · 树懒查找 — Qt 5.11 对话框规范</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans", "Noto Sans SC", "sans-serif"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<style>
+    body {
+      background-color: #ECEEF2;
+      font-family: "Public Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+      color: #1D2230;
+      -webkit-font-smoothing: antialiased;
+    }
+    .font-mono-tabular {
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+      user-select: none;
+    }
+    .qt-dialog {
+      width: 460px;
+      background-color: #FFFFFF;
+      border: 1px solid #D5D9E1;
+      border-radius: 10px;
+      box-shadow: 0 4px 14px rgba(29, 34, 48, 0.07), 0 1px 3px rgba(29, 34, 48, 0.04);
+      overflow: hidden;
+    }
+    .qt-header {
+      height: 40px;
+      background-color: #F6F7F9;
+      border-bottom: 1px solid #D5D9E1;
+    }
+    .qt-footer {
+      height: 50px;
+      background-color: #F6F7F9;
+      border-top: 1px solid #D5D9E1;
+    }
+    .qt-row {
+      border-bottom: 1px solid #E6E9EF;
+    }
+    .qt-row:last-child {
+      border-bottom: none;
+    }
+    .qt-btn-outline {
+      height: 30px;
+      padding: 0 12px;
+      border-radius: 6px;
+      border: 1px solid #D5D9E1;
+      background-color: #FFFFFF;
+      color: #1D2230;
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      transition: background-color 0.12s ease, border-color 0.12s ease;
+    }
+    .qt-btn-outline:hover {
+      background-color: #F4F6FA;
+      border-color: #C4C9D4;
+    }
+    .qt-btn-outline:active {
+      background-color: #EAECEF;
+    }
+    .qt-btn-primary {
+      height: 30px;
+      padding: 0 16px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: filter 0.12s ease;
+    }
+    .qt-btn-primary:hover {
+      filter: brightness(1.06);
+    }
+    .qt-btn-primary:active {
+      filter: brightness(0.95);
+    }
+    @keyframes spinOnce {
+      from { transform: rotate(0deg); }
+      to { transform: rotate(360deg); }
+    }
+    .spin-once {
+      animation: spinOnce 0.45s ease-in-out;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-10">
+<main class="flex flex-col lg:flex-row items-start justify-center gap-12">
+<section aria-label="目录覆盖详情" class="qt-dialog flex flex-col">
+<header class="qt-header px-5 flex items-center justify-between shrink-0">
+<h2 class="text-[13px] font-bold text-[#1D2230] tracking-tight">目录覆盖详情</h2>
+<button aria-label="关闭" class="w-6 h-6 rounded flex items-center justify-center text-[#596271] hover:bg-[#EAECEF] hover:text-[#1D2230] text-[16px] leading-none" type="button">×</button>
+</header>
+<div class="px-5 py-4 flex items-center gap-3.5">
+<div class="w-[38px] h-[38px] rounded-[8px] bg-[#FAF1DF] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[20px] text-[#805515]" data-icon="warning">warning</span>
+</div>
+<div class="min-w-0">
+<div class="text-[15px] font-bold text-[#1D2230] leading-snug">资料盘 · 部分覆盖</div>
+<div class="text-[12px] text-[#596271] mt-0.5 leading-snug">1 个子目录无法读取，其余目录保持实时监听。</div>
+</div>
+</div>
+<div class="px-5 pb-3">
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">所选根目录</span>
+<span class="font-mono-tabular text-[#1D2230] break-all">/mnt/资料</span>
+</div>
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">未覆盖目录</span>
+<span class="font-mono-tabular text-[#805515] font-medium break-all">/mnt/资料/受限资料</span>
+</div>
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">失败原因</span>
+<span class="text-[#1D2230] leading-relaxed">EACCES · 当前用户缺少目录读取与列举权限</span>
+</div>
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">监听 / 失败</span>
+<span class="text-[#1D2230]">328 个目录正常 / 1 个目录失败</span>
+</div>
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">最近校验</span>
+<span class="font-mono-tabular text-[#1D2230]">2026-12-10 10:18:05</span>
+</div>
+</div>
+<footer class="qt-footer px-5 flex items-center justify-between shrink-0">
+<button class="qt-btn-outline" type="button">索引范围</button>
+<div class="flex items-center gap-2">
+<button class="qt-btn-outline" id="recheck-btn" type="button">
+<span class="material-symbols-outlined text-[15px] text-[#596271]" data-icon="refresh">refresh</span>
+<span>重新校验</span>
+</button>
+<button class="qt-btn-primary bg-primary text-white" type="button">完成</button>
+</div>
+</footer>
+</section>
+<section aria-label="文件属性" class="qt-dialog flex flex-col">
+<header class="qt-header px-5 flex items-center justify-between shrink-0">
+<h2 class="text-[13px] font-bold text-[#1D2230] tracking-tight">文件属性</h2>
+<button aria-label="关闭" class="w-6 h-6 rounded flex items-center justify-center text-[#596271] hover:bg-[#EAECEF] hover:text-[#1D2230] text-[16px] leading-none" type="button">×</button>
+</header>
+<div class="px-5 py-4 flex items-center gap-3.5">
+<div class="w-[38px] h-[38px] rounded-[8px] bg-[#F9EDE9] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[20px] text-[#994737]" data-icon="description">description</span>
+</div>
+<div class="min-w-0">
+<div class="text-[15px] font-bold text-[#1D2230] leading-snug truncate">2026 年度工作报告.pdf</div>
+<div class="text-[12px] text-[#596271] mt-0.5 leading-snug">PDF 文档 · 只读属性快照</div>
+</div>
+</div>
+<div class="px-5 pb-3">
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">类型</span>
+<span class="text-[#1D2230]">PDF 文件 (.pdf)</span>
+</div>
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">所在父目录</span>
+<span class="font-mono-tabular text-[#1D2230] break-all">/home/lin/项目/青屿/交付</span>
+</div>
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">文件大小</span>
+<span class="font-mono-tabular text-[#1D2230]">2.8 MiB (2,936,013 字节)</span>
+</div>
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">修改时间</span>
+<span class="font-mono-tabular text-[#1D2230]">2026-12-07 09:18:24</span>
+</div>
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">对象身份</span>
+<span class="font-mono-tabular text-[#596271]">dev 2050 · inode 4829104</span>
+</div>
+<div class="qt-row py-2.5 flex items-baseline text-[12px]">
+<span class="w-[96px] shrink-0 text-[#596271]">权限与链接</span>
+<span class="text-[#1D2230]">-rw-r--r-- · 普通本地文件</span>
+</div>
+</div>
+<footer class="qt-footer px-5 flex items-center justify-between shrink-0">
+<button class="qt-btn-outline" id="copy-path-btn" type="button">复制绝对路径</button>
+<div class="flex items-center gap-2">
+<button class="qt-btn-outline" type="button">
+<span class="material-symbols-outlined text-[15px] text-[#596271]" data-icon="folder_open">folder_open</span>
+<span>在父目录中定位</span>
+</button>
+<button class="qt-btn-primary bg-primary text-white" type="button">完成</button>
+</div>
+</footer>
+</section>
+</main>
+<script>
+    const recheckBtn = document.getElementById('recheck-btn');
+    if (recheckBtn) {
+      recheckBtn.addEventListener('click', () => {
+        const icon = recheckBtn.querySelector('.material-symbols-outlined');
+        icon.classList.remove('spin-once');
+        void icon.offsetWidth;
+        icon.classList.add('spin-once');
+      });
+    }
+
+    const copyPathBtn = document.getElementById('copy-path-btn');
+    if (copyPathBtn) {
+      copyPathBtn.addEventListener('click', () => {
+        const originalText = '复制绝对路径';
+        copyPathBtn.textContent = '已复制路径';
+        setTimeout(() => {
+          copyPathBtn.textContent = originalText;
+        }, 1200);
+      });
+    }
+  </script>
+</body></html>

@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind · 树懒查找 - 选择查找范围</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Public+Sans:wght@400;500;600;700&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: "Noto Sans SC", "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #E8EBF0;
+      user-select: none;
+    }
+    .font-mono-tabular {
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-4 bg-background-light">
+<!-- Simulated UOS 20 / Qt 5.11 Main Window Backdrop (960x540) -->
+<div class="relative w-[960px] h-[540px] bg-[#FFFFFF] border border-[#D5D9E1] rounded-lg overflow-hidden shadow-md flex flex-col">
+<!-- TopNavBar (28px Native Qt MenuBar) -->
+<header class="flex items-center justify-between w-full h-7 px-3 bg-[#F6F7F9] border-b border-[#D5D9E1] shrink-0">
+<div class="flex items-center gap-4">
+<div class="flex items-center gap-1.5">
+<div class="w-4 h-4 rounded bg-primary flex items-center justify-center text-white">
+<span class="material-symbols-outlined text-[12px]" data-icon="search">search</span>
+</div>
+<span class="text-xs font-bold text-[#1D2230]">SlothFind</span>
+</div>
+<nav class="flex items-center gap-1 text-xs font-medium text-[#1D2230]">
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF]">文件</button>
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF]">编辑</button>
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF]">查看</button>
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF]">工具</button>
+<button class="px-2 py-0.5 rounded hover:bg-[#EAECEF]">帮助</button>
+</nav>
+</div>
+<button aria-label="设置" class="p-0.5 rounded hover:bg-[#EAECEF] text-[#596271] flex items-center justify-center">
+<span class="material-symbols-outlined text-[16px]" data-icon="settings">settings</span>
+</button>
+</header>
+<!-- Search Bar Area -->
+<div class="px-3 py-2 bg-[#F6F7F9] border-b border-[#D5D9E1] flex items-center gap-2 shrink-0">
+<div class="flex-1 h-8 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[6px] px-2.5 flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-[#596271]" data-icon="search">search</span>
+<span class="text-[13px] text-[#6B7280]">输入文件名、路径或通配符进行实时查找…</span>
+</div>
+<div class="flex items-center gap-1 text-[11px] font-medium text-[#596271]">
+<span class="px-2 py-1 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[6px]">全部</span>
+<span class="px-2 py-1 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[6px]">文档</span>
+<span class="px-2 py-1 bg-[#FFFFFF] border border-[#D5D9E1] rounded-[6px]">文件夹</span>
+</div>
+</div>
+<!-- Compact Table Header -->
+<div class="grid grid-cols-12 h-6 px-3 bg-[#F4F6FA] border-b border-[#D5D9E1] items-center text-[11px] font-medium text-[#596271] shrink-0">
+<div class="col-span-4 flex items-center gap-1 text-primary font-semibold">
+<span>名称</span>
+<span class="material-symbols-outlined text-[13px]" data-icon="arrow_upward">arrow_upward</span>
+</div>
+<div class="col-span-5">路径</div>
+<div class="col-span-1 text-right pr-2">大小</div>
+<div class="col-span-2 text-right">修改时间</div>
+</div>
+<!-- Compact Table Rows (24px height) -->
+<div class="flex-1 bg-[#FFFFFF] overflow-hidden text-[12.5px]">
+<div class="grid grid-cols-12 h-6 px-3 items-center bg-[#EAF0FF] border-l-[3px] border-l-primary border-b border-[#EAECEF]">
+<div class="col-span-4 flex items-center gap-2 font-semibold text-[#233E9E] truncate">
+<span class="w-4 h-4 rounded bg-[#F9EDE9] text-[#994737] flex items-center justify-center text-[10px] font-bold">P</span>
+<span class="truncate">2025_年度研发规划.pdf</span>
+</div>
+<div class="col-span-5 text-[12px] text-[#596271] truncate">/home/lin/文档/工作</div>
+<div class="col-span-1 text-right pr-2 font-mono-tabular text-[11.5px] text-[#596271]">2.4 MiB</div>
+<div class="col-span-2 text-right font-mono-tabular text-[11.5px] text-[#596271]">2025-02-18 14:22</div>
+</div>
+<div class="grid grid-cols-12 h-6 px-3 items-center border-b border-[#EAECEF]">
+<div class="col-span-4 flex items-center gap-2 text-[#1D2230] truncate">
+<span class="w-4 h-4 rounded bg-[#FAF1DF] text-[#805515] flex items-center justify-center text-[10px] font-bold">D</span>
+<span class="truncate">SlothFind_Core</span>
+</div>
+<div class="col-span-5 text-[12px] text-[#596271] truncate">/home/lin/Projects</div>
+<div class="col-span-1 text-right pr-2 font-mono-tabular text-[11.5px] text-[#596271]">—</div>
+<div class="col-span-2 text-right font-mono-tabular text-[11.5px] text-[#596271]">2025-02-20 09:15</div>
+</div>
+<div class="grid grid-cols-12 h-6 px-3 items-center border-b border-[#EAECEF]">
+<div class="col-span-4 flex items-center gap-2 text-[#1D2230] truncate">
+<span class="w-4 h-4 rounded bg-[#EDF2FC] text-[#365A9A] flex items-center justify-center text-[10px] font-bold">T</span>
+<span class="truncate">CMakeLists.txt</span>
+</div>
+<div class="col-span-5 text-[12px] text-[#596271] truncate">/home/lin/Projects/SlothFind_Core</div>
+<div class="col-span-1 text-right pr-2 font-mono-tabular text-[11.5px] text-[#596271]">4.8 KiB</div>
+<div class="col-span-2 text-right font-mono-tabular text-[11.5px] text-[#596271]">2025-02-19 18:40</div>
+</div>
+<div class="grid grid-cols-12 h-6 px-3 items-center border-b border-[#EAECEF]">
+<div class="col-span-4 flex items-center gap-2 text-[#1D2230] truncate">
+<span class="w-4 h-4 rounded bg-[#F7EDF4] text-[#85446A] flex items-center justify-center text-[10px] font-bold">X</span>
+<span class="truncate">测试数据集_v3.csv</span>
+</div>
+<div class="col-span-5 text-[12px] text-[#596271] truncate">/mnt/资料/Datasets</div>
+<div class="col-span-1 text-right pr-2 font-mono-tabular text-[11.5px] text-[#596271]">18.6 MiB</div>
+<div class="col-span-2 text-right font-mono-tabular text-[11.5px] text-[#596271]">2025-02-12 11:05</div>
+</div>
+</div>
+<!-- Footer (24px Native StatusBar) -->
+<footer class="flex items-center justify-between w-full h-6 px-3 bg-[#F6F7F9] border-t border-[#D5D9E1] text-[11px] text-[#596271] shrink-0">
+<span>15 个对象 | 实时监控中</span>
+<div class="flex items-center gap-3">
+<span>Ctrl+F 搜索</span>
+<span>Enter 打开</span>
+<span>Esc 清除</span>
+</div>
+</footer>
+<!-- Subtly Dimmed Backdrop (#171B26 at 22% opacity) -->
+<div class="absolute inset-0 bg-[#171B26]/[0.22] flex items-center justify-center z-20">
+<!-- Native Qt 5.11 QDialog: First-Run Onboarding Modal (480px wide) -->
+<div aria-labelledby="dialog-title" aria-modal="true" class="w-[480px] bg-[#FFFFFF] border border-[#D5D9E1] rounded-[10px] shadow-[0_12px_32px_rgba(23,27,38,0.14)] overflow-hidden flex flex-col" role="dialog">
+<!-- 1. Top Intro Header (padding 22px 24px 16px) -->
+<div class="px-[24px] pt-[22px] pb-[16px] flex items-start gap-3.5">
+<!-- 44x44 Rounded Cobalt-Blue SlothFind App Icon -->
+<div class="w-[44px] h-[44px] rounded-[10px] bg-primary flex items-center justify-center shrink-0">
+<svg aria-hidden="true" fill="none" height="26" viewbox="0 0 24 24" width="26" xmlns="http://www.w3.org/2000/svg">
+<circle cx="11" cy="11" r="6.5" stroke="#FFFFFF" stroke-width="2"></circle>
+<path d="M16 16L20 20" stroke="#FFFFFF" stroke-linecap="round" stroke-width="2.2"></path>
+<circle cx="9.2" cy="10.2" fill="#FFFFFF" r="1.1"></circle>
+<circle cx="12.8" cy="10.2" fill="#FFFFFF" r="1.1"></circle>
+<path d="M9.5 13C10.3 13.7 11.7 13.7 12.5 13" stroke="#FFFFFF" stroke-linecap="round" stroke-width="1.4"></path>
+</svg>
+</div>
+<div class="flex-1 min-w-0">
+<h1 class="text-[18px] font-bold text-[#1D2230] leading-[1.3] tracking-tight" id="dialog-title">选择查找范围</h1>
+<p class="text-[12.5px] text-[#596271] mt-1 leading-[1.45]">选择允许 SlothFind 在本机收录文件名的本地目录。</p>
+</div>
+</div>
+<!-- 2. Selectable Local Root Cards List (vertical stack, 8px gap, padding 0 24px) -->
+<div class="px-[24px] flex flex-col gap-[8px]" id="root-cards-list">
+<!-- Card 1 (CHECKED) -->
+<button class="w-full h-[54px] px-3 rounded-[8px] bg-[#EAF0FF] border border-[#B8CAFA] flex items-center justify-between text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary/30" data-card="home" data-checked="true" onclick="toggleRootCard(this)" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<!-- Cobalt Checkbox Checked -->
+<div class="checkbox-box w-4 h-4 rounded-[4px] bg-primary border border-primary flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[13px] text-white font-bold" data-icon="check">check</span>
+</div>
+<!-- Warm Amber Folder Icon -->
+<div class="w-7 h-7 rounded-[6px] bg-[#FAF1DF] text-[#805515] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]" data-icon="folder" style="font-variation-settings: 'FILL' 1;">folder</span>
+</div>
+<!-- Title & Monospace Path -->
+<div class="min-w-0">
+<div class="text-[13px] font-bold text-[#1D2230] leading-tight">个人主目录</div>
+<div class="font-mono-tabular text-[11.5px] text-[#596271] truncate mt-0.5">/home/lin</div>
+</div>
+</div>
+<!-- Subtle Right Tag -->
+<span class="px-2 py-0.5 rounded-[4px] bg-[#FFFFFF]/80 border border-[#B8CAFA] text-[11px] font-medium text-primary shrink-0">推荐 · 本地 SSD</span>
+</button>
+<!-- Card 2 (UNCHECKED) -->
+<button class="w-full h-[54px] px-3 rounded-[8px] bg-[#F8F9FB] border border-[#EAECEF] hover:border-[#D5D9E1] flex items-center justify-between text-left transition-colors focus:outline-none focus:ring-2 focus:ring-primary/30" data-card="data" data-checked="false" onclick="toggleRootCard(this)" type="button">
+<div class="flex items-center gap-3 min-w-0">
+<!-- Unchecked Checkbox -->
+<div class="checkbox-box w-4 h-4 rounded-[4px] bg-[#FFFFFF] border border-[#D5D9E1] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[13px] text-white font-bold hidden" data-icon="check">check</span>
+</div>
+<!-- Folder Icon -->
+<div class="w-7 h-7 rounded-[6px] bg-[#F0F2F5] text-[#596271] flex items-center justify-center shrink-0">
+<span class="material-symbols-outlined text-[18px]" data-icon="folder" style="font-variation-settings: 'FILL' 1;">folder</span>
+</div>
+<!-- Title & Monospace Path -->
+<div class="min-w-0">
+<div class="text-[13px] font-bold text-[#1D2230] leading-tight">资料盘</div>
+<div class="font-mono-tabular text-[11.5px] text-[#596271] truncate mt-0.5">/mnt/资料</div>
+</div>
+</div>
+<!-- Right Muted Tag -->
+<span class="px-2 py-0.5 rounded-[4px] bg-[#F0F2F5] text-[11px] font-medium text-[#596271] shrink-0">ext4 本地卷</span>
+</button>
+<!-- Card 3 (Action Row: + 添加其他本地目录…) -->
+<button class="w-full h-[40px] px-3 rounded-[8px] bg-[#FFFFFF] border border-dashed border-[#D5D9E1] hover:border-primary hover:bg-[#F8F9FB] flex items-center justify-center gap-1.5 text-[12.5px] font-medium text-[#3153C9] transition-colors focus:outline-none focus:ring-2 focus:ring-primary/30" onclick="alert('打开系统本地目录选择器 (QFileDialog::getExistingDirectory)')" type="button">
+<span>+ 添加其他本地目录…</span>
+</button>
+</div>
+<!-- 3. Local & Offline Privacy Notice Strip (margin 14px 24px 16px, #F6F7F9 bg, 6px radius, padding 10px 12px) -->
+<div class="mx-[24px] mt-[14px] mb-[16px] bg-[#F6F7F9] rounded-[6px] px-[12px] py-[10px] flex items-start gap-2.5">
+<span class="material-symbols-outlined text-[16px] text-primary shrink-0 mt-0.5" data-icon="verified_user" style="font-variation-settings: 'FILL' 1;">verified_user</span>
+<p class="text-[11.5px] text-[#404958] leading-[1.45]">
+            默认仅在本机离线运行，跳过隐藏目录和其他挂载点，只记录文件名、目录关系与必要属性，不上传任何路径信息。
+          </p>
+</div>
+<!-- 4. Native Dialog Footer Bar (height 54px, #F6F7F9 bg, 1px #D5D9E1 top border, padding 0 20px) -->
+<div class="h-[54px] px-[20px] bg-[#F6F7F9] border-t border-[#D5D9E1] flex items-center justify-between shrink-0">
+<button class="text-[12.5px] font-medium text-[#596271] hover:text-[#1D2230] px-2 py-1 rounded-[6px] hover:bg-[#EAECEF] transition-colors" type="button">
+            稍后设置
+          </button>
+<div class="flex items-center gap-2">
+<button class="h-[32px] px-4 rounded-[6px] bg-[#FFFFFF] border border-[#D5D9E1] hover:bg-[#F8F9FB] text-[12.5px] font-medium text-[#1D2230] transition-colors" type="button">
+              取消
+            </button>
+<button class="h-[32px] px-4 rounded-[6px] bg-primary hover:bg-[#2846B0] text-[12.5px] font-bold text-[#FFFFFF] transition-colors" type="button">
+              开始索引
+            </button>
+</div>
+</div>
+</div>
+</div>
+</div>
+<script>
+    function toggleRootCard(btn) {
+      const isChecked = btn.getAttribute('data-checked') === 'true';
+      const nextState = !isChecked;
+      btn.setAttribute('data-checked', String(nextState));
+
+      const checkbox = btn.querySelector('.checkbox-box');
+      const checkIcon = checkbox.querySelector('span');
+
+      if (nextState) {
+        btn.classList.remove('bg-[#F8F9FB]', 'border-[#EAECEF]', 'hover:border-[#D5D9E1]');
+        btn.classList.add('bg-[#EAF0FF]', 'border-[#B8CAFA]');
+        checkbox.classList.remove('bg-[#FFFFFF]', 'border-[#D5D9E1]');
+        checkbox.classList.add('bg-primary', 'border-primary');
+        checkIcon.classList.remove('hidden');
+      } else {
+        btn.classList.remove('bg-[#EAF0FF]', 'border-[#B8CAFA]');
+        btn.classList.add('bg-[#F8F9FB]', 'border-[#EAECEF]', 'hover:border-[#D5D9E1]');
+        checkbox.classList.remove('bg-primary', 'border-primary');
+        checkbox.classList.add('bg-[#FFFFFF]', 'border-[#D5D9E1]');
+        checkIcon.classList.add('hidden');
+      }
+    }
+  </script>
+</body></html>

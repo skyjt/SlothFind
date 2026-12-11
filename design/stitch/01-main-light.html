@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind · 树懒查找</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      --uos-desktop-bg: #ECEEF2;
+      --uos-window-bg: #F6F7F9;
+      --uos-canvas-bg: #FFFFFF;
+      --uos-hover-bg: #F4F6FA;
+      --uos-selected-bg: #EAF0FF;
+      --uos-selected-ink: #233E9E;
+      --uos-border: #D5D9E1;
+      --uos-row-hairline: #EAECEF;
+      --uos-ink-primary: #1D2230;
+      --uos-ink-secondary: #596271;
+      --uos-ink-muted: #6B7280;
+      --uos-cobalt: #3153C9;
+      --uos-highlight-bg: #EEF2FF;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      margin: 0;
+      background-color: var(--uos-desktop-bg);
+      font-family: "Noto Sans SC", "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      color: var(--uos-ink-primary);
+    }
+
+    .uos-window {
+      width: 960px;
+      height: 485px;
+      background-color: var(--uos-window-bg);
+      border: 1px solid var(--uos-border);
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .uos-menubar {
+      height: 28px;
+      background-color: var(--uos-window-bg);
+      border-bottom: 1px solid var(--uos-border);
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .uos-menu-item {
+      font-size: 12px;
+      line-height: 1;
+      color: var(--uos-ink-primary);
+      padding: 4px 7px;
+      border-radius: 4px;
+      cursor: default;
+    }
+
+    .uos-menu-item:hover {
+      background-color: var(--uos-row-hairline);
+    }
+
+    .uos-searchbar-band {
+      height: 40px;
+      background-color: var(--uos-window-bg);
+      padding: 6px 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .uos-search-input-wrap {
+      flex: 1;
+      height: 28px;
+      background-color: var(--uos-canvas-bg);
+      border: 2px solid var(--uos-cobalt);
+      border-radius: 6px;
+      padding: 0 6px 0 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .uos-search-input {
+      flex: 1;
+      border: none;
+      outline: none;
+      background: transparent;
+      font-size: 12.5px;
+      color: var(--uos-ink-primary);
+      padding: 0;
+      min-width: 0;
+    }
+
+    .uos-chip {
+      height: 20px;
+      padding: 0 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      user-select: none;
+      border: 1px solid var(--uos-border);
+      color: var(--uos-ink-secondary);
+      background-color: var(--uos-canvas-bg);
+    }
+
+    .uos-chip:hover {
+      background-color: var(--uos-hover-bg);
+      color: var(--uos-ink-primary);
+    }
+
+    .uos-chip.active {
+      background-color: var(--uos-selected-bg);
+      border-color: var(--uos-selected-bg);
+      color: var(--uos-cobalt);
+      font-weight: 600;
+    }
+
+    .uos-type-select {
+      width: 112px;
+      height: 28px;
+      background-color: var(--uos-canvas-bg);
+      border: 1px solid var(--uos-border);
+      border-radius: 6px;
+      padding: 0 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--uos-ink-primary);
+      cursor: pointer;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .uos-type-select:hover {
+      background-color: var(--uos-hover-bg);
+    }
+
+    .uos-table-container {
+      flex: 1;
+      background-color: var(--uos-canvas-bg);
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      position: relative;
+    }
+
+    .uos-table-header {
+      height: 26px;
+      background-color: var(--uos-window-bg);
+      border-top: 1px solid var(--uos-border);
+      border-bottom: 1px solid var(--uos-border);
+      display: flex;
+      align-items: center;
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--uos-ink-secondary);
+      flex-shrink: 0;
+      user-select: none;
+      padding-right: 10px;
+    }
+
+    .uos-th {
+      display: flex;
+      align-items: center;
+      height: 100%;
+      padding: 0 8px;
+      position: relative;
+    }
+
+    .uos-th-divider::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 1px;
+      height: 12px;
+      background-color: var(--uos-border);
+    }
+
+    .uos-table-body {
+      flex: 1;
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+
+    .uos-table-body::-webkit-scrollbar {
+      width: 8px;
+    }
+
+    .uos-table-body::-webkit-scrollbar-track {
+      background: var(--uos-canvas-bg);
+    }
+
+    .uos-table-body::-webkit-scrollbar-thumb {
+      background-color: #C7CDD8;
+      border-radius: 4px;
+      border: 1px solid var(--uos-canvas-bg);
+    }
+
+    .uos-table-body::-webkit-scrollbar-thumb:hover {
+      background-color: #AEB6C4;
+    }
+
+    .uos-row {
+      height: 24px;
+      display: flex;
+      align-items: center;
+      border-bottom: 1px solid var(--uos-row-hairline);
+      cursor: default;
+      user-select: none;
+      position: relative;
+    }
+
+    .uos-row:hover {
+      background-color: var(--uos-hover-bg);
+    }
+
+    .uos-row.is-hovered {
+      background-color: var(--uos-hover-bg);
+    }
+
+    .uos-row.is-selected {
+      background-color: var(--uos-selected-bg);
+    }
+
+    .uos-row.is-selected::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background-color: var(--uos-cobalt);
+    }
+
+    .uos-row.is-selected .uos-filename {
+      color: var(--uos-selected-ink);
+      font-weight: 600;
+    }
+
+    .uos-cell {
+      padding: 0 8px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      display: flex;
+      align-items: center;
+    }
+
+    .uos-filename {
+      font-size: 13px;
+      color: var(--uos-ink-primary);
+      line-height: 1;
+    }
+
+    .uos-match {
+      color: var(--uos-cobalt);
+      background-color: var(--uos-highlight-bg);
+      font-weight: 700;
+      border-radius: 2px;
+      padding: 0 1px;
+    }
+
+    .uos-path {
+      font-size: 12px;
+      color: var(--uos-ink-secondary);
+    }
+
+    .uos-mono {
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 11.5px;
+      color: var(--uos-ink-secondary);
+    }
+
+    .uos-file-badge {
+      width: 16px;
+      height: 16px;
+      border-radius: 3px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-right: 6px;
+    }
+
+    .badge-pdf { background-color: #F9EDE9; color: #994737; }
+    .badge-doc { background-color: #EDF2FC; color: #365A9A; }
+    .badge-xls { background-color: #F7EDF4; color: #85446A; }
+    .badge-ppt { background-color: #F1EDF8; color: #685195; }
+    .badge-dir { background-color: #FAF1DF; color: #805515; }
+
+    .uos-statusbar {
+      height: 26px;
+      background-color: var(--uos-window-bg);
+      border-top: 1px solid var(--uos-border);
+      padding: 0 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      flex-shrink: 0;
+      user-select: none;
+    }
+
+    .uos-keycap {
+      display: inline-flex;
+      align-items: center;
+      height: 17px;
+      padding: 0 5px;
+      background-color: var(--uos-canvas-bg);
+      border: 1px solid var(--uos-border);
+      border-radius: 4px;
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 10.5px;
+      color: var(--uos-ink-primary);
+      margin-right: 4px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-6">
+<main aria-label="SlothFind 树懒查找" class="uos-window">
+<!-- 1. Top Compact Menu Bar (28px) -->
+<header class="uos-menubar">
+<div class="flex items-center">
+<!-- 18px Cobalt-Blue Cute Sloth App Icon -->
+<div aria-hidden="true" class="w-[18px] h-[18px] rounded bg-primary flex items-center justify-center mr-1.5 flex-shrink-0">
+<svg fill="none" height="13" viewbox="0 0 24 24" width="13">
+<circle cx="12" cy="12" fill="#FFFFFF" r="9"></circle>
+<ellipse cx="8.5" cy="11.5" fill="#3153C9" rx="2.4" ry="1.8"></ellipse>
+<ellipse cx="15.5" cy="11.5" fill="#3153C9" rx="2.4" ry="1.8"></ellipse>
+<circle cx="8.8" cy="11.4" fill="#FFFFFF" r="0.8"></circle>
+<circle cx="15.2" cy="11.4" fill="#FFFFFF" r="0.8"></circle>
+<ellipse cx="12" cy="13.8" fill="#1D2230" rx="1.2" ry="0.8"></ellipse>
+<path d="M10.2 15.6C10.9 16.3 13.1 16.3 13.8 15.6" stroke="#1D2230" stroke-linecap="round" stroke-width="1.3"></path>
+</svg>
+</div>
+<span class="text-xs font-bold tracking-tight text-[#1D2230] mr-2">SlothFind</span>
+<span class="w-px h-3.5 bg-[#D5D9E1] mr-1.5"></span>
+<nav aria-label="主菜单" class="flex items-center">
+<button class="uos-menu-item" type="button">文件</button>
+<button class="uos-menu-item" type="button">编辑</button>
+<button class="uos-menu-item" type="button">查看</button>
+<button class="uos-menu-item" type="button">工具</button>
+<button class="uos-menu-item" type="button">帮助</button>
+</nav>
+</div>
+<button class="w-6 h-6 rounded flex items-center justify-center text-[#596271] hover:bg-[#EAECEF] hover:text-[#1D2230]" title="设置/选项" type="button">
+<span class="material-symbols-outlined text-[15px]">settings</span>
+</button>
+</header>
+<!-- 2. Compact Search Bar Band (40px) -->
+<section aria-label="搜索栏" class="uos-searchbar-band">
+<div class="uos-search-input-wrap">
+<span class="material-symbols-outlined text-[16px] text-primary flex-shrink-0">search</span>
+<input aria-label="搜索文件名" class="uos-search-input" id="searchInput" type="text" value="报告"/>
+<div class="flex items-center gap-1 flex-shrink-0">
+<button class="uos-chip" id="toggleCase" style="border: none; background: transparent;" title="区分大小写" type="button">Aa</button>
+<button class="uos-chip active" id="togglePath" title="匹配完整路径" type="button">/</button>
+<button class="w-5 h-5 rounded flex items-center justify-center text-[#6B7280] hover:bg-[#F4F6FA] hover:text-[#1D2230] text-sm leading-none" id="clearSearch" title="清除搜索" type="button">×</button>
+</div>
+</div>
+<button aria-label="文件类型筛选" class="uos-type-select" type="button">
+<span>全部类型</span>
+<svg fill="none" height="13" stroke="#596271" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="13">
+<polyline points="6 9 12 15 18 9"></polyline>
+</svg>
+</button>
+</section>
+<!-- 3. High-Density Compact File Result Table -->
+<section aria-label="搜索结果" class="uos-table-container">
+<!-- Sticky Column Header (26px) -->
+<div class="uos-table-header">
+<div class="uos-th uos-th-divider" style="width: 34%;">名称</div>
+<div class="uos-th uos-th-divider" style="width: 40%;">父目录</div>
+<div class="uos-th uos-th-divider justify-end text-primary font-semibold" style="width: 10%;">
+<span>大小</span>
+<span class="ml-0.5 text-[10px]">↓</span>
+</div>
+<div class="uos-th" style="width: 16%;">修改时间</div>
+</div>
+<!-- 15 Compact Data Rows (24px each) -->
+<div class="uos-table-body" id="resultRows">
+<!-- Row 1 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-pdf"><span class="material-symbols-outlined text-[12px]">picture_as_pdf</span></span>
+<span class="uos-filename truncate">年度经营<span class="uos-match">报告</span>_终版.pdf</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/经营分析</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">6.6 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-09 16:42</div>
+</div>
+<!-- Row 2 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-doc"><span class="material-symbols-outlined text-[12px]">description</span></span>
+<span class="uos-filename truncate">项目验收<span class="uos-match">报告</span>_2026Q4.docx</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/交付资料</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">6.4 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-09 14:18</div>
+</div>
+<!-- Row 3 (SELECTED) -->
+<div class="uos-row is-selected">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-pdf"><span class="material-symbols-outlined text-[12px]">picture_as_pdf</span></span>
+<span class="uos-filename truncate">办公资产<span class="uos-match">报告</span>.pdf</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/交付资料</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">6.2 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-09 02:21</div>
+</div>
+<!-- Row 4 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-xls"><span class="material-symbols-outlined text-[12px]">table_chart</span></span>
+<span class="uos-filename truncate">财务核算<span class="uos-match">报告</span>汇总.xlsx</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/经营分析</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">6.0 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-08 19:05</div>
+</div>
+<!-- Row 5 (HOVERED) -->
+<div class="uos-row is-hovered">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-ppt"><span class="material-symbols-outlined text-[12px]">slideshow</span></span>
+<span class="uos-filename truncate">合同执行<span class="uos-match">报告</span>.pptx</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/项目归档</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">5.8 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-08 15:30</div>
+</div>
+<!-- Row 6 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-pdf"><span class="material-symbols-outlined text-[12px]">picture_as_pdf</span></span>
+<span class="uos-filename truncate">安全合规<span class="uos-match">报告</span>_UOS20.pdf</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/交付资料</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">5.6 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-07 11:47</div>
+</div>
+<!-- Row 7 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-doc"><span class="material-symbols-outlined text-[12px]">description</span></span>
+<span class="uos-filename truncate">性能压测<span class="uos-match">报告</span>_v2.docx</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/项目归档</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">5.3 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-06 18:12</div>
+</div>
+<!-- Row 8 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-xls"><span class="material-symbols-outlined text-[12px]">table_chart</span></span>
+<span class="uos-filename truncate">采购成本<span class="uos-match">报告</span>明细.xlsx</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/经营分析</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">5.1 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-05 10:09</div>
+</div>
+<!-- Row 9 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-ppt"><span class="material-symbols-outlined text-[12px]">slideshow</span></span>
+<span class="uos-filename truncate">季度复盘<span class="uos-match">报告</span>_研发部.pptx</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/经营分析</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">4.9 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-04 17:55</div>
+</div>
+<!-- Row 10 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-pdf"><span class="material-symbols-outlined text-[12px]">picture_as_pdf</span></span>
+<span class="uos-filename truncate">信创适配<span class="uos-match">报告</span>_统信.pdf</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/交付资料</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">4.7 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-03 13:20</div>
+</div>
+<!-- Row 11 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-doc"><span class="material-symbols-outlined text-[12px]">description</span></span>
+<span class="uos-filename truncate">用户调研<span class="uos-match">报告</span>_华东区.docx</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/项目归档</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">4.5 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-02 09:44</div>
+</div>
+<!-- Row 12 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-xls"><span class="material-symbols-outlined text-[12px]">table_chart</span></span>
+<span class="uos-filename truncate">运维巡检<span class="uos-match">报告</span>_11月.xlsx</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/项目归档</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">4.3 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-12-01 16:08</div>
+</div>
+<!-- Row 13 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-ppt"><span class="material-symbols-outlined text-[12px]">slideshow</span></span>
+<span class="uos-filename truncate">产品路线<span class="uos-match">报告</span>_2027.pptx</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/经营分析</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">4.0 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-11-30 14:33</div>
+</div>
+<!-- Row 14 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-pdf"><span class="material-symbols-outlined text-[12px]">picture_as_pdf</span></span>
+<span class="uos-filename truncate">质量评估<span class="uos-match">报告</span>_V1.2.pdf</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/交付资料</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">3.8 MiB</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-11-29 11:15</div>
+</div>
+<!-- Row 15 -->
+<div class="uos-row">
+<div class="uos-cell" style="width: 34%;">
+<span class="uos-file-badge badge-dir"><span class="material-symbols-outlined text-[12px]">folder</span></span>
+<span class="uos-filename truncate">历史<span class="uos-match">报告</span>归档</span>
+</div>
+<div class="uos-cell uos-path" style="width: 40%;">/home/qa/文档/工作资料/项目归档</div>
+<div class="uos-cell uos-mono justify-end" style="width: 10%;">—</div>
+<div class="uos-cell uos-mono" style="width: 16%;">2026-11-28 08:50</div>
+</div>
+</div>
+</section>
+<!-- 4. Compact Bottom Status Bar (26px) -->
+<footer class="uos-statusbar">
+<div class="flex items-center gap-1">
+<span class="font-medium text-[#1D2230]">32 项结果</span>
+<span class="text-[#596271]">· 已选 1 项</span>
+</div>
+<div class="flex items-center gap-3 text-[#596271]">
+<span class="flex items-center"><kbd class="uos-keycap">Enter</kbd>打开</span>
+<span class="flex items-center"><kbd class="uos-keycap">Ctrl+Enter</kbd>定位</span>
+<span class="flex items-center"><kbd class="uos-keycap">Ctrl+C</kbd>复制</span>
+</div>
+<button class="flex items-center gap-1.5 text-[#1D2230] hover:text-primary cursor-pointer" type="button">
+<span class="w-[7px] h-[7px] rounded-full bg-primary inline-block"></span>
+<span>实时监听 ›</span>
+</button>
+</footer>
+</main>
+<script>
+    const rows = document.querySelectorAll('#resultRows .uos-row');
+    rows.forEach((row) => {
+      row.addEventListener('click', () => {
+        rows.forEach((r) => r.classList.remove('is-selected'));
+        row.classList.add('is-selected');
+      });
+    });
+
+    const toggleCase = document.getElementById('toggleCase');
+    const togglePath = document.getElementById('togglePath');
+    const clearSearch = document.getElementById('clearSearch');
+    const searchInput = document.getElementById('searchInput');
+
+    toggleCase.addEventListener('click', () => toggleCase.classList.toggle('active'));
+    togglePath.addEventListener('click', () => togglePath.classList.toggle('active'));
+    clearSearch.addEventListener('click', () => {
+      searchInput.value = '';
+      searchInput.focus();
+    });
+  </script>
+</body></html>

@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind 选项 — Qt 5.11 Widgets Cobalt Light UI Spec</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: "Noto Sans SC", "Public Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #ECEEF2;
+      color: #1D2230;
+      -webkit-font-smoothing: antialiased;
+    }
+    .qt-dialog {
+      width: 760px;
+      height: 485px;
+      background-color: #FFFFFF;
+      border: 1px solid #D5D9E1;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(19, 22, 31, 0.08);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+    }
+    .qt-header {
+      height: 36px;
+      background-color: #F6F7F9;
+      border-bottom: 1px solid #D5D9E1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      flex-shrink: 0;
+    }
+    .qt-body {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+    }
+    .qt-sidebar {
+      width: 164px;
+      background-color: #F8F9FB;
+      border-right: 1px solid #D5D9E1;
+      padding: 8px 0;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .qt-nav-item {
+      height: 34px;
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12.5px;
+      color: #596271;
+      cursor: pointer;
+      position: relative;
+      user-select: none;
+    }
+    .qt-nav-item:hover {
+      background-color: #EEF1F6;
+      color: #1D2230;
+    }
+    .qt-nav-item.active {
+      background-color: #EAF0FF;
+      color: #233E9E;
+      font-weight: 600;
+    }
+    .qt-nav-item.active::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 3px;
+      background-color: #3153C9;
+    }
+    .qt-content {
+      flex: 1;
+      background-color: #FFFFFF;
+      padding: 20px 26px;
+      overflow-y: auto;
+    }
+    .qt-section-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #1D2230;
+      margin-bottom: 6px;
+    }
+    .qt-row {
+      min-height: 56px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      border-bottom: 1px solid #EAECEF;
+      padding: 8px 0;
+    }
+    .qt-row:last-child {
+      border-bottom: none;
+    }
+    .qt-row-label {
+      font-size: 12.5px;
+      font-weight: 500;
+      color: #1D2230;
+      line-height: 1.35;
+    }
+    .qt-row-desc {
+      font-size: 11px;
+      color: #596271;
+      line-height: 1.4;
+      margin-top: 2px;
+    }
+    .qt-footer {
+      height: 48px;
+      background-color: #F6F7F9;
+      border-top: 1px solid #D5D9E1;
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+    }
+    .qt-btn-primary {
+      height: 28px;
+      padding: 0 18px;
+      background-color: #3153C9;
+      color: #FFFFFF;
+      font-size: 12px;
+      font-weight: 500;
+      border-radius: 6px;
+      border: 1px solid #2846B0;
+      cursor: pointer;
+    }
+    .qt-btn-primary:hover {
+      background-color: #2846B0;
+    }
+    .qt-dropdown {
+      height: 28px;
+      padding: 0 10px;
+      background-color: #FFFFFF;
+      border: 1px solid #D5D9E1;
+      border-radius: 6px;
+      font-size: 12px;
+      color: #1D2230;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .qt-dropdown:hover {
+      border-color: #B8C0CC;
+      background-color: #F8F9FB;
+    }
+    .qt-toggle {
+      width: 34px;
+      height: 18px;
+      border-radius: 9999px;
+      background-color: #D5D9E1;
+      position: relative;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background-color 0.12s ease;
+    }
+    .qt-toggle.on {
+      background-color: #3153C9;
+    }
+    .qt-toggle-knob {
+      width: 14px;
+      height: 14px;
+      border-radius: 9999px;
+      background-color: #FFFFFF;
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      transition: transform 0.12s ease;
+    }
+    .qt-toggle.on .qt-toggle-knob {
+      transform: translateX(16px);
+    }
+    .qt-link-btn {
+      font-size: 11.5px;
+      color: #3153C9;
+      background: transparent;
+      border: none;
+      padding: 2px 6px;
+      border-radius: 4px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .qt-link-btn:hover {
+      background-color: #EAF0FF;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center p-6 lg:p-10">
+<div class="qt-dialog">
+<!-- 36px Top Header -->
+<div class="qt-header">
+<div class="flex items-center gap-2">
+<span class="w-4 h-4 rounded bg-[#EAF0FF] border border-[#D5D9E1] flex items-center justify-center text-[#3153C9]">
+<span class="material-symbols-outlined text-[12px]">pets</span>
+</span>
+<span class="text-[12.5px] font-semibold text-[#1D2230]">SlothFind 选项</span>
+</div>
+<button aria-label="关闭" class="w-6 h-6 rounded flex items-center justify-center text-[#596271] hover:bg-[#EAECEF] hover:text-[#1D2230]" type="button">
+<span class="material-symbols-outlined text-[15px]">close</span>
+</button>
+</div>
+<!-- Body -->
+<div class="qt-body">
+<!-- 164px Left Sidebar -->
+<div class="qt-sidebar">
+<div class="qt-nav-item active">
+<span class="material-symbols-outlined text-[15px]">settings</span>
+<span>常规</span>
+</div>
+<div class="qt-nav-item">
+<span class="material-symbols-outlined text-[15px]">hard_drive</span>
+<span>索引</span>
+</div>
+<div class="qt-nav-item">
+<span class="material-symbols-outlined text-[15px]">search</span>
+<span>搜索</span>
+</div>
+<div class="qt-nav-item">
+<span class="material-symbols-outlined text-[15px]">keyboard</span>
+<span>快捷键与后台</span>
+</div>
+</div>
+<!-- Right Content Pane -->
+<div class="qt-content">
+<div class="qt-section-title">常规设置</div>
+<div class="qt-row">
+<div>
+<div class="qt-row-label">外观</div>
+<div class="qt-row-desc">跟随系统明暗，也可固定为浅色或深色。</div>
+</div>
+<button class="qt-dropdown" type="button">
+<span>跟随系统</span>
+<span class="text-[11px] text-[#596271]">⌄</span>
+</button>
+</div>
+<div class="qt-row">
+<div>
+<div class="qt-row-label">登录时在后台启动 SlothFind</div>
+<div class="qt-row-desc">登录桌面后自动驻留托盘，等待全局快捷键唤起。</div>
+</div>
+<div aria-checked="false" class="qt-toggle" onclick="this.classList.toggle('on')" role="switch">
+<div class="qt-toggle-knob"></div>
+</div>
+</div>
+<div class="qt-row">
+<div>
+<div class="qt-row-label">关闭窗口时隐藏到托盘</div>
+<div class="qt-row-desc">保留目录快照与索引状态，Ctrl+Q 或托盘菜单退出进程。</div>
+</div>
+<div aria-checked="true" class="qt-toggle on" onclick="this.classList.toggle('on')" role="switch">
+<div class="qt-toggle-knob"></div>
+</div>
+</div>
+<div class="qt-row">
+<div>
+<div class="qt-row-label">记住窗口位置和手动列宽</div>
+<div class="qt-row-desc">恢复窗口时自动校准到当前可见屏幕区域。</div>
+</div>
+<div class="flex items-center gap-3 shrink-0">
+<button class="qt-link-btn" type="button">重置默认列宽</button>
+<div aria-checked="true" class="qt-toggle on" onclick="this.classList.toggle('on')" role="switch">
+<div class="qt-toggle-knob"></div>
+</div>
+</div>
+</div>
+</div>
+</div>
+<!-- 48px Bottom Bar -->
+<div class="qt-footer">
+<span class="text-[11.5px] text-[#596271]">设置保存在当前用户本地配置目录（~/.config/slothfind）。</span>
+<button class="qt-btn-primary" type="button">完成</button>
+</div>
+</div>
+</body></html>

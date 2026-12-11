@@ -1,0 +1,94 @@
+{
+  "stitchProjectId": "9824320809630111570",
+  "stitchProjectUrl": "https://stitch.withgoogle.com/projects/9824320809630111570",
+  "designSystems": {
+    "light": "assets/458916997891475805",
+    "dark": "assets/2889715223837039664"
+  },
+  "screens": [
+    {
+      "slug": "01-main-light",
+      "stitchScreenId": "6aa277cd6bd34827a9cc386c63526f7d",
+      "title": "SlothFind · 树懒查找 (Cobalt Light)",
+      "png": "01-main-light.png",
+      "html": "01-main-light.html"
+    },
+    {
+      "slug": "02-main-dark",
+      "stitchScreenId": "14ef2876be7240ef949b950125e40182",
+      "title": "SlothFind · 树懒查找 (Charcoal Dark)",
+      "png": "02-main-dark.png",
+      "html": "02-main-dark.html"
+    },
+    {
+      "slug": "03-main-multiselect-menu",
+      "stitchScreenId": "3c9654e7563b4c809ca9d1fe4ababf58",
+      "title": "SlothFind · 树懒查找 (Cobalt Light 多状态交互)",
+      "png": "03-main-multiselect-menu.png",
+      "html": "03-main-multiselect-menu.html"
+    },
+    {
+      "slug": "04-main-states-matrix",
+      "stitchScreenId": "2a66af518fa443c4a3acbe5f0e00ee18",
+      "title": "SlothFind · 树懒查找 (Cobalt Light 四态规范看板)",
+      "png": "04-main-states-matrix.png",
+      "html": "04-main-states-matrix.html"
+    },
+    {
+      "slug": "05-onboarding-first-scope",
+      "stitchScreenId": "d91f31fb3ad44dc2a6859ea402292d74",
+      "title": "SlothFind · 树懒查找 (首次运行引导弹窗)",
+      "png": "05-onboarding-first-scope.png",
+      "html": "05-onboarding-first-scope.html"
+    },
+    {
+      "slug": "06-options-index",
+      "stitchScreenId": "766e2807ef844d57b8054a6b9aba22b8",
+      "title": "SlothFind · 树懒查找 (选项窗口 - 索引范围)",
+      "png": "06-options-index.png",
+      "html": "06-options-index.html"
+    },
+    {
+      "slug": "07-options-general",
+      "stitchScreenId": "c40d1411d13c480db62f11f52989bbbb",
+      "title": "SlothFind · 树懒查找 (选项窗口 - 常规设置)",
+      "png": "07-options-general.png",
+      "html": "07-options-general.html"
+    },
+    {
+      "slug": "08-options-search",
+      "stitchScreenId": "ddf439d8f6fe4cb19cf40c62e0e35310",
+      "title": "SlothFind · 树懒查找 (选项窗口 - 搜索设置)",
+      "png": "08-options-search.png",
+      "html": "08-options-search.html"
+    },
+    {
+      "slug": "09-options-shortcuts",
+      "stitchScreenId": "d549dd8624c442e190b906f543e10c90",
+      "title": "SlothFind · 树懒查找 (选项窗口 - 快捷键与后台)",
+      "png": "09-options-shortcuts.png",
+      "html": "09-options-shortcuts.html"
+    },
+    {
+      "slug": "10-dialogs-coverage-properties",
+      "stitchScreenId": "c2fa58cd8e174bd49ca9ff5349ca5663",
+      "title": "SlothFind · 树懒查找 (目录覆盖详情 & 文件属性弹窗规范)",
+      "png": "10-dialogs-coverage-properties.png",
+      "html": "10-dialogs-coverage-properties.html"
+    },
+    {
+      "slug": "11-tray-syntax-confirm",
+      "stitchScreenId": "a8eb8efacb7f406db6f7956691661e7a",
+      "title": "SlothFind · 树懒查找 (辅助子界面组件规范)",
+      "png": "11-tray-syntax-confirm.png",
+      "html": "11-tray-syntax-confirm.html"
+    },
+    {
+      "slug": "12-options-dialogs-dark",
+      "stitchScreenId": "1103482dee594057ba50f68929156f54",
+      "title": "SlothFind · 树懒查找 (Charcoal Dark 辅助子界面规范看板)",
+      "png": "12-options-dialogs-dark.png",
+      "html": "12-options-dialogs-dark.html"
+    }
+  ]
+}

@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind Charcoal Dark Theme Showcase</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600;700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#9CB1FF",
+            "background-light": "#f5f6f8",
+            "background-dark": "#0f1323",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      --qt-canvas: #15161B;
+      --qt-base: #222329;
+      --qt-window: #292A30;
+      --qt-rail: #26272E;
+      --qt-subsurface: #2B2D36;
+      --qt-ink-primary: #F1F2F7;
+      --qt-ink-secondary: #A6AAB9;
+      --qt-ink-muted: #858A9B;
+      --qt-border: #484A57;
+      --qt-hairline: #32343F;
+      --qt-accent: #9CB1FF;
+      --qt-accent-ink: #172552;
+      --qt-selected-fill: #2E3755;
+      --qt-selected-ink: #C7D1FF;
+      --qt-amber: #ECC275;
+      --qt-amber-bg: #3B3225;
+      --qt-rose: #FFA4B0;
+      --qt-rose-bg: #432C34;
+    }
+
+    body {
+      background-color: var(--qt-canvas);
+      color: var(--qt-ink-primary);
+      font-family: "Public Sans", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+
+    .qt-window {
+      background-color: var(--qt-base);
+      border: 1px solid var(--qt-border);
+      border-radius: 6px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+      overflow: hidden;
+    }
+
+    .qt-bar {
+      background-color: var(--qt-window);
+    }
+
+    .qt-rail {
+      background-color: var(--qt-rail);
+      border-right: 1px solid var(--qt-border);
+    }
+
+    .qt-rail-item {
+      color: var(--qt-ink-secondary);
+      border-left: 3px solid transparent;
+    }
+
+    .qt-rail-item:hover {
+      background-color: var(--qt-subsurface);
+      color: var(--qt-ink-primary);
+    }
+
+    .qt-rail-item.active {
+      background-color: var(--qt-selected-fill);
+      border-left: 3px solid var(--qt-accent);
+      color: var(--qt-selected-ink);
+      font-weight: 600;
+    }
+
+    .qt-btn-secondary {
+      background-color: var(--qt-subsurface);
+      border: 1px solid var(--qt-border);
+      color: var(--qt-ink-primary);
+      border-radius: 4px;
+    }
+
+    .qt-btn-secondary:hover {
+      background-color: #323540;
+    }
+
+    .qt-btn-primary {
+      background-color: var(--qt-accent);
+      color: var(--qt-accent-ink);
+      font-weight: 600;
+      border-radius: 4px;
+    }
+
+    .qt-btn-primary:hover {
+      filter: brightness(1.06);
+    }
+
+    .qt-amber-pill {
+      background-color: var(--qt-amber-bg);
+      color: var(--qt-amber);
+      border: 1px solid rgba(236, 194, 117, 0.28);
+    }
+
+    .qt-rose-badge {
+      background-color: var(--qt-rose-bg);
+      color: var(--qt-rose);
+      border: 1px solid rgba(255, 164, 176, 0.25);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-center p-10">
+<!-- Showcase Board Header -->
+<div class="w-full max-w-[1180px] mb-6 flex items-center justify-between">
+<div class="flex items-center gap-3">
+<span class="inline-block w-2.5 h-2.5 rounded-full bg-primary"></span>
+<h1 class="text-sm font-semibold tracking-tight text-[#F1F2F7]">SlothFind · Charcoal Dark Theme (Qt 5.11 Widgets)</h1>
+<span class="text-xs px-2 py-0.5 rounded bg-[#292A30] border border-[#484A57] text-[#A6AAB9]">UOS 20 DDE Dark</span>
+</div>
+<div class="text-xs text-[#858A9B] tabular-nums">
+      Base #222329 · Bars #292A30 · Hairline #484A57 · Accent #9CB1FF
+    </div>
+</div>
+<!-- Main Side-by-Side Showcase Grid -->
+<div class="w-full max-w-[1180px] flex flex-col lg:flex-row items-start justify-center gap-10">
+<!-- LEFT WINDOW (700x460): 深色 · SlothFind 选项（索引范围页） -->
+<div class="flex flex-col gap-2.5">
+<div class="text-xs font-medium text-[#A6AAB9] flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#9CB1FF]"></span>
+<span>深色 · SlothFind 选项（索引范围页）</span>
+<span class="text-[#858A9B] tabular-nums">700 × 460</span>
+</div>
+<div class="qt-window w-[700px] h-[460px] flex flex-col">
+<!-- Dark Header (#292A30) -->
+<div class="qt-bar h-9 px-3.5 flex items-center justify-between border-b border-[#484A57] shrink-0">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-primary">tune</span>
+<span class="text-[13px] font-semibold text-[#F1F2F7]">SlothFind 选项</span>
+</div>
+<button aria-label="关闭" class="w-6 h-6 flex items-center justify-center rounded hover:bg-[#32343F] text-[#A6AAB9] hover:text-[#F1F2F7]" type="button">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+<!-- Body: 156px Left Rail + Right Content Pane -->
+<div class="flex flex-1 min-h-0">
+<!-- 156px Dark Left Rail (#26272E) -->
+<aside class="qt-rail w-[156px] py-2 flex flex-col gap-0.5 shrink-0">
+<button class="qt-rail-item h-8 px-3.5 flex items-center gap-2.5 text-[12px] text-left" type="button">
+<span class="material-symbols-outlined text-[16px]">settings</span>
+<span>常规</span>
+</button>
+<button class="qt-rail-item active h-8 px-3.5 flex items-center gap-2.5 text-[12px] text-left" type="button">
+<span class="material-symbols-outlined text-[16px]">folder_managed</span>
+<span>索引</span>
+</button>
+<button class="qt-rail-item h-8 px-3.5 flex items-center gap-2.5 text-[12px] text-left" type="button">
+<span class="material-symbols-outlined text-[16px]">search</span>
+<span>搜索</span>
+</button>
+<button class="qt-rail-item h-8 px-3.5 flex items-center gap-2.5 text-[12px] text-left" type="button">
+<span class="material-symbols-outlined text-[16px]">keyboard</span>
+<span>快捷键与后台</span>
+</button>
+</aside>
+<!-- Right Content Pane (#222329) -->
+<main class="flex-1 p-4 flex flex-col gap-3.5 overflow-y-auto">
+<!-- Title + Amber Pill -->
+<div class="flex items-center justify-between">
+<div class="flex items-center gap-2.5">
+<h2 class="text-[15px] font-semibold text-[#F1F2F7]">索引范围</h2>
+<span class="qt-amber-pill inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-[#ECC275]"></span>
+<span>部分覆盖</span>
+</span>
+</div>
+<div class="flex items-center gap-2">
+<button class="qt-btn-secondary h-7 px-2.5 text-[12px] flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[14px] text-[#A6AAB9]">refresh</span>
+<span>手动校验</span>
+</button>
+<button class="qt-btn-secondary h-7 px-2.5 text-[12px] flex items-center gap-1.5" type="button">
+<span class="material-symbols-outlined text-[14px] text-[#A6AAB9]">pause</span>
+<span>暂停索引</span>
+</button>
+</div>
+</div>
+<!-- 3-Metric Bar (#292A30) -->
+<div class="qt-bar border border-[#484A57] rounded px-3 py-2 flex items-center justify-between text-[12px] tabular-nums">
+<div class="flex items-center gap-1.5">
+<span class="text-[#858A9B]">已收录</span>
+<span class="font-semibold text-[#F1F2F7]">26,480 项</span>
+</div>
+<span class="h-3.5 w-px bg-[#484A57]"></span>
+<div class="flex items-center gap-1.5">
+<span class="text-[#858A9B]">监听目录</span>
+<span class="font-semibold text-[#F1F2F7]">1,204 个</span>
+</div>
+<span class="h-3.5 w-px bg-[#484A57]"></span>
+<div class="flex items-center gap-1.5">
+<span class="text-[#858A9B]">最近校验</span>
+<span class="font-medium text-[#A6AAB9]">今天 10:18</span>
+</div>
+</div>
+<!-- 包含目录 -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="text-[12px] font-medium text-[#A6AAB9]">包含目录</span>
+<button class="text-[11px] text-primary hover:underline" type="button">+ 添加目录</button>
+</div>
+<div class="border border-[#484A57] rounded overflow-hidden divide-y divide-[#32343F]">
+<div class="h-8 px-3 flex items-center justify-between bg-[#222329] hover:bg-[#2B2D36]">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-[#ECC275]">folder</span>
+<span class="text-[12px] text-[#F1F2F7] font-mono">/home/lin</span>
+</div>
+<span class="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#9CB1FF]">
+<span class="w-1.5 h-1.5 rounded-full bg-[#9CB1FF]"></span>
+<span>实时监听</span>
+</span>
+</div>
+<div class="h-8 px-3 flex items-center justify-between bg-[#222329] hover:bg-[#2B2D36]">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-[#ECC275]">folder</span>
+<span class="text-[12px] text-[#F1F2F7] font-mono">/mnt/资料</span>
+</div>
+<button class="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#ECC275] hover:underline" type="button">
+<span class="w-1.5 h-1.5 rounded-full bg-[#ECC275]"></span>
+<span>部分覆盖 ›</span>
+</button>
+</div>
+</div>
+</div>
+<!-- 排除目录 -->
+<div class="flex flex-col gap-1.5">
+<div class="flex items-center justify-between">
+<span class="text-[12px] font-medium text-[#A6AAB9]">排除目录</span>
+<button class="text-[11px] text-primary hover:underline" type="button">+ 添加排除</button>
+</div>
+<div class="border border-[#484A57] rounded overflow-hidden">
+<div class="h-8 px-3 flex items-center justify-between bg-[#222329] hover:bg-[#2B2D36]">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[15px] text-[#858A9B]">folder_off</span>
+<span class="text-[12px] text-[#A6AAB9] font-mono">/home/lin/文档/临时</span>
+</div>
+<button class="text-[11px] text-[#858A9B] hover:text-[#F1F2F7]" type="button">移除</button>
+</div>
+</div>
+</div>
+</main>
+</div>
+<!-- Dark Footer (#292A30) -->
+<div class="qt-bar h-11 px-4 flex items-center justify-end border-t border-[#484A57] shrink-0">
+<button class="qt-btn-primary h-7 px-5 text-[12px]" type="button">完成</button>
+</div>
+</div>
+</div>
+<!-- RIGHT STACK (440px wide, vertical stack) -->
+<div class="w-[440px] flex flex-col gap-7 shrink-0">
+<!-- TOP: 深色 · 目录覆盖详情弹窗 -->
+<div class="flex flex-col gap-2.5">
+<div class="text-xs font-medium text-[#A6AAB9] flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#ECC275]"></span>
+<span>深色 · 目录覆盖详情弹窗</span>
+</div>
+<div class="qt-window w-full flex flex-col">
+<!-- Header -->
+<div class="qt-bar h-9 px-3.5 flex items-center justify-between border-b border-[#484A57]">
+<div class="flex items-center gap-2">
+<span class="text-[13px] font-semibold text-[#F1F2F7]">目录覆盖详情</span>
+<span class="qt-amber-pill inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium">
+<span class="w-1.5 h-1.5 rounded-full bg-[#ECC275]"></span>
+<span>部分覆盖</span>
+</span>
+</div>
+<button aria-label="关闭" class="w-6 h-6 flex items-center justify-center rounded hover:bg-[#32343F] text-[#A6AAB9] hover:text-[#F1F2F7]" type="button">
+<span class="material-symbols-outlined text-[16px]">close</span>
+</button>
+</div>
+<!-- Content -->
+<div class="p-4 flex flex-col gap-3">
+<div class="text-[12px] text-[#A6AAB9]">
+              以下子目录因权限受限未能建立实时监听，搜索结果可能不包含其中的最新变更：
+            </div>
+<div class="bg-[#292A30] border border-[#484A57] rounded p-3 flex flex-col gap-2">
+<div class="flex items-center justify-between">
+<span class="text-[12px] font-mono text-[#F1F2F7]">/mnt/资料/受限资料</span>
+<span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#3B3225] text-[#ECC275]">EACCES</span>
+</div>
+<div class="text-[11px] text-[#858A9B]">
+                错误原因：当前用户无读取权限（Permission denied），建议检查目录权限或将其移入排除列表。
+              </div>
+</div>
+</div>
+<!-- Footer -->
+<div class="qt-bar h-11 px-4 flex items-center justify-end gap-2.5 border-t border-[#484A57]">
+<button class="qt-btn-secondary h-7 px-3.5 text-[12px]" type="button">重新校验</button>
+<button class="qt-btn-primary h-7 px-4 text-[12px]" type="button">完成</button>
+</div>
+</div>
+</div>
+<!-- BOTTOM: 深色 · 语法错误空态卡片预览 -->
+<div class="flex flex-col gap-2.5">
+<div class="text-xs font-medium text-[#A6AAB9] flex items-center gap-2">
+<span class="w-1.5 h-1.5 rounded-full bg-[#FFA4B0]"></span>
+<span>深色 · 语法错误空态卡片预览</span>
+</div>
+<div class="qt-window w-full p-4 flex flex-col gap-4">
+<!-- Dark Search Bar with 2px #FFA4B0 Rose Error Border -->
+<div class="h-9 px-3 rounded bg-[#222329] border-2 border-[#FFA4B0] flex items-center justify-between">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-[16px] text-[#FFA4B0]">search</span>
+<span class="text-[13px] font-mono text-[#F1F2F7]">"报告</span>
+</div>
+<span class="text-[11px] text-[#FFA4B0]">语法错误</span>
+</div>
+<!-- Centered Error Empty State -->
+<div class="py-5 px-4 flex flex-col items-center text-center gap-2.5 bg-[#292A30]/50 border border-[#32343F] rounded">
+<div class="qt-rose-badge w-10 h-10 rounded-full flex items-center justify-center">
+<span class="material-symbols-outlined text-[20px] text-[#FFA4B0]">error_outline</span>
+</div>
+<div class="text-[13px] font-semibold text-[#F1F2F7]">查询中的引号未闭合</div>
+<div class="text-[11px] text-[#A6AAB9] max-w-[280px]">
+              请在关键词末尾补全英文双引号，或移除多余的引号后重新搜索。
+            </div>
+<button class="qt-btn-secondary h-7 px-3.5 text-[12px] mt-1" type="button">
+              返回搜索框
+            </button>
+</div>
+</div>
+</div>
+</div>
+</div>
+</body></html>

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+
+<html lang="zh-CN"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>SlothFind 选项</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=Noto+Sans+SC:wght@400;500;600;700&amp;family=Public+Sans:wght@400;500;600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          colors: {
+            "primary": "#3153C9",
+            "background-light": "#f6f6f8",
+            "background-dark": "#13161f",
+          },
+          fontFamily: {
+            "display": ["Public Sans"]
+          },
+          borderRadius: {"DEFAULT": "0.25rem", "lg": "0.5rem", "xl": "0.75rem", "full": "9999px"},
+        },
+      },
+    }
+  </script>
+<style>
+    body {
+      font-family: "Noto Sans SC", "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    .font-mono-tabular {
+      font-family: "IBM Plex Mono", "DejaVu Sans Mono", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full flex items-center justify-center bg-[#ECEEF2] p-6 select-none">
+<!-- Qt 5.11 Native Dialog Window (760x485) -->
+<div class="w-[760px] h-[485px] bg-[#FFFFFF] rounded-[10px] border border-[#D5D9E1] shadow-[0_8px_24px_rgba(29,34,48,0.08)] flex flex-col overflow-hidden">
+<!-- Top Header Bar (36px) -->
+<header class="h-[36px] shrink-0 bg-[#F6F7F9] border-b border-[#D5D9E1] px-3.5 flex items-center justify-between">
+<div class="flex items-center gap-2">
+<!-- 20px Cobalt SlothFind Paw/Search Icon -->
+<svg class="shrink-0" fill="none" height="20" viewbox="0 0 20 20" width="20" xmlns="http://www.w3.org/2000/svg">
+<rect fill="#EAF0FF" height="18" rx="5" stroke="#3153C9" stroke-width="1.25" width="18" x="1" y="1"></rect>
+<circle cx="9.2" cy="9.2" r="3.6" stroke="#3153C9" stroke-width="1.5"></circle>
+<path d="M12 12L14.8 14.8" stroke="#3153C9" stroke-linecap="round" stroke-width="1.6"></path>
+<circle cx="9.2" cy="9.2" fill="#3153C9" r="1.1"></circle>
+</svg>
+<span class="text-[12.5px] font-bold text-[#1D2230] tracking-tight leading-none">SlothFind 选项</span>
+</div>
+<button aria-label="关闭" class="w-6 h-6 rounded-[4px] flex items-center justify-center text-[#596271] hover:bg-[#E5E8EE] hover:text-[#1D2230] transition-colors text-[16px] leading-none" type="button">
+        ×
+      </button>
+</header>
+<!-- Main Body: Left Navigation Rail + Right Content Pane -->
+<div class="flex-1 min-h-0 flex">
+<!-- Left Navigation Rail (164px fixed) -->
+<nav class="w-[164px] shrink-0 bg-[#F8F9FB] border-r border-[#D5D9E1] py-[12px] px-[10px] flex flex-col gap-1">
+<!-- Tab 1: 常规 -->
+<button class="nav-tab w-full h-[32px] px-2.5 rounded-[6px] flex items-center gap-2.5 text-[12px] font-medium text-[#596271] hover:bg-[#EEF1F6] hover:text-[#1D2230] transition-colors text-left" type="button">
+<svg class="shrink-0" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="15">
+<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path>
+<circle cx="12" cy="12" r="3"></circle>
+</svg>
+<span class="truncate">常规</span>
+</button>
+<!-- Tab 2: 索引 -->
+<button class="nav-tab w-full h-[32px] px-2.5 rounded-[6px] flex items-center gap-2.5 text-[12px] font-medium text-[#596271] hover:bg-[#EEF1F6] hover:text-[#1D2230] transition-colors text-left" type="button">
+<svg class="shrink-0" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="15">
+<line x1="22" x2="2" y1="12" y2="12"></line>
+<path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"></path>
+<line x1="6" x2="6.01" y1="16" y2="16"></line>
+<line x1="10" x2="10.01" y1="16" y2="16"></line>
+</svg>
+<span class="truncate">索引</span>
+</button>
+<!-- Tab 3: 搜索 (ACTIVE) -->
+<button class="nav-tab relative w-full h-[32px] pl-2.5 pr-2.5 rounded-[6px] bg-[#EAF0FF] flex items-center gap-2.5 text-[12px] font-bold text-[#233E9E] text-left overflow-hidden" type="button">
+<span class="absolute left-0 top-0 bottom-0 w-[3px] bg-[#3153C9]"></span>
+<svg class="shrink-0" fill="none" height="15" stroke="#3153C9" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" viewbox="0 0 24 24" width="15">
+<circle cx="11" cy="11" r="8"></circle>
+<path d="m21 21-4.3-4.3"></path>
+</svg>
+<span class="truncate">搜索</span>
+</button>
+<!-- Tab 4: 快捷键与后台 -->
+<button class="nav-tab w-full h-[32px] px-2.5 rounded-[6px] flex items-center gap-2.5 text-[12px] font-medium text-[#596271] hover:bg-[#EEF1F6] hover:text-[#1D2230] transition-colors text-left" type="button">
+<svg class="shrink-0" fill="none" height="15" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" viewbox="0 0 24 24" width="15">
+<rect height="16" rx="2" width="20" x="2" y="4"></rect>
+<path d="M6 8h.001"></path>
+<path d="M10 8h.001"></path>
+<path d="M14 8h.001"></path>
+<path d="M18 8h.001"></path>
+<path d="M8 12h.001"></path>
+<path d="M12 12h.001"></path>
+<path d="M16 12h.001"></path>
+<path d="M7 16h10"></path>
+</svg>
+<span class="truncate">快捷键与后台</span>
+</button>
+</nav>
+<!-- Right Content Pane -->
+<main class="flex-1 min-w-0 bg-[#FFFFFF] px-[26px] py-[20px] flex flex-col">
+<h1 class="text-[17px] font-bold text-[#1D2230] leading-tight mb-2.5">搜索设置</h1>
+<div class="flex flex-col">
+<!-- Row 1: 默认区分大小写 -->
+<div class="h-[52px] border-b border-[#EAECEF] flex items-center justify-between gap-4">
+<div class="min-w-0">
+<div class="text-[13px] font-medium text-[#1D2230] leading-snug">默认区分大小写</div>
+<div class="text-[11.5px] text-[#596271] leading-snug mt-0.5 truncate">关闭时按 Unicode NFC 与完整大小写折叠匹配，如 strasse 命中 Straße。</div>
+</div>
+<button aria-checked="false" class="qt-toggle shrink-0 w-[34px] h-[18px] rounded-full bg-[#D5D9E1] p-[2px] flex items-center transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40" role="switch" type="button">
+<span class="w-[14px] h-[14px] rounded-full bg-[#FFFFFF] shadow-sm transition-transform"></span>
+</button>
+</div>
+<!-- Row 2: 默认匹配完整路径 -->
+<div class="h-[52px] border-b border-[#EAECEF] flex items-center justify-between gap-4">
+<div class="min-w-0">
+<div class="text-[13px] font-medium text-[#1D2230] leading-snug">默认匹配完整路径</div>
+<div class="text-[11.5px] text-[#596271] leading-snug mt-0.5 truncate">关闭时普通关键词仅匹配末级文件名，带斜杠或 path: 时查完整路径。</div>
+</div>
+<button aria-checked="false" class="qt-toggle shrink-0 w-[34px] h-[18px] rounded-full bg-[#D5D9E1] p-[2px] flex items-center transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40" role="switch" type="button">
+<span class="w-[14px] h-[14px] rounded-full bg-[#FFFFFF] shadow-sm transition-transform"></span>
+</button>
+</div>
+<!-- Row 3: 默认排序方式 -->
+<div class="h-[52px] border-b border-[#EAECEF] flex items-center justify-between gap-4">
+<div class="min-w-0">
+<div class="text-[13px] font-medium text-[#1D2230] leading-snug">默认排序方式</div>
+<div class="text-[11.5px] text-[#596271] leading-snug mt-0.5 truncate">同名文件自动按父目录与稳定 ID 顺序区分。</div>
+</div>
+<button class="shrink-0 h-[28px] px-2.5 rounded-[6px] bg-[#FFFFFF] border border-[#D5D9E1] hover:border-[#B5BCC9] text-[12px] font-medium text-[#1D2230] flex items-center gap-2 transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40" type="button">
+<span>名称升序</span>
+<span class="text-[#596271] text-[11px] leading-none">⌄</span>
+</button>
+</div>
+<!-- Row 4: 输入合并防抖与取消 -->
+<div class="h-[52px] border-b border-[#EAECEF] flex items-center justify-between gap-4">
+<div class="min-w-0">
+<div class="text-[13px] font-medium text-[#1D2230] leading-snug">输入合并防抖与取消</div>
+<div class="text-[11.5px] text-[#596271] leading-snug mt-0.5 truncate">连续输入自动合并调度，保持百万条查询首屏 ≤ 50 ms。</div>
+</div>
+<span class="shrink-0 h-[24px] px-2.5 rounded-[4px] bg-[#F4F6FA] border border-[#EAECEF] text-[11.5px] font-medium text-[#596271] font-mono-tabular flex items-center">
+              8 ms · 自动
+            </span>
+</div>
+<!-- Row 5: 记录本机搜索历史 -->
+<div class="h-[52px] border-b border-[#EAECEF] flex items-center justify-between gap-4">
+<div class="min-w-0">
+<div class="text-[13px] font-medium text-[#1D2230] leading-snug">记录本机搜索历史</div>
+<div class="text-[11.5px] text-[#596271] leading-snug mt-0.5 truncate">默认关闭，保护办公隐私；开启后仅保存至本机 0600 私有文件。</div>
+</div>
+<button aria-checked="false" class="qt-toggle shrink-0 w-[34px] h-[18px] rounded-full bg-[#D5D9E1] p-[2px] flex items-center transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40" role="switch" type="button">
+<span class="w-[14px] h-[14px] rounded-full bg-[#FFFFFF] shadow-sm transition-transform"></span>
+</button>
+</div>
+</div>
+</main>
+</div>
+<!-- Bottom Footer Bar (48px) -->
+<footer class="h-[48px] shrink-0 bg-[#F6F7F9] border-t border-[#D5D9E1] px-4 flex items-center justify-between">
+<span class="text-[11.5px] text-[#6B7280] truncate">搜索规则在 GUI 窗口与 slothfind-cli 命令行间保持完全一致。</span>
+<button class="shrink-0 h-[28px] px-4 rounded-[6px] bg-primary hover:bg-[#2745B0] text-[#FFFFFF] text-[12px] font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/40" type="button">
+        完成
+      </button>
+</footer>
+</div>
+<script>
+    document.querySelectorAll('.qt-toggle').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const isChecked = btn.getAttribute('aria-checked') === 'true';
+        const next = !isChecked;
+        btn.setAttribute('aria-checked', String(next));
+        const knob = btn.querySelector('span');
+        if (next) {
+          btn.classList.remove('bg-[#D5D9E1]');
+          btn.classList.add('bg-primary');
+          knob.classList.add('translate-x-[16px]');
+        } else {
+          btn.classList.remove('bg-primary');
+          btn.classList.add('bg-[#D5D9E1]');
+          knob.classList.remove('translate-x-[16px]');
+        }
+      });
+    });
+  </script>
+</body></html>
