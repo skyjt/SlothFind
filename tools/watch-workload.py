@@ -1,10 +1,34 @@
-"""Produce the dev10 directory workload on the designated test tree. Only the extract fixture is changed."""
+"""Create a fresh synthetic dev10 corpus, extract 10,000 files, or run the timed producer."""
 import io
 import json
 from pathlib import Path
 import sys
 import tarfile
 import time
+
+
+def seed_group(path, entries):
+    path.mkdir()
+    for i in range((entries + 99) // 100):
+        folder = path / ("d%05d" % i)
+        folder.mkdir()
+        for j in range(min(99, entries - i * 100 - 1)):
+            (folder / ("记录-%02d.txt" % j)).touch()
+
+
+def seed(root, idle_extra):
+    if root.exists() or idle_extra.exists():
+        raise ValueError("Choose unused paths for both synthetic roots")
+    root.mkdir()
+    seed_group(root / "fixed", 899997)
+    project = root / "项目资料"
+    seed_group(project, 99998)
+    (project / "d00000" / "记录-00.txt").rename(project / "校验样本")
+    (project / "年度报告.txt").write_bytes(b"old project\n")
+    finance = root / "财务"
+    finance.mkdir()
+    (finance / "年度报告.txt").write_bytes(b"financial report\n")
+    seed_group(idle_extra, 100003)
 
 
 def extract(directory, out):
@@ -44,11 +68,15 @@ def churn(directory, out, seconds):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) < 4:
+        raise SystemExit("seed ROOT IDLE_EXTRA | extract ROOT OUTPUT | churn ROOT OUTPUT SECONDS")
     mode, root, out = sys.argv[1:4]
     fixture = Path(root) / "dev10-extracted"
-    if mode == "extract":
+    if mode == "seed":
+        seed(Path(root), Path(out))
+    elif mode == "extract":
         extract(fixture, Path(out))
     elif mode == "churn":
         churn(fixture, Path(out), int(sys.argv[4]))
     else:
-        raise SystemExit("expected extract or churn")
+        raise SystemExit("expected seed, extract or churn")
