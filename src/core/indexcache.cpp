@@ -17,10 +17,19 @@ struct Failure {
     QString message;
 };
 void check(sqlite3 *db, int rc) {
-    if (rc != SQLITE_OK)
-        throw Failure{
-            rc, QString::fromUtf8(sqlite3_errstr(rc)) +
-                    (db ? QStringLiteral(" · ") + QString::fromUtf8(sqlite3_errmsg(db)) : QString())};
+    if (rc == SQLITE_OK)
+        return;
+    switch (rc) {
+    case SQLITE_FULL:
+        throw Failure{rc, QStringLiteral("缓存磁盘空间不足")};
+    case SQLITE_READONLY:
+        throw Failure{rc, QStringLiteral("索引缓存只读")};
+    case SQLITE_BUSY:
+    case SQLITE_LOCKED:
+        throw Failure{rc, QStringLiteral("索引缓存正被占用")};
+    default:
+        throw Failure{rc, QString::fromUtf8(db ? sqlite3_errmsg(db) : sqlite3_errstr(rc))};
+    }
 }
 void sql(sqlite3 *db, const char *query) {
     check(db, sqlite3_exec(db, query, nullptr, nullptr, nullptr));

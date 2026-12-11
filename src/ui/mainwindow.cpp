@@ -1060,9 +1060,7 @@ QString MainWindow::coverageStatus() const {
         return "等待校验";
     if (!snapshot_->available)
         return "目录不可用";
-    if (snapshot_->skipped)
-        return "部分覆盖";
-    QString state = snapshot_->watchError.isEmpty() ? "实时监听" : "定期校验";
+    QString state = snapshot_->skipped ? "部分覆盖" : snapshot_->watchError.isEmpty() ? "实时监听" : "定期校验";
     if (!cacheError_.isEmpty())
         state += " · 仅内存运行";
     return state;

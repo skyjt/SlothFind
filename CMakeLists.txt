@@ -20,7 +20,7 @@ endif()
 find_package(Qt5 5.11 REQUIRED COMPONENTS Core Widgets DBus Network Concurrent)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0)
-pkg_check_modules(SQLITE REQUIRED IMPORTED_TARGET sqlite3)
+pkg_check_modules(SQLITE REQUIRED IMPORTED_TARGET sqlite3>=3.8.2)
 pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-keysyms)
 
 add_library(slothfind_core STATIC src/core/indexcache.cpp src/core/catalog.cpp src/core/entries.cpp src/core/liveindex.cpp src/core/query.cpp)

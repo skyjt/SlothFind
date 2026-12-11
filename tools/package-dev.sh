@@ -33,6 +33,13 @@ CONTROL
 deps=$(cd "$stage" && dpkg-shlibdeps -O -e"$pkg/usr/bin/slothfind" -e"$pkg/usr/bin/slothfind-cli")
 deps=${deps#shlibs:Depends=}
 [ -n "$deps" ] || { echo 'Missing runtime dependencies' >&2; exit 1; }
+# Symbol inspection cannot detect the SQL grammar floor for WITHOUT ROWID tables.
+sqlite_floor=3.8.2
+sqlite_abi=$(printf '%s\n' "$deps" | sed -n 's/.*libsqlite3-0 (>= \([^)]*\)).*/\1/p')
+if [ -n "$sqlite_abi" ] && dpkg --compare-versions "$sqlite_abi" gt "$sqlite_floor"; then
+    sqlite_floor=$sqlite_abi
+fi
+deps=$(printf '%s\n' "$deps" | sed -E "s/libsqlite3-0( \\(>= [^)]+\\))?/libsqlite3-0 (>= $sqlite_floor)/")
 cat > "$pkg/DEBIAN/control" <<CONTROL
 Package: slothfind
 Version: $version
