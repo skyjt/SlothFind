@@ -1,4 +1,7 @@
 #include "ui/resultview.h"
+#include "ui/resultmodel.h"
+#include <QScrollBar>
+#include <algorithm>
 #include <QFontDatabase>
 #include <QMouseEvent>
 #include <QPainter>
@@ -149,6 +152,60 @@ bool ResultView::viewportEvent(QEvent *e) {
 void ResultView::scrollContentsBy(int dx, int dy) {
     QTableView::scrollContentsBy(dx, dy);
     hoverRow(viewport()->underMouse() ? rowAt(viewport()->mapFromGlobal(QCursor::pos()).y()) : -1);
+}
+void ResultView::replaceLiveRows(ResultModel &model, Snapshot data, QVector<int> rows, const Search &order) {
+    const auto prev = model.snapshot();
+    const auto &oldRows = model.rows();
+    // Resolve the old entry in the new result order. A replacement at the same path loses selection.
+    auto locate = [&](int oldRow, int hint = -1) {
+        if (oldRow < 0 || oldRow >= oldRows.size())
+            return -1;
+        const auto &old = prev->entries[oldRows[oldRow]];
+        auto matches = [&](int i) {
+            if (i < 0 || i >= rows.size())
+                return false;
+            const auto &e = data->entries[rows.at(i)];
+            return e.path == old.path && e.id.device == old.id.device && e.id.inode == old.id.inode &&
+                   e.id.mode == old.id.mode && e.id.changeSec == old.id.changeSec &&
+                   e.id.changeNs == old.id.changeNs;
+        };
+        if (matches(hint))
+            return hint;
+        const auto pos = std::lower_bound(rows.cbegin(), rows.cend(), old, [&](int i, const Entry &e) {
+            return resultBefore(data->entries[i], e, order);
+        });
+        const int i = int(pos - rows.cbegin());
+        return matches(i) ? i : -1;
+    };
+    const int current = locate(currentIndex().row());
+    const int anchor = verticalScrollBar()->value() ? locate(rowAt(0)) : -1;
+    const int horizontal = horizontalScrollBar()->value();
+    QVector<QPair<int, int>> ranges;
+    for (const auto &range : selectionModel()->selection()) {
+        int hint = -1;
+        for (int old = range.top(); old <= range.bottom(); ++old) {
+            const int row = locate(old, hint);
+            if (row < 0)
+                continue;
+            hint = row + 1;
+            if (!ranges.isEmpty() && ranges.last().second + 1 == row)
+                ranges.last().second = row;
+            else
+                ranges.append({row, row});
+        }
+    }
+    const int scroll = verticalScrollBar()->value();
+    model.replace(std::move(data), std::move(rows));
+    QItemSelection restored;
+    for (const auto &range : ranges)
+        restored.select(model.index(range.first, 0), model.index(range.second, model.columnCount() - 1));
+    selectionModel()->select(restored, QItemSelectionModel::ClearAndSelect);
+    selectionModel()->setCurrentIndex(model.index(current, 0), QItemSelectionModel::NoUpdate);
+    if (anchor >= 0)
+        scrollTo(model.index(anchor, 0), QAbstractItemView::PositionAtTop);
+    else
+        verticalScrollBar()->setValue(scroll);
+    horizontalScrollBar()->setValue(horizontal);
 }
 void ResultView::startDrag(Qt::DropActions) {
     emit dragFilesRequested();

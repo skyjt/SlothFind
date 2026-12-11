@@ -25,6 +25,7 @@ class ResultModel : public QAbstractTableModel {
     void replace(Snapshot data, QVector<int> rows);
     void showSort(int column, bool descending);
     void reorder(QVector<int> rows);
+    Snapshot snapshot() const { return data_; }
     bool shows(const Snapshot &data) const {
         return data && data_ == data;
     }

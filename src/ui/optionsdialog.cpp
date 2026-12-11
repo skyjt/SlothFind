@@ -243,7 +243,7 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     settingRow(general, "外观", "跟随系统明暗，也可固定为浅色或深色。", theme_);
     login_ = check(general, "登录时在后台启动 SlothFind", "登录桌面后在后台等待快捷键唤起。", autostart,
                    "loginStartup");
-    hide_ = check(general, "关闭窗口时隐藏到托盘", "保留目录快照，Ctrl+Q 可完全退出。",
+    hide_ = check(general, "关闭窗口时隐藏到托盘", "后台继续监听，Ctrl+Q 可完全退出。",
                   prefs.hideOnClose, "hideOnClose");
     geometry_ = check(general, "记住窗口大小和位置", "再次启动时在可用屏幕内恢复窗口。", prefs.geometry,
                       "rememberWindow");
@@ -348,7 +348,7 @@ void OptionsDialog::setSnapshot(const Snapshot &s) {
                               .arg(s->entries.size())
                               .arg(s->skipped)
                               .arg(s->checked.toString("HH:mm:ss"))
-                        : "等待目录快照");
+                        : "等待索引就绪");
 }
 void OptionsDialog::setScanState(bool scanning, bool paused) {
     pause_->setText(paused ? "继续扫描" : "暂停本次扫描");

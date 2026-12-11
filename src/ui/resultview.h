@@ -3,10 +3,12 @@
 #include <QTableView>
 
 namespace sf {
+class ResultModel;
 class ResultView final : public QTableView {
     Q_OBJECT
   public:
     explicit ResultView(QWidget *parent = nullptr);
+    void replaceLiveRows(ResultModel &model, Snapshot data, QVector<int> rows, const Search &order);
     void setHighlights(const QueryResult &query);
     const QStringList &terms(bool exact) const {
         return exact ? exact_ : folded_;

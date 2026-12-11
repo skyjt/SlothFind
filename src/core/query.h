@@ -21,6 +21,7 @@ struct QueryResult {
     bool cancelled = false;
 };
 QueryResult search(const Catalog &catalog, const Search &spec, const Cancel &cancel = {});
+bool resultBefore(const Entry &a, const Entry &b, const Search &order);
 bool sortRows(const Catalog &catalog, Order field, bool descending, QVector<int> &rows,
               const Cancel &cancel = {});
 QString errorMessage(const QueryResult &result);

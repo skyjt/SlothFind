@@ -528,6 +528,75 @@ class DesktopTest : public QObject {
         QVERIFY(other.exists());
         QVERIFY(file.exists());
     }
+    void liveSearchAndBackground() {
+        QTemporaryDir dir;
+        const auto root = dir.path();
+        QVERIFY(QDir(root).mkdir("skip"));
+        sf::Scope scope{QFile::encodeName(root), {QFile::encodeName(dir.filePath("skip"))}};
+        sf::MainWindow win(scope);
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        auto *badge = win.findChild<QToolButton *>("scopeStatus");
+        QTRY_COMPARE(badge->text(), QString("实时监听"));
+        edit->setText("报告");
+        auto names = [&] {
+            QStringList result;
+            for (int row = 0; row < table->model()->rowCount(); ++row)
+                result.append(table->model()->index(row, 0).data().toString());
+            return result;
+        };
+        auto put = [&](const QString &name, const QByteArray &content) {
+            QFile file(dir.filePath(name));
+            return file.open(QIODevice::WriteOnly) && file.write(content) == content.size();
+        };
+        auto selected = [&] {
+            const auto list = table->selectionModel()->selectedRows();
+            return list.isEmpty() ? QString() : list.first().data().toString();
+        };
+        QVERIFY(put("待命.txt", "x") && put("skip/排除报告", "x") && put(".隐藏报告", "x"));
+        QVERIFY(put("季度报告", "123"));
+        QTRY_COMPARE(names(), QStringList{"季度报告"});
+        auto *header = table->horizontalHeader();
+        QTest::mouseClick(header->viewport(), Qt::LeftButton, {},
+                          QPoint(header->sectionViewportPosition(2) + 8, header->height()/2));
+        dragDivider(header, 0, 205);
+        table->selectRow(0);
+        QCOMPARE(selected(), QString("季度报告"));
+        const auto widths = columnWidths(header);
+        QVERIFY(put("年度报告", "123456789"));
+        QTRY_COMPARE(names(), (QStringList{"年度报告", "季度报告"}));
+        QCOMPARE(selected(), QString("季度报告"));
+        QVERIFY(QFile::rename(dir.filePath("年度报告"), dir.filePath("已归档")));
+        QTRY_COMPARE(names(), QStringList{"季度报告"});
+        QCOMPARE(selected(), QString("季度报告"));
+        QVERIFY(QFile::rename(dir.filePath("待命.txt"), dir.filePath("临时报告")));
+        QTRY_COMPARE(names().size(), 2);
+        QVERIFY(QFile::remove(dir.filePath("临时报告")));
+        QTRY_COMPARE(names(), QStringList{"季度报告"});
+        QVERIFY(put(".保存中", "replacement"));
+        QVERIFY(::rename(QFile::encodeName(dir.filePath(".保存中")), QFile::encodeName(dir.filePath("季度报告"))) == 0);
+        QTRY_VERIFY(selected().isEmpty());
+        QCOMPARE(names(), QStringList{"季度报告"});
+        win.hide();
+        QVERIFY(QFile::remove(dir.filePath("季度报告")));
+        QVERIFY(QDir(root).mkdir("新目录") && put("新目录/后台报告", "background"));
+        QTRY_VERIFY(win.snapshot() && std::any_of(win.snapshot()->entries.cbegin(), win.snapshot()->entries.cend(),
+            [](const sf::Entry &e) { return e.name == "后台报告"; }));
+        win.presentSearch();
+        QTRY_COMPARE(names(), QStringList{"后台报告"});
+        QCOMPARE(edit->text(), QString("报告"));
+        QCOMPARE(columnWidths(header), widths);
+        QVERIFY(QDir(root).rename("新目录", "归档"));
+        QTRY_COMPARE(table->model()->index(0, 1).data().toString(), dir.filePath("归档"));
+        sf::Preferences prefs;
+        scope.excludes.append(QFile::encodeName(dir.filePath("归档")));
+        win.applyOptions(prefs, scope, false);
+        QCOMPARE(names().size(), 0);
+        QTRY_COMPARE(badge->text(), QString("实时监听"));
+        QVERIFY(put("归档/范围外报告", "x") && put("范围内报告", "yes"));
+        QTRY_COMPARE(names(), QStringList{"范围内报告"});
+    }
     void scopeRevocationDuringPausedScan() {
         QTemporaryDir dir;
         for (int i = 0; i < 100; ++i) {

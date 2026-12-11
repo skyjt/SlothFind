@@ -343,9 +343,29 @@ QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
     result.cancelled = !sortRows(c, spec.order, spec.descending, result.rows, cancel);
     return result;
 }
+namespace {
+int primaryOrder(const Entry &a, const Entry &b, Order field, bool descending) {
+    auto cmp = [](const auto &l, const auto &r) { return l < r ? -1 : r < l ? 1 : 0; };
+    int result = 0;
+    switch (field) {
+    case Order::Name: result = cmp(a.nameKey, b.nameKey); break;
+    case Order::Parent: result = cmp(a.parent, b.parent); break;
+    case Order::Modified: result = cmp(a.modified, b.modified); break;
+    case Order::Size:
+        if ((a.size < 0) != (b.size < 0))
+            return a.size >= 0 ? -1 : 1;
+        result = cmp(a.size, b.size);
+        break;
+    }
+    return descending ? -result : result;
+}
+}
+bool resultBefore(const Entry &a, const Entry &b, const Search &order) {
+    const int primary = primaryOrder(a, b, order.order, order.descending);
+    return primary ? primary < 0 : nameBefore(a, b);
+}
 bool sortRows(const Catalog &c, Order field, bool descending, QVector<int> &rows,
               const Cancel &cancel) {
-    auto cmp = [](const auto &a, const auto &b) { return a < b ? -1 : b < a ? 1 : 0; };
     // Throw only within this unpublished result, so an obsolete large sort can be abandoned.
     struct Obsolete {};
     unsigned comparisons = 0;
@@ -354,25 +374,9 @@ bool sortRows(const Catalog &c, Order field, bool descending, QVector<int> &rows
             if (!(++comparisons % 1024) && cancel && cancel())
                 throw Obsolete{};
             const auto &a = c.entries[left], &b = c.entries[right];
-            int order = 0;
-            switch (field) {
-            case Order::Name:
-                order = cmp(a.nameKey, b.nameKey);
-                break;
-            case Order::Parent:
-                order = cmp(a.parent, b.parent);
-                break;
-            case Order::Modified:
-                order = cmp(a.modified, b.modified);
-                break;
-            case Order::Size:
-                if ((a.size < 0) != (b.size < 0))
-                    return a.size >= 0;
-                order = cmp(a.size, b.size);
-                break;
-            }
+            const int order = primaryOrder(a, b, field, descending);
             if (order)
-                return descending ? order > 0 : order < 0;
+                return order < 0;
             return c.nameOrdered ? left < right : nameBefore(a, b);
         });
     } catch (const Obsolete &) {

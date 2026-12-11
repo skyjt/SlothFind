@@ -1,5 +1,6 @@
 #pragma once
 #include "desktop/actions.h"
+#include "core/liveindex.h"
 #include "ui/resultmodel.h"
 #include "ui/optionsdialog.h"
 #include <QFutureWatcher>
@@ -16,6 +17,7 @@ class QFrame;
 class QProgressBar;
 class QPushButton;
 class QToolButton;
+class QSocketNotifier;
 
 namespace sf {
 class ResultView;
@@ -38,7 +40,7 @@ class MainWindow : public QMainWindow {
     void applyOptions(const Preferences &next, Scope scope, bool resetWidths);
     void beginScan();
     bool scanning() const {
-        return scanRunning_ && scanning_ == scanSeq_ && !scope_.root.isEmpty();
+        return scanRunning_ && !liveUpdate_ && scanning_ == scanSeq_ && !scope_.root.isEmpty();
     }
     bool scanPaused() const {
         return paused_;
@@ -60,8 +62,12 @@ class MainWindow : public QMainWindow {
     void makeMenus();
     void chooseRoot();
     void setPersistentScope(Scope scope);
-    void launchScan();
-    void requestQuery(bool sortOnly = false);
+    void launchScan(bool live = false);
+    void disconnectWatcher();
+    void listenForChanges();
+    void readChanges();
+    void clearIndexView();
+    void requestQuery(bool sortOnly = false, bool indexChanged = false);
     void launchQuery();
     void scanFinished();
     void queryFinished();
@@ -94,6 +100,11 @@ class MainWindow : public QMainWindow {
     QFutureWatcher<Snapshot> scanWorker_;
     QFutureWatcher<QueryResult> queryWorker_;
     std::shared_ptr<ScanGate> scanGate_;
+    std::shared_ptr<LiveIndex> index_;
+    FileChanges changes_;
+    QSocketNotifier *notifier_ = nullptr;
+    QTimer changeTimer_, retryTimer_;
+    bool liveUpdate_ = false, refreshRows_ = false, retryDue_ = false;
     std::shared_ptr<std::atomic_bool> queryStop_;
     quint64 scanSeq_ = 0, scanning_ = 0, querySeq_ = 0, querying_ = 0, actionSeq_ = 0,
             clipboardSeq_ = 0;

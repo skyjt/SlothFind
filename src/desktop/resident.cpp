@@ -69,7 +69,7 @@ Resident::Resident(MainWindow &window)
         if (!QApplication::activeModalWidget())
             settingsDialog();
     });
-    trayMenu_.addAction("刷新目录快照", &window_, &MainWindow::beginScan);
+    trayMenu_.addAction("重新校验目录", &window_, &MainWindow::beginScan);
     auto *pause = trayMenu_.addAction("暂停本次扫描", &window_, &MainWindow::toggleScanPause);
     connect(&trayMenu_, &QMenu::aboutToShow, this, [this, pause] {
         pause->setEnabled(window_.scanning());

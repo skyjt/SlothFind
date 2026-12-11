@@ -4,6 +4,7 @@
 #include "ui/resultview.h"
 #include "ui/dialogs.h"
 #include <QDrag>
+#include <QSocketNotifier>
 #include <QFrame>
 #include <QProgressBar>
 #include <QMutex>
@@ -344,6 +345,19 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++clipboardSeq_; });
     connect(&scanWorker_, &QFutureWatcher<Snapshot>::finished, this, &MainWindow::scanFinished);
     connect(&queryWorker_, &QFutureWatcher<QueryResult>::finished, this, &MainWindow::queryFinished);
+    changeTimer_.setSingleShot(true);
+    changeTimer_.setInterval(35);
+    connect(&changeTimer_, &QTimer::timeout, this, [this] {
+        if (!changes_.empty() && index_ && !scanRunning_)
+            launchScan(true);
+    });
+    retryTimer_.setInterval(15000);
+    connect(&retryTimer_, &QTimer::timeout, this, [this] {
+        if (scanRunning_)
+            retryDue_ = true;
+        else
+            beginScan();
+    });
     queryTimer_.setInterval(prefs_.delay);
     queryTimer_.setSingleShot(true);
     connect(&queryTimer_, &QTimer::timeout, this, &MainWindow::launchQuery);
@@ -368,6 +382,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
         QTimer::singleShot(0, this, &MainWindow::beginScan);
 }
 MainWindow::~MainWindow() {
+    disconnectWatcher();
     saveGeometryIfEnabled();
     if (scanGate_)
         scanGate_->cancel();
@@ -484,7 +499,7 @@ void MainWindow::makeMenus() {
         "选项…", this, [this] { emit optionsRequested(OptionsDialog::General); },
         QKeySequence("Ctrl+P"));
     tools->addAction("快捷键与后台…", this, &MainWindow::shortcutSettingsRequested);
-    tools->addAction("刷新目录快照", this, &MainWindow::beginScan, QKeySequence(Qt::Key_F5));
+    tools->addAction("重新校验目录", this, &MainWindow::beginScan, QKeySequence(Qt::Key_F5));
     tools->addAction("查看覆盖范围", this, &MainWindow::showCoverage);
     menuBar()->addMenu("帮助")->addAction(
         "查询语法速查", this, [this] { syntaxDialog(this); }, QKeySequence(Qt::Key_F1));
@@ -563,18 +578,21 @@ void MainWindow::chooseRoot() {
         setPersistentScope(*chosen);
     }
 }
-void MainWindow::beginScan() {
-    ++scanSeq_;
+void MainWindow::disconnectWatcher() {
+    if (notifier_) {
+        notifier_->setEnabled(false);
+        notifier_->deleteLater();
+        notifier_ = nullptr;
+    }
+}
+void MainWindow::clearIndexView() {
     ++querySeq_;
     ++actionSeq_;
-    paused_ = false;
-    if (scanGate_)
-        scanGate_->cancel();
     if (queryStop_)
         queryStop_->store(true);
     snapshot_.reset();
     previousOrder_.reset();
-    sortOnly_ = false;
+    refreshRows_ = sortOnly_ = false;
     enterWhenReady_ = false;
     error_.clear();
     message_->clear();
@@ -582,19 +600,75 @@ void MainWindow::beginScan() {
     pending_ = false;
     queryTimer_.stop();
     banner_->hide();
+}
+void MainWindow::beginScan() {
+    ++scanSeq_;
+    paused_ = false;
+    if (scanGate_)
+        scanGate_->cancel();
+    disconnectWatcher();
+    changeTimer_.stop();
+    retryTimer_.stop();
+    retryDue_ = false;
+    changes_ = {};
+    index_.reset();
+    clearIndexView();
     if (!scope_.root.isEmpty() && !scanRunning_)
         launchScan();
     emit snapshotChanged();
     status();
 }
-void MainWindow::launchScan() {
+void MainWindow::launchScan(bool live) {
+    disconnectWatcher();
     scanRunning_ = true;
     scanning_ = scanSeq_;
-    auto scope = scope_;
+    liveUpdate_ = live;
+    if (!live)
+        index_ = std::make_shared<LiveIndex>(scope_);
+    auto index = index_;
+    FileChanges batch;
+    std::swap(changes_, batch);
     scanGate_ = std::make_shared<ScanGate>();
     auto gate = scanGate_;
-    scanWorker_.setFuture(QtConcurrent::run(
-        [scope, gate] { return scan(scope, [gate] { return gate->checkpoint(); }); }));
+    scanWorker_.setFuture(QtConcurrent::run([index, gate, batch, live] {
+        const auto cancel = [gate] { return gate->checkpoint(); };
+        return live ? index->update(batch, cancel) : index->refresh(cancel);
+    }));
+}
+void MainWindow::listenForChanges() {
+    const int fd = index_->descriptor();
+    if (fd >= 0) {
+        notifier_ = new QSocketNotifier(fd, QSocketNotifier::Read, this);
+        connect(notifier_, &QSocketNotifier::activated, this, &MainWindow::readChanges);
+    }
+    if (!snapshot_->watchError.isEmpty() || snapshot_->skipped) {
+        if (!retryTimer_.isActive())
+            retryTimer_.start();
+    } else {
+        retryTimer_.stop();
+    }
+}
+void MainWindow::readChanges() {
+    if (!index_ || !notifier_ || scanRunning_)
+        return;
+    index_->drain(changes_);
+    if (changes_.rebuild) {
+        beginScan();
+        return;
+    }
+    if (changes_.empty())
+        return;
+    // Withdraw old paths immediately if a previously visible directory may have moved or lost access.
+    if (snapshot_)
+        for (const auto &path : changes_.subtrees)
+            if (snapshot_->directories.contains(path) || snapshot_->rootIds.contains(path)) {
+                clearIndexView();
+                emit snapshotChanged();
+                status();
+                break;
+            }
+    if (!changeTimer_.isActive())
+        changeTimer_.start();
 }
 void MainWindow::toggleScanPause() {
     if (!scanning() || !scanGate_)
@@ -615,15 +689,22 @@ void MainWindow::scanFinished() {
         emit snapshotChanged();
         return;
     }
+    if (retryDue_) {
+        beginScan();
+        return;
+    }
     if (view->cancelled)
         return;
+    const bool keepRows = liveUpdate_ && snapshot_ && view->available && !view->skipped;
     snapshot_ = std::move(view);
+    listenForChanges();
     emit snapshotChanged();
     const bool enter = enterWhenReady_;
-    requestQuery();
+    requestQuery(false, keepRows);
     enterWhenReady_ = enter;
 }
-void MainWindow::requestQuery(bool sortOnly) {
+void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
+    refreshRows_ = indexChanged && isVisible() && bool(model_->snapshot());
     sortOnly_ = sortOnly && error_.isEmpty() && model_->shows(snapshot_);
     ++querySeq_;
     ++actionSeq_;
@@ -633,12 +714,17 @@ void MainWindow::requestQuery(bool sortOnly) {
         queryStop_->store(true);
     if (!sortOnly_) {
         previousOrder_.reset();
-        model_->replace({}, {});
+        if (!refreshRows_)
+            model_->replace({}, {});
     }
-    error_.clear();
-    message_->clear();
-    banner_->hide();
-    feedbackTimer_.stop();
+    if (!refreshRows_) {
+        error_.clear();
+        message_->clear();
+        banner_->hide();
+        feedbackTimer_.stop();
+    } else {
+        retryReveal_->hide();
+    }
     status();
     if (snapshot_ && isVisible())
         queryTimer_.start();
@@ -706,18 +792,23 @@ void MainWindow::displayQuery(QueryResult result) {
             table_->scrollTo(anchor, QAbstractItemView::PositionAtTop);
     } else {
         table_->setHighlights(result);
-        model_->replace(snapshot_, std::move(result.rows));
+        if (refreshRows_)
+            table_->replaceLiveRows(*model_, snapshot_, std::move(result.rows), spec_);
+        else
+            model_->replace(snapshot_, std::move(result.rows));
+        refreshRows_ = false;
     }
     visibleField_ = spec_.order;
     visibleDescending_ = spec_.descending;
-    message_->setText(error_);
+    if (!banner_->isVisible() || !error_.isEmpty())
+        message_->setText(error_);
     status();
     if (enterWhenReady_)
         activateFirst();
     enterWhenReady_ = false;
 }
 void MainWindow::activateFirst() {
-    if (pending_ || scanRunning_) {
+    if (pending_ || scanning()) {
         enterWhenReady_ = true;
         return;
     }
@@ -753,7 +844,7 @@ void MainWindow::status() {
     coverage_->setToolTip(shownRoot(scope_));
     coverage_->setText(coverage);
     const bool dark = palette().base().color().lightness() < 128;
-    const auto color = (!snapshot_ || scanRunning_ || !snapshot_->skipped) ? palette().link().color()
+    const auto color = (!snapshot_ || scanning() || (!snapshot_->skipped && snapshot_->watchError.isEmpty())) ? palette().link().color()
                        : !snapshot_->available ? QColor(dark ? "#ffa4b0" : "#a12c3b")
                                                : QColor(dark ? "#ecc275" : "#805515");
     if (coverage_->property("dot") != color) {
@@ -779,7 +870,7 @@ void MainWindow::status() {
         action = "继续扫描";
     } else if (scanning()) {
         title = "正在读取目录";
-        detail = "正在建立本次查找的目录快照。";
+        detail = "正在建立索引和目录监听。";
     } else if (scope_.root.isEmpty()) {
         title = "选择查找范围";
         detail = "选择一个或多个本地目录后，即可按名称查找文件。";
@@ -798,7 +889,7 @@ void MainWindow::status() {
         action = "查看覆盖详情";
     } else if (edit_->text().isEmpty() && type_->currentIndex() == 0) {
         title = "目录中暂无可显示的项目";
-        detail = "新增文件后按 F5 刷新。";
+        detail = "新建文件后，结果会自动更新。";
     } else {
         title = "没有找到匹配项";
         detail = "试试更短的关键词，或清除当前筛选。";
@@ -820,7 +911,9 @@ QString MainWindow::coverageStatus() const {
         return "等待校验";
     if (!snapshot_->available)
         return "目录不可用";
-    return snapshot_->skipped ? "部分覆盖" : "目录快照";
+    if (snapshot_->skipped)
+        return "部分覆盖";
+    return snapshot_->watchError.isEmpty() ? "实时监听" : "定期校验";
 }
 void MainWindow::updateSearchFrame() {
     updateStyleFlag(searchFrame_, "focused", edit_->hasFocus());
@@ -902,7 +995,7 @@ void MainWindow::showCoverage() {
     }
 }
 void MainWindow::execute(Action action, QVector<int> ids) {
-    if (!snapshot_)
+    if (!model_->shows(snapshot_))
         return;
     if (ids.isEmpty()) {
         auto indexes = table_->selectionModel()->selectedRows();
