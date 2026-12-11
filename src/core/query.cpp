@@ -368,52 +368,6 @@ QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
     result.cancelled = !sortRows(c, spec.order, spec.descending, result.rows, cancel);
     return result;
 }
-namespace {
-int primaryOrder(const Entry &a, const Entry &b, Order field, bool descending) {
-    auto cmp = [](const auto &l, const auto &r) { return l < r ? -1 : r < l ? 1 : 0; };
-    int result = 0;
-    switch (field) {
-    case Order::Name:
-        result = cmp(a.nameKey(), b.nameKey());
-        break;
-    case Order::Parent:
-        result = cmp(a.parent(), b.parent());
-        break;
-    case Order::Modified: result = cmp(a.modified, b.modified); break;
-    case Order::Size:
-        if ((a.size < 0) != (b.size < 0))
-            return a.size >= 0 ? -1 : 1;
-        result = cmp(a.size, b.size);
-        break;
-    }
-    return descending ? -result : result;
-}
-}
-bool resultBefore(const Entry &a, const Entry &b, const Search &order) {
-    const int primary = primaryOrder(a, b, order.order, order.descending);
-    return primary ? primary < 0 : nameBefore(a, b);
-}
-bool sortRows(const Catalog &c, Order field, bool descending, QVector<int> &rows,
-              const Cancel &cancel) {
-    // Throw only within this unpublished result, so an obsolete large sort can be abandoned.
-    struct Obsolete {};
-    unsigned comparisons = 0;
-    try {
-        std::sort(rows.begin(), rows.end(), [&](int left, int right) {
-            if (!(++comparisons % 1024) && cancel && cancel())
-                throw Obsolete{};
-            const auto &a = c.entries[left], &b = c.entries[right];
-            const int order = primaryOrder(a, b, field, descending);
-            if (order)
-                return order < 0;
-            return c.nameOrdered ? left < right : nameBefore(a, b);
-        });
-    } catch (const Obsolete &) {
-        rows.clear();
-        return false;
-    }
-    return true;
-}
 QString errorMessage(const QueryResult &r) {
     static const QHash<QString, QString> errors = {{"E_QUOTE", "双引号未闭合"},
                                                    {"E_OPERAND", "缺少搜索词或表达式过深"},

@@ -49,6 +49,48 @@ class CoreTest : public QObject {
         QVERIFY(snap->available);
         QCOMPARE(snap->skipped, 0);
     }
+    void denseListOrders() {
+        sf::Catalog catalog;
+        auto &entries = catalog.entries.building();
+        for (int dir = 0; dir < 41; ++dir) {
+            sf::DirectoryEntries parent("/p" + QByteArray::number(dir));
+            for (int i = 0; i < 150; ++i) {
+                const auto spelling = i % 2 ? "Straße" : "STRASSE";
+                const qint64 size = i % 7 ? (qint64(i % 3) << 54) : -1;
+                const qint64 time = i % 2 ? -34359738368LL : 34359738368LL;
+                entries.append(parent.make(QByteArray(spelling) + QByteArray::number(i / 2),
+                                           {}, size, time + dir % 8));
+            }
+        }
+        std::sort(entries.begin(), entries.end(), sf::nameBefore);
+        catalog.nameOrdered = true;
+        QVector<int> input;
+        for (int i = entries.size()-1; i >= 0; --i)
+            if (i % 6)
+                input.append(i);
+        for (auto field : {sf::Order::Name, sf::Order::Parent, sf::Order::Size, sf::Order::Modified}) {
+            for (bool desc : {false, true}) {
+                sf::Search order;
+                order.order = field;
+                order.descending = desc;
+                auto expected = input, actual = input;
+                std::sort(expected.begin(), expected.end(), [&](int a, int b) {
+                    return sf::resultBefore(entries[a], entries[b], order);
+                });
+                QVERIFY(sf::sortRows(catalog, field, desc, actual));
+                QCOMPARE(actual, expected);
+                QVERIFY(sf::reverseRows(catalog, field, actual));
+                order.descending = !desc;
+                std::sort(expected.begin(), expected.end(), [&](int a, int b) {
+                    return sf::resultBefore(entries[a], entries[b], order);
+                });
+                QCOMPARE(actual, expected);
+            }
+        }
+        int checks = 0;
+        QVERIFY(!sf::sortRows(catalog, sf::Order::Size, true, input, [&] { return ++checks > 4; }));
+        QVERIFY(input.isEmpty());
+    }
     void grammar() {
         const QSet<QByteArray> pdf = {"A/年度报告.pdf", "B/年度报告.pdf"};
         QCOMPARE(paths("报告 年度 | 季度 !草稿"), pdf);

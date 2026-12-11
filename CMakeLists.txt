@@ -23,7 +23,7 @@ pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0)
 pkg_check_modules(SQLITE REQUIRED IMPORTED_TARGET sqlite3>=3.8.2)
 pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-keysyms)
 
-add_library(slothfind_core STATIC src/core/namecolumn.cpp src/core/indexcache.cpp src/core/catalog.cpp src/core/entries.cpp src/core/liveindex.cpp src/core/query.cpp)
+add_library(slothfind_core STATIC src/core/namecolumn.cpp src/core/indexcache.cpp src/core/catalog.cpp src/core/resultsort.cpp src/core/entries.cpp src/core/liveindex.cpp src/core/query.cpp)
 target_include_directories(slothfind_core PUBLIC src)
 target_link_libraries(slothfind_core PUBLIC Qt5::Core PRIVATE PkgConfig::GLIB PkgConfig::SQLITE)
 add_executable(slothfind-cli src/cli.cpp)

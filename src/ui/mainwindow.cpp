@@ -902,14 +902,16 @@ void MainWindow::launchQuery() {
     queryStop_ = std::make_shared<std::atomic_bool>(false);
     auto stop = queryStop_;
     const bool reorder = sortOnly_;
+    const bool reverse = reorder && visibleField_ == spec.order;
     auto rows = reorder ? model_->rows() : QVector<int>{};
-    queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, rows]() mutable {
+    queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, rows]() mutable {
         const auto cancelled = [stop] { return stop->load(); };
         if (!reorder)
             return search(*data, spec, cancelled);
         QueryResult result;
         result.rows.swap(rows);
-        result.cancelled = !sortRows(*data, spec.order, spec.descending, result.rows, cancelled);
+        result.cancelled = reverse ? !reverseRows(*data, spec.order, result.rows, cancelled)
+                                   : !sortRows(*data, spec.order, spec.descending, result.rows, cancelled);
         return result;
     }));
 }

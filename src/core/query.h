@@ -24,5 +24,7 @@ QueryResult search(const Catalog &catalog, const Search &spec, const Cancel &can
 bool resultBefore(const Entry &a, const Entry &b, const Search &order);
 bool sortRows(const Catalog &catalog, Order field, bool descending, QVector<int> &rows,
               const Cancel &cancel = {});
+// Toggle an already sorted column, retaining ascending name ties and keeping unknown sizes last.
+bool reverseRows(const Catalog &catalog, Order field, QVector<int> &rows, const Cancel &cancel = {});
 QString errorMessage(const QueryResult &result);
 } // namespace sf
