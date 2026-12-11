@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/entries.h"
 #include <QByteArray>
 #include <QDateTime>
 #include <QStringList>
@@ -11,7 +12,6 @@
 #include <sys/stat.h>
 
 namespace sf {
-using Cancel = std::function<bool()>;
 class IndexWatcher;
 struct FileChanges;
 struct Scope {
@@ -21,33 +21,11 @@ struct Scope {
     QVector<QByteArray> paths() const;
     void setPaths(QVector<QByteArray> paths);
 };
-struct Identity {
-    quint64 device = 0;
-    quint64 inode = 0;
-    quint32 mode = 0;
-    qint64 changeSec = 0;
-    long changeNs = 0;
-};
-struct Entry {
-    QByteArray path;
-    QString name;
-    QString parent;
-    QString nameKey;
-    Identity id;
-    qint64 size = -1;
-    qint64 modified = 0;
-    bool directory() const {
-        return S_ISDIR(id.mode);
-    }
-    bool link() const {
-        return S_ISLNK(id.mode);
-    }
-};
 struct Catalog {
     Scope scope;
     QHash<QByteArray, Identity> rootIds;
     QDateTime checked;
-    QVector<Entry> entries;
+    EntryList entries;
     QHash<QByteArray, Identity> directories;
     QSet<QByteArray> hardLinks;
     QStringList issues;

@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
         return 2;
     }
     sf::Catalog catalog;
-    catalog.entries.reserve(count);
+    catalog.entries.building().reserve(count);
     const QString parent = "/home/qa/文档/基准";
     for (int i = 0; i < count; ++i) {
         sf::Entry e;
@@ -25,7 +25,7 @@ int main(int argc, char **argv) {
         e.path = (parent + '/' + e.name).toUtf8();
         e.size = i % 10000;
         e.id.mode = (i % 20 == 19 ? S_IFDIR : S_IFREG) | 0644;
-        catalog.entries.append(std::move(e));
+        catalog.entries.building().append(std::move(e));
     }
     catalog.nameOrdered = true;
     for (const QString &term : QStringList{"报告", "未收录", ""}) {

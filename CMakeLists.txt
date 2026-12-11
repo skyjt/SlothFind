@@ -22,7 +22,7 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(GLIB REQUIRED IMPORTED_TARGET glib-2.0)
 pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb xcb-keysyms)
 
-add_library(slothfind_core STATIC src/core/catalog.cpp src/core/liveindex.cpp src/core/query.cpp)
+add_library(slothfind_core STATIC src/core/catalog.cpp src/core/entries.cpp src/core/liveindex.cpp src/core/query.cpp)
 target_include_directories(slothfind_core PUBLIC src)
 target_link_libraries(slothfind_core PUBLIC Qt5::Core PRIVATE PkgConfig::GLIB)
 add_executable(slothfind-cli src/cli.cpp)

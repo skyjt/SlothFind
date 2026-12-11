@@ -85,6 +85,14 @@ void updateStyleFlag(QWidget *widget, const char *name, bool value) {
     widget->style()->polish(widget);
     widget->update();
 }
+bool changedDirectory(const FileChanges &changes, const Snapshot &snapshot) {
+    if (!snapshot)
+        return false;
+    for (const auto &path : changes.subtrees)
+        if (snapshot->directories.contains(path) || snapshot->rootIds.contains(path))
+            return true;
+    return false;
+}
 QIcon statusDot(const QColor &color) {
     QPixmap pix(20, 20);
     pix.setDevicePixelRatio(2);
@@ -659,14 +667,11 @@ void MainWindow::readChanges() {
     if (changes_.empty())
         return;
     // Withdraw old paths immediately if a previously visible directory may have moved or lost access.
-    if (snapshot_)
-        for (const auto &path : changes_.subtrees)
-            if (snapshot_->directories.contains(path) || snapshot_->rootIds.contains(path)) {
-                clearIndexView();
-                emit snapshotChanged();
-                status();
-                break;
-            }
+    if (changedDirectory(changes_, snapshot_)) {
+        clearIndexView();
+        emit snapshotChanged();
+        status();
+    }
     if (!changeTimer_.isActive())
         changeTimer_.start();
 }
@@ -695,6 +700,21 @@ void MainWindow::scanFinished() {
     }
     if (view->cancelled)
         return;
+    // Events queued during a scan can already invalidate the scope we were about to publish.
+    index_->drain(changes_);
+    if (changes_.rebuild) {
+        beginScan();
+        return;
+    }
+    if (changedDirectory(changes_, view)) {
+        clearIndexView();
+        launchScan(true);
+        emit snapshotChanged();
+        status();
+        return;
+    }
+    if (!changes_.empty())
+        changeTimer_.start();
     const bool keepRows = liveUpdate_ && snapshot_ && view->available && !view->skipped;
     snapshot_ = std::move(view);
     listenForChanges();

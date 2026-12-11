@@ -42,8 +42,8 @@ Architecture: amd64
 Maintainer: SlothFind project
 Depends: $deps, xdg-utils
 Description: SlothFind local file name search (development build)
- Native Qt 5 desktop application and command-line search for a selected
- directory snapshot. Built for UOS 20 amd64 compatibility evaluation.
+ Native Qt 5 desktop application with live local directory indexing and
+ command-line search. Built for UOS 20 amd64 compatibility evaluation.
 CONTROL
 chmod 0755 "$pkg/DEBIAN"
 if [ -n "$(find "$pkg" -perm /022 -print -quit)" ]; then

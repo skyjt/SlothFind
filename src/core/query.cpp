@@ -311,12 +311,13 @@ QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
     const bool single = code.size() == 1 && code.first().op.isNull();
     if (code.isEmpty() && spec.type == Type::All)
         result.rows.reserve(c.entries.size());
-    for (int i = 0; i < c.entries.size(); ++i) {
+    auto entry = c.entries.cbegin();
+    for (int i = 0; entry != c.entries.cend(); ++i, ++entry) {
         if (!(i % 128) && cancel && cancel()) {
             result.cancelled = true;
             return result;
         }
-        const auto &e = c.entries[i];
+        const auto &e = *entry;
         if (spec.type != Type::All && !matchesType(e, spec.type))
             continue;
         if (code.isEmpty() || single) {

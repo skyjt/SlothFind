@@ -143,7 +143,7 @@ void readChild(Catalog &c, int fd, const QByteArray &base, const QString &parent
     if (!S_ISDIR(st.st_mode) && st.st_nlink > 1)
         c.hardLinks.insert(path);
     QString shown = displayPath(name);
-    c.entries.append({path, shown, parent, folded(shown), identity(st),
+    c.entries.building().append({path, shown, parent, folded(shown), identity(st),
                       S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec});
     if (!descend || !S_ISDIR(st.st_mode) || path == c.scope.root || c.scope.extraRoots.contains(path))
         return;
@@ -263,7 +263,7 @@ void sortEntries(Catalog &c, const Cancel &cancel) {
         struct CancelSort {};
         unsigned comparisons = 0;
         try {
-            std::sort(c.entries.begin(), c.entries.end(), [&](const Entry &a, const Entry &b) {
+            std::sort(c.entries.building().begin(), c.entries.building().end(), [&](const Entry &a, const Entry &b) {
                 if (!(++comparisons % 1024) && cancel && cancel())
                     throw CancelSort{};
                 return nameBefore(a, b);
@@ -461,6 +461,14 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
     sortEntries(delta, cancel);
     if (delta.cancelled)
         return std::make_shared<Catalog>(std::move(delta));
+    next->checked = QDateTime::currentDateTime();
+    next->watchCount = watcher.count();
+    next->watchError = watcher.error();
+    if (branches.isEmpty()) {
+        replaced.unite(metadata);
+        next->entries = old.entries.updated(replaced, delta.entries.building(), cancel, next->cancelled);
+        return next;
+    }
     QVector<Entry> merged;
     merged.reserve(old.entries.size() + delta.entries.size());
     auto added = delta.entries.cbegin();
@@ -479,10 +487,8 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
     }
     for (; added != delta.entries.cend(); ++added)
         merged.append(*added);
-    next->entries.swap(merged);
-    next->checked = QDateTime::currentDateTime();
-    next->watchCount = watcher.count();
-    next->watchError = watcher.error();
+    next->entries = {};
+    next->entries.building().swap(merged);
     return next;
 }
 
