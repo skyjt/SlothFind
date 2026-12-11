@@ -25,12 +25,12 @@ double now() {
 }
 int main(int argc, char **argv) {
     sfbench::FrameApplication app(argc, argv);
-    if (argc != 5) {
-        std::fprintf(stderr, "Usage: slothfind-watch-bench ROOT OUTPUT_DIRECTORY PRODUCER SECONDS\n");
+    const bool directoriesOnly = argc == 3 && QByteArray(argv[2]) == "--directories-only";
+    if (!directoriesOnly && argc != 5) {
+        std::fprintf(stderr, "Usage: slothfind-watch-bench ROOT OUTPUT_DIRECTORY PRODUCER SECONDS\n       slothfind-watch-bench ROOT --directories-only\n");
         return 2;
     }
-    const QDir root(QString::fromLocal8Bit(argv[1])), out(QString::fromLocal8Bit(argv[2]));
-    const QString script = QString::fromLocal8Bit(argv[3]), duration = QString::fromLatin1(argv[4]);
+    const QDir root(QString::fromLocal8Bit(argv[1]));
     const QString stable = root.filePath("财务/年度报告.txt");
     sf::MainWindow window({QFile::encodeName(root.path()), {}});
     window.presentSearch();
@@ -49,10 +49,24 @@ int main(int argc, char **argv) {
         return window.coverageStatus() == "实时监听" && model->shows(window.snapshot());
     };
     require(sfbench::waitFor([&] { return steady() && model->rowCount() == 2; }, 180000), "initial results");
-    require(window.snapshot()->entries.size() == 1000000, "one million entries");
+    if (!directoriesOnly)
+        require(window.snapshot()->entries.size() == 1000000, "one million entries");
+    const auto project = QFile::encodeName(root.filePath("项目资料"));
+    int branchEntries = 0;
+    for (const auto &entry : window.snapshot()->entries)
+        if (sf::within(entry.path(), project))
+            ++branchEntries;
+    require(branchEntries == 100000, "100,000 entries in moving directory");
     QDesktopServices::setUrlHandler("file", &app, "recordOpen");
     table->selectRow(pathRow(stable));
-    header->resizeSection(0, 317);
+    const int before = header->sectionSize(0);
+    const QPoint divider(before - 1, header->height() / 2), end(316, divider.y());
+    auto *surface = header->viewport();
+    QTest::mousePress(surface, Qt::LeftButton, {}, divider);
+    QMouseEvent drag(QEvent::MouseMove, end, surface->mapToGlobal(end), Qt::NoButton, Qt::LeftButton, {});
+    QApplication::sendEvent(surface, &drag);
+    QTest::mouseRelease(surface, Qt::LeftButton, {}, end);
+    require(header->sectionSize(0) == 317, "manual column drag");
     const auto source = root.filePath("项目资料"), renamed = root.filePath("归档项目");
     const auto outside = QFileInfo(root.path()).dir().filePath("移出范围的项目");
     for (const auto &move : {qMakePair(source, renamed), qMakePair(renamed, outside)}) {
@@ -60,7 +74,6 @@ int main(int argc, char **argv) {
         bool revoked = false;
         double withdrawn = 0, start = now();
         const auto observe = QObject::connect(&window, &sf::MainWindow::snapshotChanged, [&] {
-            std::fprintf(stderr, "change state=%s rows=%d sel=%d\n",qPrintable(window.coverageStatus()),model->rowCount(),table->selectionModel()->selectedRows().size());
             if (revoked || window.coverageStatus() != "校验中")
                 return;
             revoked = true;
@@ -75,7 +88,9 @@ int main(int argc, char **argv) {
         require(QDir().rename(move.first, move.second), "rename directory");
         if (!sfbench::waitFor([&] { return !app.opened.isEmpty(); }, 7000))
             qFatal("Open failed: revoked=%d state=%s feedback=%s",int(revoked),qPrintable(window.coverageStatus()),qPrintable(window.findChild<QLabel *>("feedback")->text()));
-        require(revoked && app.opened.first().toLocalFile()==stable, "opened unrelated file");
+        const double opened = now();
+        require(revoked && app.opened.first().toLocalFile() == stable, "opened unrelated file");
+        require(window.coverageStatus() == "校验中", "open completed before local reconciliation");
         const bool included = move.second == renamed;
         require(sfbench::waitFor([&] {
             return steady() && model->rowCount()==(included ? 2 : 1) &&
@@ -84,12 +99,16 @@ int main(int argc, char **argv) {
         require(table->selectionModel()->isRowSelected(pathRow(stable), {}) && header->sectionSize(0)==317,
                 "selection and width after reconciliation");
         QObject::disconnect(observe);
-        std::printf("directory %s withdraw_ms=%.2f converge_ms=%.2f open=1 selection=1 width=317\n",
-                    included ? "rename" : "move_out", (withdrawn-start)*1000, (now()-start)*1000);
+        std::printf("directory %s withdraw_ms=%.2f open_ms=%.2f converge_ms=%.2f entries=100000 selection=1 width=317\n",
+                    included ? "rename" : "move_out", (withdrawn-start)*1000, (opened-start)*1000, (now()-start)*1000);
         std::fflush(stdout);
     }
     require(QDir().rename(outside, source), "restore test subtree");
     require(sfbench::waitFor([&] { return steady() && model->rowCount()==2; }, 30000), "moved in");
+    if (directoriesOnly)
+        return 0;
+    const QDir out(QString::fromLocal8Bit(argv[2]));
+    const QString script = QString::fromLocal8Bit(argv[3]), duration = QString::fromLatin1(argv[4]);
     const auto extractDir = root.filePath("dev10-extracted");
     require(QDir().mkdir(extractDir), "create extraction destination");
     require(sfbench::waitFor([&] { return steady() && window.snapshot()->directories.contains(QFile::encodeName(extractDir)); }, 30000),

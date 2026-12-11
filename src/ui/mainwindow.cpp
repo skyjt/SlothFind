@@ -339,13 +339,16 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
         spec_.type = Type(i);
         requestQuery();
     });
-    connect(head, &QHeaderView::sectionClicked, this, [this, head](int i) {
+    const auto sortColumn = [this, head](int i) {
         spec_.descending = spec_.order == Order(i) ? !spec_.descending : (i >= int(Order::Size));
         spec_.order = Order(i);
         head->setSortIndicator(i, spec_.descending ? Qt::DescendingOrder : Qt::AscendingOrder);
         model_->showSort(i, spec_.descending);
         requestQuery(true);
-    });
+    };
+    connect(head, &QHeaderView::sectionClicked, this, sortColumn);
+    // Qt delivers a fast second click on a label as sectionDoubleClicked. Divider gestures are separate.
+    connect(head, &QHeaderView::sectionDoubleClicked, this, sortColumn);
     connect(table_, &QTableView::doubleClicked, this, [this] { execute(Action::Open); });
     connect(table_, &QWidget::customContextMenuRequested, this, &MainWindow::contextMenu);
     connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {

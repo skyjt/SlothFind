@@ -259,6 +259,27 @@ class DesktopTest : public QObject {
                                 .arg(view->rowHeight(0))
                                 .arg(view->fontMetrics().height())));
     }
+    void rapidHeaderClicksCountBothPresses() {
+        QTemporaryDir dir;
+        for (int i = 0; i < 3; ++i) {
+            QFile f(dir.filePath(QString::number(i)));
+            QVERIFY(f.open(QIODevice::WriteOnly));
+            f.write(QByteArray(i + 1, 'x'));
+        }
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        auto *header = table->horizontalHeader();
+        auto *surface = header->viewport();
+        QTRY_COMPARE(table->model()->rowCount(), 3);
+        const QPoint label(header->sectionViewportPosition(2) + 15, header->height() / 2);
+        QTest::mouseClick(surface, Qt::LeftButton, {}, label);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
+        QTest::mouseDClick(surface, Qt::LeftButton, {}, label);
+        QTest::mouseRelease(surface, Qt::LeftButton, {}, label);
+        QCOMPARE(header->sortIndicatorOrder(), Qt::AscendingOrder);
+        QTRY_COMPARE(table->model()->index(0, 0).data().toString(), QString("0"));
+    }
     void residentSettingsAndClose() {
         QTemporaryDir d;
         sf::MainWindow win({QFile::encodeName(d.path()), {}});
