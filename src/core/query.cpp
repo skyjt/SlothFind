@@ -99,6 +99,7 @@ class Parser {
     QueryResult &out;
     QVector<Token> tokens;
     QVector<Instruction> code;
+    bool positive = true;
     int at = 0;
     void fail(const char *err, int pos) {
         if (out.error.isEmpty()) {
@@ -179,7 +180,9 @@ class Parser {
         }
         Token t = tokens[at++];
         if (t.op == '!') {
+            positive = !positive;
             unary(depth + 1);
+            positive = !positive;
             code.append(Instruction{'!', {}});
             return;
         }
@@ -277,6 +280,14 @@ class Parser {
         }
         if (!literal.isEmpty())
             parts.append(Part{{}, normalized(literal, exact)});
+        if (positive && role != "path") {
+            auto &terms = exact ? out.exactLiterals : out.literals;
+            for (const auto &part : parts)
+                if (!part.literal.isEmpty() && !terms.contains(part.literal))
+                    terms.append(part.literal);
+        }
+        if (role.isEmpty() && !path && !exact && !wildcard)
+            return [needle](const Entry &e) { return e.nameKey.contains(needle); };
         return [role, exact, path, needle, parts, wildcard](const Entry &e) {
             if ((role == "file" && e.directory()) || (role == "folder" && !e.directory()))
                 return false;
@@ -297,14 +308,22 @@ QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
         return result;
     QVector<char> stack;
     stack.reserve(code.size());
+    const bool single = code.size() == 1 && code.first().op.isNull();
+    if (code.isEmpty() && spec.type == Type::All)
+        result.rows.reserve(c.entries.size());
     for (int i = 0; i < c.entries.size(); ++i) {
         if (!(i % 128) && cancel && cancel()) {
             result.cancelled = true;
             return result;
         }
         const auto &e = c.entries[i];
-        if (!matchesType(e, spec.type))
+        if (spec.type != Type::All && !matchesType(e, spec.type))
             continue;
+        if (code.isEmpty() || single) {
+            if (code.isEmpty() || code.first().test(e))
+                result.rows.append(i);
+            continue;
+        }
         stack.clear();
         for (const auto &ins : code) {
             if (ins.op.isNull())
@@ -316,7 +335,7 @@ QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
                 stack.last() = ins.op == '|' ? (stack.last() || b) : (stack.last() && b);
             }
         }
-        if (stack.isEmpty() || stack.last())
+        if (stack.last())
             result.rows.append(i);
     }
     if (c.nameOrdered && spec.order == Order::Name && !spec.descending)

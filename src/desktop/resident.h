@@ -14,7 +14,7 @@ class Resident : public QObject {
     bool eventFilter(QObject *watched, QEvent *event) override;
 
   private:
-    void settingsDialog();
+    void settingsDialog(OptionsDialog::Page page = OptionsDialog::Shortcuts);
     void bindConfigured();
     void quit();
     MainWindow &window_;

@@ -4,6 +4,18 @@
 #include <QDateTime>
 #include <QLocale>
 namespace sf {
+QString displaySize(qint64 bytes) {
+    if (bytes < 0)
+        return QStringLiteral("—");
+    static const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"};
+    double value = double(bytes);
+    int unit = 0;
+    while (value >= 1024 && unit < 6) {
+        value /= 1024;
+        ++unit;
+    }
+    return QString::number(value, 'f', unit ? 1 : 0) + ' ' + units[unit];
+}
 int ResultModel::rowCount(const QModelIndex &p) const {
     return p.isValid() ? 0 : rows_.size();
 }
@@ -72,7 +84,7 @@ QVariant ResultModel::data(const QModelIndex &idx, int role) const {
     case 1:
         return e.parent;
     case 2:
-        return e.size < 0 ? QStringLiteral("—") : QLocale().formattedDataSize(e.size, 1);
+        return displaySize(e.size);
     case 3:
         return QDateTime::fromSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm");
     default:

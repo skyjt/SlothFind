@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.13)
 project(SlothFind VERSION 0.1.0 LANGUAGES CXX)
-set(SLOTHFIND_DEV_REV 3)
+set(SLOTHFIND_DEV_REV 4)
 add_compile_definitions(SLOTHFIND_VERSION="${PROJECT_VERSION}-dev${SLOTHFIND_DEV_REV}")
 file(WRITE "${CMAKE_BINARY_DIR}/slothfind-deb-version" "${PROJECT_VERSION}~dev${SLOTHFIND_DEV_REV}\n")
 
@@ -29,7 +29,7 @@ add_executable(slothfind-cli src/cli.cpp)
 target_link_libraries(slothfind-cli PRIVATE slothfind_core)
 add_library(slothfind_ui STATIC src/desktop/actions.cpp src/desktop/globalshortcut.cpp
     src/desktop/instance.cpp src/desktop/resident.cpp src/ui/icons.cpp src/ui/resultheader.cpp
-    src/ui/resultmodel.cpp src/ui/mainwindow.cpp)
+    src/ui/resultmodel.cpp src/ui/resultview.cpp src/ui/dialogs.cpp src/ui/optionsdialog.cpp src/ui/appearance.cpp src/ui/mainwindow.cpp)
 target_link_libraries(slothfind_ui PUBLIC slothfind_core Qt5::Widgets Qt5::DBus Qt5::Network Qt5::Concurrent PkgConfig::XCB)
 add_executable(slothfind src/main.cpp assets/assets.qrc)
 target_link_libraries(slothfind PRIVATE slothfind_ui)
@@ -44,6 +44,8 @@ install(PROGRAMS tools/probe-uos20.sh DESTINATION share/slothfind)
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt5 5.11 REQUIRED COMPONENTS Test)
+    add_executable(slothfind-query-bench EXCLUDE_FROM_ALL tools/bench-query.cpp)
+    target_link_libraries(slothfind-query-bench PRIVATE slothfind_core)
     add_executable(slothfind-core-test tests/core_test.cpp)
     target_link_libraries(slothfind-core-test PRIVATE slothfind_core Qt5::Test)
     add_test(NAME core_contract COMMAND slothfind-core-test)
@@ -67,6 +69,12 @@ if(BUILD_TESTING)
             add_test(NAME resident_x11 COMMAND "${DBUS_RUN_SESSION}" -- "${XVFB_RUN}" -a -s
                 "-screen 0 1280x800x24" "${PYTHON3}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/resident_x11.py" $<TARGET_FILE:slothfind>)
             set_tests_properties(resident_x11 PROPERTIES TIMEOUT 90)
+            add_executable(slothfind-drop-receiver tests/drop_receiver.cpp)
+            target_link_libraries(slothfind-drop-receiver PRIVATE Qt5::Widgets)
+            add_test(NAME drop_x11 COMMAND "${DBUS_RUN_SESSION}" -- "${XVFB_RUN}" -a -s
+                "-screen 0 1600x1000x24" "${PYTHON3}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/drop_x11.py"
+                $<TARGET_FILE:slothfind> $<TARGET_FILE:slothfind-drop-receiver>)
+            set_tests_properties(drop_x11 PROPERTIES TIMEOUT 30)
         endif()
     else()
         add_test(NAME desktop_workflow COMMAND slothfind-desktop-test)

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDateTime>
 #include <QStringList>
 #include <QHash>
 #include <QVector>
@@ -13,6 +14,9 @@ using Cancel = std::function<bool()>;
 struct Scope {
     QByteArray root;
     QVector<QByteArray> excludes;
+    QVector<QByteArray> extraRoots{};
+    QVector<QByteArray> paths() const;
+    void setPaths(QVector<QByteArray> paths);
 };
 struct Identity {
     quint64 device = 0;
@@ -38,7 +42,8 @@ struct Entry {
 };
 struct Catalog {
     Scope scope;
-    Identity rootId;
+    QHash<QByteArray, Identity> rootIds;
+    QDateTime checked;
     QVector<Entry> entries;
     QHash<QByteArray, Identity> directories;
     QStringList issues;

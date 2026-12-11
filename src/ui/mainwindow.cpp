@@ -1,6 +1,14 @@
 #include "ui/mainwindow.h"
 #include "ui/icons.h"
 #include "ui/resultheader.h"
+#include "ui/resultview.h"
+#include "ui/dialogs.h"
+#include <QDrag>
+#include <QFrame>
+#include <QProgressBar>
+#include <QMutex>
+#include <QWaitCondition>
+#include <QStyle>
 #include <QActionGroup>
 #include <QApplication>
 #include <QClipboard>
@@ -8,22 +16,17 @@
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QDir>
-#include <QFileDialog>
-#include <QFormLayout>
 #include <QHeaderView>
 #include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
-#include <QMessageBox>
 #include <QPainter>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QStatusBar>
-#include <QStyledItemDelegate>
 #include <QTableView>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -31,42 +34,86 @@
 #include <algorithm>
 
 namespace sf {
-namespace {
-class RowDelegate : public QStyledItemDelegate {
-  public:
-    using QStyledItemDelegate::QStyledItemDelegate;
-    void paint(QPainter *p, const QStyleOptionViewItem &option,
-               const QModelIndex &index) const override {
-        QStyleOptionViewItem o(option);
-        const bool selected = o.state & QStyle::State_Selected;
-        if (selected) {
-            p->fillRect(option.rect, o.palette.highlight());
-            o.palette.setColor(QPalette::Text, o.palette.color(QPalette::HighlightedText));
-            o.state &= ~QStyle::State_Selected;
-            if (index.column() == 0)
-                o.font.setBold(true);
+struct ScanGate {
+    std::atomic_bool stop{false}, paused{false};
+    QMutex mutex;
+    QWaitCondition resume;
+    bool checkpoint() {
+        if (paused.load()) {
+            QMutexLocker lock(&mutex);
+            while (paused.load() && !stop.load())
+                resume.wait(&mutex);
         }
-        o.state &= ~QStyle::State_HasFocus;
-        o.rect.adjust(index.column() == 0 ? 6 : 3, 0, -4, 0);
-        o.textElideMode = index.column() == 1 ? Qt::ElideMiddle : Qt::ElideRight;
-        QStyledItemDelegate::paint(p, o, index);
-        if (selected && index.column() == 0)
-            p->fillRect(QRect(option.rect.left(), option.rect.top() + 3, 3, option.rect.height() - 6),
-                        o.palette.color(QPalette::Link));
+        return stop.load();
+    }
+    void setPaused(bool value) {
+        QMutexLocker lock(&mutex);
+        paused.store(value);
+        if (!value)
+            resume.wakeAll();
+    }
+    void cancel() {
+        stop.store(true);
+        setPaused(false);
     }
 };
+namespace {
 QString shownRoot(const Scope &s) {
-    return displayPath(s.root);
+    QStringList names;
+    for (const auto &path : s.paths())
+        names.append(displayPath(path));
+    return names.join('\n');
+}
+QVariantList storedPaths(const QVector<QByteArray> &paths) {
+    QVariantList list;
+    for (const auto &p : paths)
+        list.append(p);
+    return list;
+}
+QVector<QByteArray> readPaths(const QVariant &value) {
+    QVector<QByteArray> paths;
+    for (const auto &p : value.toList())
+        paths.append(p.toByteArray());
+    return paths;
+}
+void updateStyleFlag(QWidget *widget, const char *name, bool value) {
+    if (widget->property(name).isValid() && widget->property(name).toBool() == value)
+        return;
+    widget->setProperty(name, value);
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+    widget->update();
+}
+QIcon statusDot(const QColor &color) {
+    QPixmap pix(20, 20);
+    pix.setDevicePixelRatio(2);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(color);
+    p.drawEllipse(QRectF(1.5, 1.5, 7, 7));
+    p.end();
+    return QIcon(pix);
 }
 } // namespace
 MainWindow::MainWindow(Scope initial, QWidget *parent)
     : QMainWindow(parent),
       settings_(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind"),
-      scope_(std::move(initial)), systemPalette_(qApp->palette()) {
+      prefs_(Preferences::read(settings_)), scope_(std::move(initial)),
+      systemPalette_(qApp->palette()) {
     setWindowTitle(QStringLiteral("SlothFind · 树懒查找"));
     setWindowIcon(QIcon(":/slothfind.png"));
     resize(960, 485);
     setMinimumSize(600, 300);
+    spec_.caseSensitive = prefs_.matchCase;
+    spec_.matchPath = prefs_.matchPath;
+    spec_.order = Order(prefs_.order);
+    spec_.descending = prefs_.order >= int(Order::Size);
+    visibleField_ = spec_.order;
+    visibleDescending_ = spec_.descending;
+    if (prefs_.geometry)
+        restoreGeometry(settings_.value("windowGeometry").toByteArray());
     auto *body = new QWidget(this);
     auto *v = new QVBoxLayout(body);
     v->setContentsMargins(0, 0, 0, 0);
@@ -74,31 +121,62 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     auto *bar = new QHBoxLayout;
     bar->setContentsMargins(8, 4, 8, 5);
     bar->setSpacing(5);
+    searchFrame_ = new QFrame;
+    searchFrame_->setObjectName("searchFrame");
+    auto *field = new QHBoxLayout(searchFrame_);
+    field->setSpacing(2);
+    field->setContentsMargins(3, 0, 4, 0);
     edit_ = new QLineEdit;
     edit_->setObjectName("searchEdit");
     edit_->setPlaceholderText(QStringLiteral("搜索文件或文件夹"));
     edit_->setAccessibleName("搜索文件或文件夹");
-    edit_->setMinimumHeight(28);
+    edit_->setMinimumHeight(24);
+    searchFrame_->setMinimumHeight(29);
+    field->addWidget(edit_, 1);
+    caseButton_ = new QToolButton;
+    pathButton_ = new QToolButton;
+    for (auto *button : {caseButton_, pathButton_}) {
+        button->setObjectName("modeButton");
+        button->setAutoRaise(true);
+        button->setFocusPolicy(Qt::NoFocus);
+        field->addWidget(button);
+    }
     searchGlyph_ = edit_->addAction(searchIcon(false), QLineEdit::LeadingPosition);
     connect(searchGlyph_, &QAction::triggered, this, &MainWindow::focusSearch);
-    clearGlyph_ = edit_->addAction(clearIcon(false), QLineEdit::TrailingPosition);
-    clearGlyph_->setText("清空查询");
-    clearGlyph_->setVisible(false);
-    connect(clearGlyph_, &QAction::triggered, edit_, &QLineEdit::clear);
+    clearButton_ = new QToolButton;
+    clearButton_->setObjectName("clearSearch");
+    clearButton_->setAutoRaise(true);
+    clearButton_->setFocusPolicy(Qt::NoFocus);
+    clearButton_->setAccessibleName("清空查询");
+    clearButton_->setToolTip("清空查询");
+    clearButton_->setIconSize(QSize(15, 15));
+    clearButton_->hide();
+    field->addWidget(clearButton_);
+    connect(clearButton_, &QToolButton::clicked, this, [this] {
+        edit_->clear();
+        focusSearch();
+    });
     type_ = new QComboBox;
     type_->setObjectName("typeCombo");
     type_->setAccessibleName("文件类型");
     type_->setMinimumSize(105, 28);
     type_->addItems({"全部类型", "文件", "文件夹", "文档", "图片", "音频", "视频", "压缩包"});
-    bar->addWidget(edit_, 1);
+    bar->addWidget(searchFrame_, 1);
     bar->addWidget(type_);
     v->addLayout(bar);
-    table_ = new QTableView;
+    scanLine_ = new QProgressBar;
+    scanLine_->setObjectName("scanLine");
+    scanLine_->setRange(0, 0);
+    scanLine_->setTextVisible(false);
+    scanLine_->setFixedHeight(2);
+    scanLine_->hide();
+    v->addWidget(scanLine_);
+    table_ = new ResultView;
     table_->setObjectName("resultView");
     table_->setAccessibleName("搜索结果");
     model_ = new ResultModel(this);
     table_->setModel(model_);
-    table_->setItemDelegate(new RowDelegate(table_));
+    connect(table_, &ResultView::dragFilesRequested, this, [this] { execute(Action::Drag); });
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -113,7 +191,10 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     table_->setHorizontalHeader(head);
     table_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
     connect(head, &ResultHeader::widthsEdited, &settings_, [this](const QVariantMap &widths) {
-        settings_.setValue("resultColumnWidths", widths);
+        if (widths.isEmpty())
+            settings_.remove("resultColumnWidths");
+        else
+            settings_.setValue("resultColumnWidths", widths);
         settings_.sync();
         if (settings_.status() != QSettings::NoError)
             statusBar()->showMessage("无法保存列宽，请检查用户配置目录的写入权限。", 8000);
@@ -123,20 +204,107 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     head->setHighlightSections(false);
     // The model labels direction explicitly across Qt 5 platform styles.
     head->setSortIndicatorShown(false);
-    head->setSortIndicator(0, Qt::AscendingOrder);
+    head->setSortIndicator(prefs_.order, spec_.descending ? Qt::DescendingOrder : Qt::AscendingOrder);
+    model_->showSort(prefs_.order, spec_.descending);
     table_->setContextMenuPolicy(Qt::CustomContextMenu);
     v->addWidget(table_);
+    auto *overlay = new QVBoxLayout(table_->viewport());
+    overlay->setContentsMargins(6, 2, 6, 2);
+    overlay->addStretch();
+    emptyState_ = new QFrame;
+    emptyState_->setObjectName("emptyState");
+    auto *state = new QVBoxLayout(emptyState_);
+    state->setContentsMargins(0, 0, 0, 0);
+    state->setSpacing(4);
+    stateIcon_ = new QLabel;
+    state->addWidget(stateIcon_, 0, Qt::AlignHCenter);
+    stateTitle_ = plainLabel("", "stateTitle");
+    stateTitle_->setAlignment(Qt::AlignCenter);
+    state->addWidget(stateTitle_);
+    stateDetail_ = plainLabel("", "secondary");
+    stateDetail_->setAlignment(Qt::AlignCenter);
+    state->addWidget(stateDetail_);
+    stateAction_ = new QPushButton;
+    stateAction_->setObjectName("stateAction");
+    state->addWidget(stateAction_, 0, Qt::AlignHCenter);
+    overlay->addWidget(emptyState_);
+    overlay->addStretch();
+    emptyState_->hide();
+    connect(stateAction_, &QPushButton::clicked, this, [this] {
+        if (paused_)
+            toggleScanPause();
+        else if (scope_.root.isEmpty())
+            chooseRoot();
+        else if (!error_.isEmpty()) {
+            edit_->setFocus();
+            edit_->setCursorPosition(edit_->text().size());
+        } else if (!snapshot_ || !snapshot_->available || snapshot_->skipped)
+            showCoverage();
+        else {
+            edit_->clear();
+            type_->setCurrentIndex(0);
+            focusSearch();
+        }
+    });
+    banner_ = new QFrame;
+    banner_->setObjectName("feedbackBar");
+    auto *bannerRow = new QHBoxLayout(banner_);
+    bannerRow->setContentsMargins(10, 4, 8, 4);
+    bannerRow->setSpacing(8);
     setCentralWidget(body);
     count_ = new QLabel;
     count_->setObjectName("resultCount");
     message_ = new QLabel;
     message_->setObjectName("feedback");
-    message_->setAlignment(Qt::AlignCenter);
+    message_->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     message_->setTextFormat(Qt::PlainText);
     message_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    bannerRow->addWidget(message_, 1);
+    retryReveal_ = new QPushButton("重试定位");
+    retryReveal_->setFocusPolicy(Qt::NoFocus);
+    retryReveal_->hide();
+    bannerRow->addWidget(retryReveal_);
+    connect(retryReveal_, &QPushButton::clicked, this, [this] {
+        if (retrySeq_ == actionSeq_)
+            execute(Action::Reveal);
+    });
+    auto *dismiss = new QToolButton;
+    dismiss->setText("×");
+    dismiss->setAccessibleName("关闭操作提示");
+    dismiss->setAutoRaise(true);
+    dismiss->setFocusPolicy(Qt::NoFocus);
+    bannerRow->addWidget(dismiss);
+    v->addWidget(banner_);
+    banner_->hide();
+    feedbackTimer_.setSingleShot(true);
+    connect(dismiss, &QToolButton::clicked, banner_, &QWidget::hide);
+    connect(&feedbackTimer_, &QTimer::timeout, banner_, &QWidget::hide);
+    keyHints_ = new QWidget;
+    keyHints_->setObjectName("keyHints");
+    auto *hints = new QHBoxLayout(keyHints_);
+    hints->setAlignment(Qt::AlignCenter);
+    hints->setContentsMargins(0, 0, 0, 0);
+    hints->setSpacing(9);
+    for (const auto &entry : QVector<QPair<QString, QString>>{
+             {"Enter", "打开"}, {"Ctrl+Enter", "定位"}, {"Ctrl+C", "复制"}}) {
+        auto *group = new QWidget;
+        auto *pair = new QHBoxLayout(group);
+        pair->setContentsMargins(0, 0, 0, 0);
+        pair->setSpacing(4);
+        auto *key = plainLabel(entry.first, "keycap");
+        key->setWordWrap(false);
+        pair->addWidget(key);
+        auto *caption = plainLabel(entry.second, "secondary");
+        caption->setWordWrap(false);
+        pair->addWidget(caption);
+        hints->addWidget(group);
+        if (entry.first == "Ctrl+C")
+            copyHint_ = group;
+    }
     coverage_ = new QToolButton;
     coverage_->setObjectName("scopeStatus");
     coverage_->setAutoRaise(true);
+    coverage_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     statusBar()->setSizeGripEnabled(false);
     shortcutNotice_ = new QToolButton;
     shortcutNotice_->setText("快捷键未启用");
@@ -146,13 +314,13 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     statusBar()->setMinimumHeight(22);
     statusBar()->setContentsMargins(5, 0, 5, 0);
     statusBar()->addWidget(count_);
-    statusBar()->addWidget(message_, 1);
+    statusBar()->addWidget(keyHints_, 1);
     statusBar()->addPermanentWidget(shortcutNotice_);
     shortcutNotice_->hide();
     statusBar()->addPermanentWidget(coverage_);
     connect(coverage_, &QToolButton::clicked, this, [this] { showCoverage(); });
     connect(edit_, &QLineEdit::textChanged, this, [this](const QString &text) {
-        clearGlyph_->setVisible(!text.isEmpty());
+        clearButton_->setVisible(!text.isEmpty());
         spec_.text = text;
         requestQuery();
     });
@@ -176,7 +344,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++clipboardSeq_; });
     connect(&scanWorker_, &QFutureWatcher<Snapshot>::finished, this, &MainWindow::scanFinished);
     connect(&queryWorker_, &QFutureWatcher<QueryResult>::finished, this, &MainWindow::queryFinished);
-    queryTimer_.setInterval(0);
+    queryTimer_.setInterval(prefs_.delay);
     queryTimer_.setSingleShot(true);
     connect(&queryTimer_, &QTimer::timeout, this, &MainWindow::launchQuery);
     edit_->installEventFilter(this);
@@ -190,14 +358,19 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     });
     setAppearance(settings_.value("appearance", "system").toString());
     status();
-    if (scope_.root.isEmpty())
+    if (scope_.root.isEmpty()) {
         scope_.root = settings_.value("root").toByteArray();
+        scope_.extraRoots = readPaths(settings_.value("extraRoots"));
+        if (scope_.excludes.isEmpty())
+            scope_.excludes = readPaths(settings_.value("excludedPaths"));
+    }
     if (!scope_.root.isEmpty())
         QTimer::singleShot(0, this, &MainWindow::beginScan);
 }
 MainWindow::~MainWindow() {
-    if (scanStop_)
-        scanStop_->store(true);
+    saveGeometryIfEnabled();
+    if (scanGate_)
+        scanGate_->cancel();
     if (queryStop_)
         queryStop_->store(true);
     scanWorker_.waitForFinished();
@@ -219,58 +392,102 @@ void MainWindow::makeMenus() {
     name->setFont(font);
     brandRow->addWidget(mark);
     brandRow->addWidget(name);
+    auto *divider = new QFrame;
+    divider->setFrameShape(QFrame::VLine);
+    divider->setFixedHeight(14);
+    brandRow->addWidget(divider);
+    settingsButton_ = new QToolButton;
+    settingsButton_->setObjectName("settingsButton");
+    settingsButton_->setToolTip("选项（Ctrl+P）");
+    settingsButton_->setAccessibleName("选项");
+    settingsButton_->setAutoRaise(true);
+    settingsButton_->setFixedSize(28, 26);
+    settingsButton_->setIconSize(QSize(16, 16));
+    menus->setCornerWidget(settingsButton_, Qt::TopRightCorner);
+    connect(settingsButton_, &QToolButton::clicked, this,
+            [this] { emit optionsRequested(OptionsDialog::General); });
     menus->setCornerWidget(brand, Qt::TopLeftCorner);
     auto *file = menuBar()->addMenu("文件");
     file->addAction("选择查找目录…", this, &MainWindow::chooseRoot, QKeySequence("Ctrl+O"));
     file->addAction("打开", this, [this] { execute(Action::Open); });
     file->addAction("在父目录中定位", this, [this] { execute(Action::Reveal); });
     file->addSeparator();
-    file->addAction("隐藏窗口", this, &QWidget::close, QKeySequence("Ctrl+W"));
+    file->addAction("隐藏窗口", this, &QWidget::hide, QKeySequence("Ctrl+W"));
     file->addAction("退出 SlothFind", this, &MainWindow::quitRequested, QKeySequence::Quit);
     auto *edit = menuBar()->addMenu("编辑");
     edit->addAction("复制文件", this, [this] { execute(Action::Copy); });
     edit->addAction("复制绝对路径", this, [this] { execute(Action::CopyPath); });
     edit->addAction("全选结果", table_, &QTableView::selectAll);
+    historyMenu_ = edit->addMenu("最近查询");
+    historyMenu_->menuAction()->setVisible(prefs_.history);
+    connect(historyMenu_, &QMenu::aboutToShow, this, [this] {
+        historyMenu_->clear();
+        for (const auto &text : recentQueries(settings_)) {
+            auto *a = historyMenu_->addAction(QString(text).replace('&', "&&"));
+            connect(a, &QAction::triggered, this, [this, text] {
+                edit_->setText(text);
+                focusSearch();
+            });
+        }
+        if (historyMenu_->isEmpty())
+            historyMenu_->addAction("暂无记录")->setEnabled(false);
+    });
     auto *view = menuBar()->addMenu("查看");
     view->addAction("聚焦搜索框", this, &MainWindow::focusSearch, QKeySequence::Find);
-    auto *matchCase = view->addAction("区分大小写");
+    auto *matchCase = caseAction_ = view->addAction("区分大小写");
     matchCase->setCheckable(true);
     matchCase->setShortcut(QKeySequence("Ctrl+I"));
     connect(matchCase, &QAction::toggled, this, [this](bool b) {
         spec_.caseSensitive = b;
         requestQuery();
     });
-    auto *matchPath = view->addAction("匹配完整路径");
+    auto *matchPath = pathAction_ = view->addAction("匹配完整路径");
     matchPath->setCheckable(true);
     matchPath->setShortcut(QKeySequence("Ctrl+U"));
     connect(matchPath, &QAction::toggled, this, [this](bool b) {
         spec_.matchPath = b;
         requestQuery();
     });
+    matchCase->setIconText("Aa");
+    matchPath->setIconText("/");
+    caseButton_->setDefaultAction(matchCase);
+    caseButton_->setText("Aa");
+    caseButton_->setAccessibleName("区分大小写");
+    caseButton_->setToolTip("区分大小写（Ctrl+I）");
+    pathButton_->setDefaultAction(matchPath);
+    pathButton_->setText("/");
+    pathButton_->setAccessibleName("匹配完整路径");
+    pathButton_->setToolTip("匹配完整路径（Ctrl+U）");
+    caseButton_->setObjectName("caseButton");
+    pathButton_->setObjectName("pathButton");
+    matchCase->setChecked(prefs_.matchCase);
+    matchPath->setChecked(prefs_.matchPath);
     auto *appearance = view->addMenu("外观");
     auto *group = new QActionGroup(appearance);
     const QStringList modes = {"system", "light", "dark"}, labels = {"跟随系统", "浅色", "深色"};
     for (int i = 0; i < modes.size(); ++i) {
         auto *a = appearance->addAction(labels[i]);
         a->setCheckable(true);
+        a->setData(modes[i]);
+        a->setObjectName("themeAction");
         group->addAction(a);
         auto mode = modes[i];
         a->setChecked(settings_.value("appearance", "system").toString() == mode);
         connect(a, &QAction::triggered, this, [this, mode] {
+            prefs_.appearance = mode;
             settings_.setValue("appearance", mode);
             setAppearance(mode);
         });
     }
     auto *tools = menuBar()->addMenu("工具");
+    tools->addAction(
+        "选项…", this, [this] { emit optionsRequested(OptionsDialog::General); },
+        QKeySequence("Ctrl+P"));
     tools->addAction("快捷键与后台…", this, &MainWindow::shortcutSettingsRequested);
     tools->addAction("刷新目录快照", this, &MainWindow::beginScan, QKeySequence(Qt::Key_F5));
     tools->addAction("查看覆盖范围", this, &MainWindow::showCoverage);
-    menuBar()->addMenu("帮助")->addAction("查找语法", this, [this] {
-        QMessageBox::information(
-            this, "查找语法",
-            "报告 年度|季度 !草稿\n*.pdf  ·  ext:pdf;docx  ·  folder:文档\npath:归档  ·  size:>1mb  ·  "
-            "dm:today\n用双引号匹配含空格的词。");
-    });
+    menuBar()->addMenu("帮助")->addAction(
+        "查询语法速查", this, [this] { syntaxDialog(this); }, QKeySequence(Qt::Key_F1));
 }
 void MainWindow::focusSearch() {
     edit_->setFocus();
@@ -292,20 +509,29 @@ void MainWindow::presentSearch() {
 void MainWindow::useScope(Scope scope) {
     if (scope.root.isEmpty() && scope.excludes.isEmpty())
         return;
-    if (scope.root.isEmpty())
+    if (scope.root.isEmpty()) {
         scope.root = scope_.root;
-    if (scope.root == scope_.root && scope.excludes == scope_.excludes)
+        scope.extraRoots = scope_.extraRoots;
+    }
+    if (scope.paths() == scope_.paths() && scope.excludes == scope_.excludes)
         return;
     scope_ = std::move(scope);
-    rememberScope_ = false;
     beginScan();
 }
 void MainWindow::setShortcutNotice(const QString &reason) {
     shortcutNotice_->setToolTip(reason);
+    if (!reason.isEmpty()) {
+        shortcutNotice_->setIcon(statusDot(
+            palette().base().color().lightness() < 128 ? QColor("#ecc275") : QColor("#805515")));
+        shortcutNotice_->setIconSize(QSize(10, 10));
+        shortcutNotice_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    }
     shortcutNotice_->setVisible(!reason.isEmpty());
 }
 void MainWindow::showEvent(QShowEvent *event) {
     QMainWindow::showEvent(event);
+    shown_ = true;
+    status();
     if (!askedRoot_ && scope_.root.isEmpty()) {
         askedRoot_ = true;
         QTimer::singleShot(0, this, [this] {
@@ -320,7 +546,11 @@ void MainWindow::showEvent(QShowEvent *event) {
     edit_->setFocus();
 }
 void MainWindow::hideEvent(QHideEvent *event) {
+    saveGeometryIfEnabled();
     QMainWindow::hideEvent(event);
+    feedbackTimer_.stop();
+    banner_->hide();
+    scanLine_->hide();
     if (queryRunning_ || queryTimer_.isActive()) {
         ++querySeq_;
         if (queryStop_)
@@ -329,47 +559,17 @@ void MainWindow::hideEvent(QHideEvent *event) {
     }
 }
 void MainWindow::chooseRoot() {
-    QDialog dlg(this);
-    dlg.setWindowTitle("选择查找范围");
-    auto *layout = new QVBoxLayout(&dlg);
-    layout->addWidget(new QLabel("选择允许 SlothFind 读取文件名的本地目录。"));
-    auto *line =
-        new QLineEdit(scope_.root.isEmpty() ? QDir::homePath() : QFile::decodeName(scope_.root));
-    line->setReadOnly(true);
-    auto *row = new QHBoxLayout;
-    row->addWidget(line);
-    auto *browse = new QToolButton;
-    browse->setText("浏览…");
-    row->addWidget(browse);
-    layout->addLayout(row);
-    connect(browse, &QToolButton::clicked, &dlg, [&] {
-        auto path = QFileDialog::getExistingDirectory(&dlg, "选择本地目录", line->text(),
-                                                      QFileDialog::ShowDirsOnly |
-                                                          QFileDialog::DontResolveSymlinks);
-        if (!path.isEmpty())
-            line->setText(path);
-    });
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Ok)->setText("开始查找");
-    layout->addWidget(buttons);
-    connect(buttons, &QDialogButtonBox::accepted, &dlg, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    if (dlg.exec() == QDialog::Accepted) {
-        scope_.root = QFile::encodeName(QDir::cleanPath(line->text()));
-        rememberScope_ = true;
-        beginScan();
+    if (const auto chosen = chooseScope(this, scope_)) {
+        setPersistentScope(*chosen);
     }
 }
 void MainWindow::beginScan() {
-    if (scope_.root.isEmpty()) {
-        status();
-        return;
-    }
     ++scanSeq_;
     ++querySeq_;
     ++actionSeq_;
-    if (scanStop_)
-        scanStop_->store(true);
+    paused_ = false;
+    if (scanGate_)
+        scanGate_->cancel();
     if (queryStop_)
         queryStop_->store(true);
     snapshot_.reset();
@@ -379,33 +579,46 @@ void MainWindow::beginScan() {
     error_.clear();
     message_->clear();
     model_->replace({}, {});
-    if (!scanRunning_)
+    pending_ = false;
+    queryTimer_.stop();
+    banner_->hide();
+    if (!scope_.root.isEmpty() && !scanRunning_)
         launchScan();
+    emit snapshotChanged();
     status();
 }
 void MainWindow::launchScan() {
     scanRunning_ = true;
     scanning_ = scanSeq_;
     auto scope = scope_;
-    scanStop_ = std::make_shared<std::atomic_bool>(false);
-    auto stop = scanStop_;
-    scanWorker_.setFuture(
-        QtConcurrent::run([scope, stop] { return scan(scope, [stop] { return stop->load(); }); }));
+    scanGate_ = std::make_shared<ScanGate>();
+    auto gate = scanGate_;
+    scanWorker_.setFuture(QtConcurrent::run(
+        [scope, gate] { return scan(scope, [gate] { return gate->checkpoint(); }); }));
+}
+void MainWindow::toggleScanPause() {
+    if (!scanning() || !scanGate_)
+        return;
+    paused_ = !paused_;
+    scanGate_->setPaused(paused_);
+    status();
+    emit snapshotChanged();
 }
 void MainWindow::scanFinished() {
     scanRunning_ = false;
+    paused_ = false;
     auto view = scanWorker_.result();
     if (scanning_ != scanSeq_) {
-        launchScan();
+        if (!scope_.root.isEmpty())
+            launchScan();
+        status();
+        emit snapshotChanged();
         return;
     }
     if (view->cancelled)
         return;
     snapshot_ = std::move(view);
-    if (rememberScope_ && snapshot_->available) {
-        settings_.setValue("root", scope_.root);
-        rememberScope_ = false;
-    }
+    emit snapshotChanged();
     const bool enter = enterWhenReady_;
     requestQuery();
     enterWhenReady_ = enter;
@@ -415,7 +628,7 @@ void MainWindow::requestQuery(bool sortOnly) {
     ++querySeq_;
     ++actionSeq_;
     enterWhenReady_ = false;
-    pending_ = scanRunning_ || bool(snapshot_);
+    pending_ = !scope_.root.isEmpty() && (scanRunning_ || bool(snapshot_));
     if (queryStop_)
         queryStop_->store(true);
     if (!sortOnly_) {
@@ -424,6 +637,8 @@ void MainWindow::requestQuery(bool sortOnly) {
     }
     error_.clear();
     message_->clear();
+    banner_->hide();
+    feedbackTimer_.stop();
     status();
     if (snapshot_ && isVisible())
         queryTimer_.start();
@@ -489,8 +704,10 @@ void MainWindow::displayQuery(QueryResult result) {
             table_->scrollToTop();
         else if (anchor.isValid())
             table_->scrollTo(anchor, QAbstractItemView::PositionAtTop);
-    } else
+    } else {
+        table_->setHighlights(result);
         model_->replace(snapshot_, std::move(result.rows));
+    }
     visibleField_ = spec_.order;
     visibleDescending_ = spec_.descending;
     message_->setText(error_);
@@ -505,16 +722,21 @@ void MainWindow::activateFirst() {
         return;
     }
     if (model_->rowCount()) {
+        if (recordOnActivation_)
+            rememberQuery();
         table_->setCurrentIndex(model_->index(0, 0));
         table_->selectRow(0);
         table_->setFocus();
     }
+    recordOnActivation_ = false;
 }
 void MainWindow::status() {
     if (!count_)
         return;
     QString count = QStringLiteral("%1 项结果").arg(model_->rowCount());
-    if (scanRunning_)
+    if (paused_)
+        count = "扫描已暂停";
+    else if (scanning())
         count = "正在读取目录…";
     else if (pending_)
         count = sortOnly_ ? "正在排序…" : "正在查询…";
@@ -527,49 +749,183 @@ void MainWindow::status() {
     if (selected)
         count += QStringLiteral(" · 已选 %1 项").arg(selected);
     count_->setText(count);
-    const auto keys = QStringLiteral("Enter  打开       Ctrl+Enter  定位       Ctrl+C  复制");
-    if (message_->text().isEmpty() || message_->text() == keys)
-        message_->setText(selected && width() >= 850 ? keys : QString());
+    const auto coverage = coverageStatus();
     coverage_->setToolTip(shownRoot(scope_));
-    coverage_->setText(scanRunning_            ? "读取中"
-                       : !snapshot_            ? "选择查找范围"
-                       : !snapshot_->available ? "目录不可用"
-                       : snapshot_->skipped    ? "部分覆盖 · 详情"
-                                               : "目录快照 · F5 刷新");
+    coverage_->setText(coverage);
+    const bool dark = palette().base().color().lightness() < 128;
+    const auto color = (!snapshot_ || scanRunning_ || !snapshot_->skipped) ? palette().link().color()
+                       : !snapshot_->available ? QColor(dark ? "#ffa4b0" : "#a12c3b")
+                                               : QColor(dark ? "#ecc275" : "#805515");
+    if (coverage_->property("dot") != color) {
+        coverage_->setIcon(statusDot(color));
+        coverage_->setIconSize(QSize(10, 10));
+        coverage_->setProperty("dot", color);
+    }
+    keyHints_->setVisible(width() >= 720);
+    copyHint_->setVisible(width() >= 860);
+    scanLine_->setVisible(isVisible() && scanning() && !paused_);
+    const bool empty = model_->rowCount() == 0 && (!pending_ || scanRunning_);
+    emptyState_->setVisible(empty);
+    updateSearchFrame();
+    if (!empty)
+        return;
+    const bool issue = !error_.isEmpty() || (snapshot_ && snapshot_->skipped);
+    stateIcon_->setPixmap(
+        controlIcon(issue ? ControlGlyph::Error : ControlGlyph::Search, dark).pixmap(28, 28));
+    QString title, detail, action;
+    if (paused_) {
+        title = "扫描已暂停";
+        detail = "继续后将从当前位置读取目录。";
+        action = "继续扫描";
+    } else if (scanning()) {
+        title = "正在读取目录";
+        detail = "正在建立本次查找的目录快照。";
+    } else if (scope_.root.isEmpty()) {
+        title = "选择查找范围";
+        detail = "选择一个或多个本地目录后，即可按名称查找文件。";
+        action = "选择目录…";
+    } else if (!error_.isEmpty()) {
+        title = "查询语法有误";
+        detail = error_;
+        action = "返回搜索框";
+    } else if (!snapshot_ || !snapshot_->available) {
+        title = "目录暂不可用";
+        detail = "请检查目录和读取权限，或重新选择查找范围。";
+        action = "查看覆盖详情";
+    } else if (snapshot_->skipped) {
+        title = "已收录范围内无匹配";
+        detail = "部分目录未能读取，可查看覆盖详情。";
+        action = "查看覆盖详情";
+    } else if (edit_->text().isEmpty() && type_->currentIndex() == 0) {
+        title = "目录中暂无可显示的项目";
+        detail = "新增文件后按 F5 刷新。";
+    } else {
+        title = "没有找到匹配项";
+        detail = "试试更短的关键词，或清除当前筛选。";
+        action = "清除筛选";
+    }
+    stateTitle_->setText(title);
+    stateDetail_->setText(detail);
+    stateAction_->setText(action);
+    stateAction_->setVisible(!action.isEmpty());
+}
+QString MainWindow::coverageStatus() const {
+    if (paused_)
+        return "扫描已暂停";
+    if (scanning())
+        return "正在读取";
+    if (scope_.root.isEmpty())
+        return "选择查找范围";
+    if (!snapshot_)
+        return "等待校验";
+    if (!snapshot_->available)
+        return "目录不可用";
+    return snapshot_->skipped ? "部分覆盖" : "目录快照";
+}
+void MainWindow::updateSearchFrame() {
+    updateStyleFlag(searchFrame_, "focused", edit_->hasFocus());
+    updateStyleFlag(searchFrame_, "invalid", !error_.isEmpty());
+}
+void MainWindow::notify(const QString &text, bool warning, bool retryReveal) {
+    message_->setText(text);
+    retrySeq_ = actionSeq_;
+    retryReveal_->setVisible(retryReveal);
+    updateStyleFlag(banner_, "warning", warning);
+    if (isVisible()) {
+        banner_->show();
+        feedbackTimer_.start(5000);
+    }
+}
+void MainWindow::saveGeometryIfEnabled() {
+    if (shown_ && prefs_.geometry && !isMinimized())
+        settings_.setValue("windowGeometry", saveGeometry());
+}
+void MainWindow::rememberQuery() {
+    if (!prefs_.history || !error_.isEmpty() || edit_->text().trimmed().isEmpty())
+        return;
+    if (!storeQuery(settings_, edit_->text()))
+        notify("无法保存最近查询，请检查用户配置目录。", true);
+}
+void MainWindow::applyOptions(const Preferences &next, Scope scope, bool resetWidths) {
+    const auto old = prefs_;
+    prefs_ = next;
+    prefs_.save(settings_);
+    historyMenu_->menuAction()->setVisible(prefs_.history);
+    if (old.appearance != next.appearance) {
+        setAppearance(next.appearance);
+        for (auto *action : findChildren<QAction *>("themeAction"))
+            action->setChecked(action->data() == next.appearance);
+    }
+    if (old.matchCase != next.matchCase)
+        caseAction_->setChecked(next.matchCase);
+    if (old.matchPath != next.matchPath)
+        pathAction_->setChecked(next.matchPath);
+    queryTimer_.setInterval(next.delay);
+    if (old.order != next.order) {
+        spec_.order = Order(next.order);
+        spec_.descending = next.order >= int(Order::Size);
+        table_->horizontalHeader()->setSortIndicator(next.order, spec_.descending ? Qt::DescendingOrder
+                                                                                  : Qt::AscendingOrder);
+        model_->showSort(next.order, spec_.descending);
+        requestQuery(true);
+    }
+    if (resetWidths)
+        static_cast<ResultHeader *>(table_->horizontalHeader())->resetWidths();
+    if (scope.paths() != scope_.paths() || scope.excludes != scope_.excludes) {
+        setPersistentScope(std::move(scope));
+    }
+    settings_.sync();
+}
+void MainWindow::setPersistentScope(Scope scope) {
+    scope_ = std::move(scope);
+    settings_.setValue("root", scope_.root);
+    settings_.setValue("extraRoots", storedPaths(scope_.extraRoots));
+    settings_.setValue("excludedPaths", storedPaths(scope_.excludes));
+    settings_.sync();
+    askedRoot_ = true;
+    beginScan();
 }
 void MainWindow::showCoverage() {
     if (scope_.root.isEmpty()) {
         chooseRoot();
         return;
     }
-    QString info =
-        shownRoot(scope_) +
-        "\n\n本版按所选目录建立内存快照，F5 重新读取。跳过隐藏子树、其他挂载点和已排除目录。";
-    if (snapshot_) {
-        info += QStringLiteral("\n已收录 %1 项，%2 处无法覆盖。")
-                    .arg(snapshot_->entries.size())
-                    .arg(snapshot_->skipped);
-        if (snapshot_->skipped)
-            info += '\n' + snapshot_->issues.join('\n');
+    switch (coverageDialog(this, scope_, snapshot_)) {
+    case CoverageChoice::Settings:
+        emit optionsRequested(OptionsDialog::Index);
+        break;
+    case CoverageChoice::Refresh:
+        beginScan();
+        break;
+    default:
+        break;
     }
-    QMessageBox::information(this, "查找范围", info);
 }
-void MainWindow::execute(Action action) {
+void MainWindow::execute(Action action, QVector<int> ids) {
     if (!snapshot_)
         return;
-    auto indexes = table_->selectionModel()->selectedRows();
-    if (indexes.isEmpty())
-        return;
-    if ((action == Action::Open && indexes.size() > 5) || indexes.size() > 10000)
-        if (QMessageBox::question(this, "确认操作",
-                                  QStringLiteral("继续处理选中的 %1 项？").arg(indexes.size())) !=
-            QMessageBox::Yes)
+    if (ids.isEmpty()) {
+        auto indexes = table_->selectionModel()->selectedRows();
+        if (indexes.isEmpty())
             return;
-    std::sort(indexes.begin(), indexes.end(),
-              [](const auto &a, const auto &b) { return a.row() < b.row(); });
-    QVector<int> ids;
-    for (const auto &idx : indexes)
-        ids.append(model_->entryIndex(idx.row()));
+        const auto selection = actionSeq_;
+        const auto data = snapshot_;
+        if ((action == Action::Open && indexes.size() > 5) || indexes.size() > 10000) {
+            const bool open = action == Action::Open;
+            if (!confirmChange(this,
+                               QString(open ? "继续打开选中的 %1 项？" : "继续处理选中的 %1 项？")
+                                   .arg(indexes.size()),
+                               open ? "系统可能同时打开多个关联程序窗口。"
+                                    : "将处理当前选择的全部项目。",
+                               open ? "继续打开" : "继续") ||
+                selection != actionSeq_ || data != snapshot_)
+                return;
+        }
+        std::sort(indexes.begin(), indexes.end(),
+                  [](const auto &a, const auto &b) { return a.row() < b.row(); });
+        for (const auto &idx : indexes)
+            ids.append(model_->entryIndex(idx.row()));
+    }
     if (action == Action::Properties)
         ids.resize(1);
     const auto seq = ++actionSeq_, clipSeq = clipboardSeq_;
@@ -582,13 +938,13 @@ void MainWindow::execute(Action action) {
             if (seq != actionSeq_ || data != snapshot_)
                 return;
             if (!result.error.isEmpty()) {
-                message_->setText(result.error);
+                notify(result.error, true);
                 table_->clearSelection();
                 return;
             }
             auto say = [this, seq](const QString &s) {
                 if (seq == actionSeq_)
-                    message_->setText(s);
+                    notify(s);
             };
             if (action == Action::Open) {
                 for (const auto &u : result.urls)
@@ -613,24 +969,30 @@ void MainWindow::execute(Action action) {
                                     say(t.error);
                                     return;
                                 }
-                                say(QDesktopServices::openUrl(parent)
-                                        ? "已打开父目录，未能自动选中文件。"
-                                        : "文件管理器未能打开父目录。");
+                                notify(QDesktopServices::openUrl(parent)
+                                           ? "已打开父目录，未能自动选中文件。"
+                                           : "文件管理器未能打开父目录。",
+                                       true, true);
                             });
                     check->setFuture(
                         QtConcurrent::run([data, ids] { return prepare(data, ids, Action::Reveal); }));
                 });
             } else if (action == Action::Properties) {
-                const auto &e = data->entries[ids.first()];
-                QMessageBox::information(
-                    this, "文件属性",
-                    QStringLiteral("%1\n\n父目录　%2\n类型　%3\n大小　%4\n修改时间　%5")
-                        .arg(e.name, e.parent,
-                             e.directory() ? "文件夹"
-                             : e.link()    ? "符号链接"
-                                           : "文件",
-                             e.size < 0 ? "—" : QString::number(e.size) + " B",
-                             QDateTime::fromSecsSinceEpoch(e.modified).toString(Qt::ISODate)));
+                const auto answer = propertiesDialog(this, data->entries[ids.first()]);
+                if (seq != actionSeq_ || data != snapshot_)
+                    return;
+                if (answer == PropertyChoice::CopyPath)
+                    execute(Action::CopyPath, ids);
+                if (answer == PropertyChoice::Reveal)
+                    execute(Action::Reveal, ids);
+            } else if (action == Action::Drag) {
+                if (!(QApplication::mouseButtons() & Qt::LeftButton) || !isVisible() ||
+                    QApplication::activeModalWidget())
+                    return;
+                // The X11 target can request the payload after exec returns. Qt owns the drag.
+                auto *drag = new QDrag(table_);
+                drag->setMimeData(fileMime(result.urls));
+                drag->exec(Qt::CopyAction, Qt::CopyAction);
             } else if (clipSeq == clipboardSeq_) {
                 auto *clipboard = QApplication::clipboard();
                 if (action == Action::Copy) {
@@ -656,15 +1018,42 @@ void MainWindow::contextMenu(const QPoint &p) {
         {"复制文件", Action::Copy},     {"复制绝对路径", Action::CopyPath},
         {"复制名称", Action::CopyName}, {"复制所在目录路径", Action::CopyParent},
         {"属性", Action::Properties}};
-    for (const auto &item : items)
-        menu.addAction(item.first, this, [this, item] { execute(item.second); });
+    for (const auto &item : items) {
+        if (item.second == Action::Copy || item.second == Action::Properties)
+            menu.addSeparator();
+        QString text = item.first;
+        if (item.second == Action::Open)
+            text += "\tEnter";
+        if (item.second == Action::Reveal)
+            text += "\tCtrl+Enter";
+        if (item.second == Action::Copy)
+            text += "\tCtrl+C";
+        if (item.second == Action::CopyPath)
+            text += "\tCtrl+Shift+C";
+        if (item.second == Action::Properties)
+            text += "\tAlt+Enter";
+        menu.addAction(text, this, [this, item] { execute(item.second); });
+    }
     menu.exec(table_->viewport()->mapToGlobal(p));
 }
 bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
+    if (obj == edit_ && (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut))
+        updateStyleFlag(searchFrame_, "focused", event->type() == QEvent::FocusIn);
     if (obj == edit_ && event->type() == QEvent::InputMethod)
         composing_ = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
     if (obj == edit_ && composing_)
         return QMainWindow::eventFilter(obj, event);
+    if (obj == edit_ &&
+        (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+        auto *key = static_cast<QKeyEvent *>(event);
+        if (key->modifiers() == Qt::ControlModifier &&
+            (key->key() == Qt::Key_U || key->key() == Qt::Key_I)) {
+            if (event->type() == QEvent::KeyPress)
+                (key->key() == Qt::Key_U ? pathAction_ : caseAction_)->trigger();
+            key->accept();
+            return true;
+        }
+    }
     if (event->type() != QEvent::KeyPress)
         return QMainWindow::eventFilter(obj, event);
     auto *key = static_cast<QKeyEvent *>(event);
@@ -674,7 +1063,7 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
         if (obj == table_)
             focusSearch();
         else
-            close();
+            hide();
         return true;
     }
     if ((k == Qt::Key_F3 && !mods) || (k == Qt::Key_D && mods == Qt::AltModifier)) {
@@ -683,18 +1072,13 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
     }
     if (obj == edit_) {
         if (!mods && (k == Qt::Key_Return || k == Qt::Key_Enter || k == Qt::Key_Down)) {
+            recordOnActivation_ = k != Qt::Key_Down;
             activateFirst();
             return true;
         }
-        if (!mods && k == Qt::Key_Escape) {
-            showMinimized();
-            return true;
-        }
+
     } else if (obj == table_) {
-        if (k == Qt::Key_Escape) {
-            edit_->setFocus();
-            return true;
-        }
+
         if (k == Qt::Key_Return || k == Qt::Key_Enter) {
             execute(mods == Qt::ControlModifier ? Action::Reveal
                     : mods == Qt::AltModifier   ? Action::Properties
@@ -712,54 +1096,6 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
         }
     }
     return QMainWindow::eventFilter(obj, event);
-}
-void MainWindow::setAppearance(const QString &mode) {
-    const bool dark = mode == "dark" ||
-                      (mode == "system" && systemPalette_.color(QPalette::Window).lightness() < 128);
-    // Qt 5.11 restores the previous stylesheet's saved palettes during unpolish.
-    // Complete that step before installing the next palette.
-    if (!styleSheet().isEmpty())
-        setStyleSheet({});
-    searchGlyph_->setIcon(searchIcon(dark));
-    clearGlyph_->setIcon(clearIcon(dark));
-    model_->setDark(dark);
-    auto p = systemPalette_;
-    const QColor paper(dark ? "#222329" : "#ffffff"), bar(dark ? "#292a30" : "#f6f7f9"),
-        ink(dark ? "#f1f2f7" : "#1d2230"), accent(dark ? "#9cb1ff" : "#3153c9");
-    for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
-        p.setColor(role, ink);
-    p.setColor(QPalette::Window, bar);
-    p.setColor(QPalette::Button, bar);
-    p.setColor(QPalette::Base, paper);
-    p.setColor(QPalette::AlternateBase, bar);
-    p.setColor(QPalette::Link, accent);
-    p.setColor(QPalette::Midlight, dark ? QColor("#383a43") : QColor("#e8eaf0"));
-    p.setColor(QPalette::Highlight, dark ? QColor("#2e3755") : QColor("#eaf0ff"));
-    p.setColor(QPalette::HighlightedText, dark ? QColor("#c7d1ff") : QColor("#233e9e"));
-    appliedPalette_ = p;
-    if (qApp->palette() != p)
-        qApp->setPalette(p);
-    setPalette(p);
-    table_->setPalette(p);
-    setStyleSheet(
-        QStringLiteral(
-            "QLabel,QMenuBar,QMenu,QToolButton#scopeStatus,QComboBox,QLineEdit {color:%6;} "
-            "QMenu,QComboBox QAbstractItemView{background:%2;color:%6;selection-background-color:%7;"
-            "selection-color:%8;} QMenu::item:selected{background:%7;color:%8;} "
-            "QLineEdit#searchEdit {color:%6;border:1px solid %1;border-radius:6px;padding:2px "
-            "7px;background:%2;} QLineEdit#searchEdit:focus {border:2px solid %3;padding:1px 6px;} "
-            "QMenuBar{background:%4;border-bottom:1px solid %1;} "
-            "QMenuBar::item{padding:2px 7px;background:transparent;} "
-            "QMenuBar::item:selected{background:%2;} "
-            "QComboBox{background:%4;border:1px solid %1;border-radius:6px;padding-left:9px;} "
-            "QComboBox:focus{border:1px solid %3;} QTableView{border:0;} "
-            "QHeaderView::section{background:%4;color:%5;border:0;border-bottom:1px solid %1;"
-            "border-right:1px solid %1;padding:3px 5px;} "
-            "QStatusBar{border-top:1px solid %1;} QStatusBar::item{border:0;} "
-            "QLabel#feedback{color:%5;}")
-            .arg(dark ? "#484a57" : "#d5d9e1", paper.name(), accent.name(), bar.name(),
-                 dark ? "#c1c6d6" : "#48556f", ink.name(), p.color(QPalette::Highlight).name(),
-                 p.color(QPalette::HighlightedText).name()));
 }
 void MainWindow::resizeEvent(QResizeEvent *e) {
     QMainWindow::resizeEvent(e);

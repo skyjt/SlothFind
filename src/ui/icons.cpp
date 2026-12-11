@@ -22,23 +22,27 @@ enum Glyph {
     SearchGlyph,
     Count
 };
-using Icons = std::array<QIcon, Count>;
-Icons loadIcons(const QString &resource) {
-    Icons icons;
+template <size_t N> std::array<QIcon, N> loadIcons(const QString &resource) {
+    std::array<QIcon, N> icons;
     QPixmap strip(resource);
-    for (int i = 0; i < Count; ++i) {
+    for (size_t i = 0; i < N; ++i) {
         auto tile = strip.copy(i * 48, 0, 48, 48);
         tile.setDevicePixelRatio(2.0);
         icons[i] = QIcon(tile);
     }
     return icons;
 }
-const Icons &icons(bool dark) {
-    static const Icons light = loadIcons(":/glyphs-light.png");
-    static const Icons night = loadIcons(":/glyphs-dark.png");
+const std::array<QIcon, Count> &icons(bool dark) {
+    static const auto light = loadIcons<Count>(":/glyphs-light.png");
+    static const auto night = loadIcons<Count>(":/glyphs-dark.png");
     return dark ? night : light;
 }
 } // namespace
+QIcon controlIcon(ControlGlyph glyph, bool dark) {
+    static const auto light = loadIcons<5>(":/controls-light.png");
+    static const auto night = loadIcons<5>(":/controls-dark.png");
+    return (dark ? night : light)[size_t(glyph)];
+}
 QIcon searchIcon(bool dark) {
     return icons(dark)[SearchGlyph];
 }

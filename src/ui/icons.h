@@ -2,6 +2,8 @@
 #include "core/catalog.h"
 #include <QIcon>
 namespace sf {
+enum class ControlGlyph { Settings, Drive, Search, Keyboard, Error };
+QIcon controlIcon(ControlGlyph glyph, bool dark);
 QIcon searchIcon(bool dark);
 QIcon clearIcon(bool dark);
 QIcon fileIcon(const Entry &entry, bool dark);

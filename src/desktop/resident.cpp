@@ -56,12 +56,29 @@ Resident::Resident(MainWindow &window)
     qApp->setQuitOnLastWindowClosed(false);
     window_.installEventFilter(this);
     connect(&window_, &MainWindow::quitRequested, this, &Resident::quit);
-    connect(&window_, &MainWindow::shortcutSettingsRequested, this, &Resident::settingsDialog);
+    connect(&window_, &MainWindow::shortcutSettingsRequested, this, [this] { settingsDialog(); });
+    connect(&window_, &MainWindow::optionsRequested, this, &Resident::settingsDialog);
+    auto *state = trayMenu_.addAction("SlothFind");
+    state->setEnabled(false);
+    connect(&trayMenu_, &QMenu::aboutToShow, this,
+            [this, state] { state->setText("SlothFind · " + window_.coverageStatus()); });
+    trayMenu_.addSeparator();
     trayMenu_.addAction("显示查找窗口", &window_, &MainWindow::presentSearch);
     trayMenu_.addAction("快捷键与后台…", this, [this] {
         window_.presentSearch();
         if (!QApplication::activeModalWidget())
             settingsDialog();
+    });
+    trayMenu_.addAction("刷新目录快照", &window_, &MainWindow::beginScan);
+    auto *pause = trayMenu_.addAction("暂停本次扫描", &window_, &MainWindow::toggleScanPause);
+    connect(&trayMenu_, &QMenu::aboutToShow, this, [this, pause] {
+        pause->setEnabled(window_.scanning());
+        pause->setText(window_.scanPaused() ? "继续扫描" : "暂停本次扫描");
+    });
+    trayMenu_.addAction("选项…", this, [this] {
+        window_.presentSearch();
+        if (!QApplication::activeModalWidget())
+            settingsDialog(OptionsDialog::General);
     });
     trayMenu_.addSeparator();
     trayMenu_.addAction("退出 SlothFind", this, &Resident::quit);
@@ -98,6 +115,10 @@ void Resident::quit() {
 }
 bool Resident::eventFilter(QObject *obj, QEvent *event) {
     if (obj == &window_ && event->type() == QEvent::Close && !quitting_ && !qApp->isSavingSession()) {
+        if (!settings_.value("hideOnClose", true).toBool()) {
+            quit();
+            return false;
+        }
         static_cast<QCloseEvent *>(event)->ignore();
         window_.hide();
         return true;
@@ -118,57 +139,36 @@ void Resident::launch(const QString &mode, const QString &root, const QStringLis
     else
         window_.presentSearch();
 }
-void Resident::settingsDialog() {
-    QDialog dlg(&window_);
-    dlg.setWindowTitle("快捷键与后台");
-    auto *form = new QFormLayout(&dlg);
-    auto *key = new QKeySequenceEdit(configured_, &dlg);
-    key->setObjectName("globalShortcutEdit");
-    auto *row = new QHBoxLayout;
-    row->addWidget(key, 1);
-    auto *reset = new QPushButton("恢复默认");
-    auto *off = new QPushButton("禁用");
-    row->addWidget(reset);
-    row->addWidget(off);
-    form->addRow("唤起快捷键", row);
-    connect(reset, &QPushButton::clicked, &dlg, [key] { key->setKeySequence(defaultKey()); });
-    connect(off, &QPushButton::clicked, key, &QKeySequenceEdit::clear);
-    auto *hint = new QLabel("Win 键在输入框中显示为 Meta。默认组合为 Win+空格。");
-    hint->setWordWrap(true);
-    form->addRow(hint);
-    auto *login = new QCheckBox("登录时在后台启动 SlothFind");
-    login->setObjectName("loginStartup");
-    login->setChecked(autostartEnabled());
-    form->addRow(login);
-    auto *notice = new QLabel(bindError_);
-    notice->setObjectName("shortcutFeedback");
-    notice->setWordWrap(true);
-    notice->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    form->addRow(notice);
-    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
-    buttons->button(QDialogButtonBox::Save)->setText("保存");
-    buttons->button(QDialogButtonBox::Cancel)->setText("取消");
-    form->addRow(buttons);
-    connect(buttons, &QDialogButtonBox::rejected, &dlg, &QDialog::reject);
-    connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
-        const auto proposed = key->keySequence();
+void Resident::settingsDialog(OptionsDialog::Page page) {
+    OptionsDialog dlg(Preferences::read(settings_), window_.scope(), window_.snapshot(), configured_,
+                      autostartEnabled(), bindError_, page, &window_);
+    connect(&dlg, &OptionsDialog::refreshRequested, &window_, &MainWindow::beginScan);
+    connect(&dlg, &OptionsDialog::pauseRequested, &window_, &MainWindow::toggleScanPause);
+    dlg.setScanState(window_.scanning(), window_.scanPaused());
+    connect(&window_, &MainWindow::snapshotChanged, &dlg, [&] {
+        dlg.setSnapshot(window_.snapshot());
+        dlg.setScanState(window_.scanning(), window_.scanPaused());
+    });
+    connect(&dlg, &OptionsDialog::saveRequested, this, [&] {
+        const auto proposed = dlg.shortcut();
         if (proposed != configured_) {
-            auto error = hotkey_.bind(proposed);
+            const auto error = hotkey_.bind(proposed);
             if (!error.isEmpty()) {
-                notice->setText(error);
+                dlg.showShortcutError(error);
                 return;
             }
         }
-        auto error = setAutostart(login->isChecked());
+        const auto error = setAutostart(dlg.autostart());
         if (!error.isEmpty()) {
             if (proposed != configured_)
                 hotkey_.bind({});
             bindConfigured();
-            notice->setText(error);
+            dlg.showShortcutError(error);
             return;
         }
         configured_ = proposed;
-        settings_.setValue("globalShortcut", configured_.toString(QKeySequence::PortableText));
+        settings_.setValue("globalShortcut", proposed.toString(QKeySequence::PortableText));
+        window_.applyOptions(dlg.preferences(), dlg.scope(), dlg.resetColumns());
         bindConfigured();
         dlg.accept();
     });

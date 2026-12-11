@@ -71,6 +71,34 @@ class CoreTest : public QObject {
         QVERIFY(!paths("").contains(".hidden/报告"));
         QVERIFY(!paths("").contains("skip/报告"));
     }
+    void overlappingRootsAndHighlights() {
+        QTemporaryDir first, second;
+        QVERIFY(QDir(first.path()).mkdir("nested"));
+        QVERIFY(QDir(first.path()).mkdir("skip"));
+        for (const auto &path : {first.filePath("nested/Straße.txt"), first.filePath("skip/hidden.txt"),
+                                 second.filePath("Report.txt")}) {
+            QFile file(path);
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        sf::Scope scope;
+        scope.setPaths({QFile::encodeName(first.path()), QFile::encodeName(first.filePath("nested")),
+                        QFile::encodeName(second.path()),
+                        QFile::encodeName(second.filePath("missing"))});
+        scope.excludes = {QFile::encodeName(first.filePath("skip"))};
+        const auto data = sf::scan(scope);
+        QVERIFY(data->available);
+        QCOMPARE(data->skipped, 1);
+        QCOMPARE(data->rootIds.size(), 3);
+        QCOMPARE(data->entries.size(), 3);
+        for (const auto &e : data->entries)
+            QVERIFY(sf::currentEntry(*data, e));
+        sf::Search query;
+        query.text = "strasse|case:Report !draft ext:txt";
+        const auto result = sf::search(*data, query);
+        QCOMPARE(result.rows.size(), 2);
+        QCOMPARE(result.literals, QStringList{"strasse"});
+        QCOMPARE(result.exactLiterals, QStringList{"Report"});
+    }
     void errorsAndDates() {
         for (auto t : QList<QPair<QString, QString>>{{"\"报", "E_QUOTE"},
                                                      {"a |", "E_OPERAND"},

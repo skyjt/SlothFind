@@ -1,6 +1,7 @@
 #pragma once
 #include "desktop/actions.h"
 #include "ui/resultmodel.h"
+#include "ui/optionsdialog.h"
 #include <QFutureWatcher>
 #include <QMainWindow>
 #include <QSettings>
@@ -11,10 +12,14 @@
 class QComboBox;
 class QLabel;
 class QLineEdit;
-class QTableView;
+class QFrame;
+class QProgressBar;
+class QPushButton;
 class QToolButton;
 
 namespace sf {
+class ResultView;
+struct ScanGate;
 class MainWindow : public QMainWindow {
     Q_OBJECT
   public:
@@ -23,8 +28,26 @@ class MainWindow : public QMainWindow {
     void presentSearch();
     void useScope(Scope scope);
     void setShortcutNotice(const QString &reason);
+    const Scope &scope() const {
+        return scope_;
+    }
+    Snapshot snapshot() const {
+        return snapshot_;
+    }
+    QString coverageStatus() const;
+    void applyOptions(const Preferences &next, Scope scope, bool resetWidths);
+    void beginScan();
+    bool scanning() const {
+        return scanRunning_ && scanning_ == scanSeq_ && !scope_.root.isEmpty();
+    }
+    bool scanPaused() const {
+        return paused_;
+    }
+    void toggleScanPause();
   signals:
     void shortcutSettingsRequested();
+    void optionsRequested(OptionsDialog::Page page);
+    void snapshotChanged();
     void quitRequested();
 
   protected:
@@ -36,7 +59,7 @@ class MainWindow : public QMainWindow {
   private:
     void makeMenus();
     void chooseRoot();
-    void beginScan();
+    void setPersistentScope(Scope scope);
     void launchScan();
     void requestQuery(bool sortOnly = false);
     void launchQuery();
@@ -45,13 +68,18 @@ class MainWindow : public QMainWindow {
     void displayQuery(QueryResult result);
     void status();
     void showCoverage();
-    void execute(Action action);
+    void execute(Action action, QVector<int> ids = {});
+    void notify(const QString &text, bool warning = false, bool retryReveal = false);
+    void updateSearchFrame();
+    void saveGeometryIfEnabled();
+    void rememberQuery();
     void contextMenu(const QPoint &point);
     void setAppearance(const QString &mode);
     void focusSearch();
     void activateFirst();
 
     QSettings settings_;
+    Preferences prefs_;
     Scope scope_;
     Snapshot snapshot_;
     Search spec_;
@@ -65,20 +93,32 @@ class MainWindow : public QMainWindow {
     std::optional<SortedRows> previousOrder_;
     QFutureWatcher<Snapshot> scanWorker_;
     QFutureWatcher<QueryResult> queryWorker_;
-    std::shared_ptr<std::atomic_bool> scanStop_, queryStop_;
+    std::shared_ptr<ScanGate> scanGate_;
+    std::shared_ptr<std::atomic_bool> queryStop_;
     quint64 scanSeq_ = 0, scanning_ = 0, querySeq_ = 0, querying_ = 0, actionSeq_ = 0,
             clipboardSeq_ = 0;
     bool scanRunning_ = false, queryRunning_ = false, enterWhenReady_ = false, pending_ = false,
-         composing_ = false, rememberScope_ = false, sortOnly_ = false, askedRoot_ = false;
-    QTimer queryTimer_;
+         composing_ = false, sortOnly_ = false, askedRoot_ = false;
+    QTimer queryTimer_, feedbackTimer_;
+    QFrame *searchFrame_, *banner_, *emptyState_;
+    QProgressBar *scanLine_;
+    QLabel *stateTitle_, *stateDetail_, *stateIcon_;
+    QWidget *keyHints_, *copyHint_;
+    QPushButton *stateAction_, *retryReveal_;
+    quint64 retrySeq_ = 0;
+    QToolButton *caseButton_, *pathButton_, *settingsButton_;
+    QAction *caseAction_, *pathAction_;
+    QMenu *historyMenu_;
     QLineEdit *edit_;
-    QAction *searchGlyph_, *clearGlyph_;
-    QTableView *table_ = nullptr;
+    QAction *searchGlyph_;
+    QToolButton *clearButton_;
+    ResultView *table_ = nullptr;
     QComboBox *type_;
     QLabel *count_ = nullptr, *message_ = nullptr;
     QToolButton *coverage_, *shortcutNotice_;
     ResultModel *model_;
     QString error_;
+    bool shown_ = false, recordOnActivation_ = false, paused_ = false;
     QPalette systemPalette_, appliedPalette_;
 };
 } // namespace sf

@@ -63,7 +63,7 @@ Transfer prepare(const Snapshot &snap, const QVector<int> &items, Action action)
             if (!transfer.error.isEmpty())
                 break;
         }
-        if (action == Action::Copy &&
+        if ((action == Action::Copy || action == Action::Drag) &&
             ::access(e.path.constData(), e.directory() ? R_OK | X_OK : R_OK) != 0) {
             transfer.error = QStringLiteral("所选项无法读取或链接已失效。");
             break;

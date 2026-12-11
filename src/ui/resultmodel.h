@@ -2,12 +2,17 @@
 #include "core/query.h"
 #include <QAbstractTableModel>
 namespace sf {
+QString displaySize(qint64 bytes);
 class ResultModel : public QAbstractTableModel {
   public:
     using QAbstractTableModel::QAbstractTableModel;
     int rowCount(const QModelIndex &parent = {}) const override;
     int columnCount(const QModelIndex &parent = {}) const override {
         return parent.isValid() ? 0 : 4;
+    }
+    Qt::ItemFlags flags(const QModelIndex &index) const override {
+        const auto flags = QAbstractTableModel::flags(index);
+        return index.isValid() ? flags | Qt::ItemIsDragEnabled : flags;
     }
     QVariant data(const QModelIndex &idx, int role = Qt::DisplayRole) const override;
     QVariant headerData(int section, Qt::Orientation orientation, int role) const override;

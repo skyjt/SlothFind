@@ -115,7 +115,7 @@ void problem(Catalog &c, const QByteArray &path, const QString &why) {
     if (c.issues.size() < 8)
         c.issues.append(displayPath(path) + QStringLiteral(" — ") + why);
 }
-void enumerate(Catalog &c, int owned, const QByteArray &base, const Mounts &mounts,
+void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
                const Cancel &cancel) {
     DIR *dir = ::fdopendir(owned);
     if (!dir) {
@@ -155,12 +155,12 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, const Mounts &moun
                 problem(c, path, QStringLiteral("无法读取属性"));
             continue;
         }
-        if (quint64(st.st_dev) != c.rootId.device)
+        if (quint64(st.st_dev) != device)
             continue;
         QString shown = displayPath(name);
         c.entries.append({path, shown, parent, folded(shown), identity(st),
                           S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec});
-        if (!S_ISDIR(st.st_mode))
+        if (!S_ISDIR(st.st_mode) || path == c.scope.root || c.scope.extraRoots.contains(path))
             continue;
         const int child = ::openat(fd, name.constData(), directoryFlags);
         struct stat opened {};
@@ -174,13 +174,33 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, const Mounts &moun
             continue;
         }
         c.directories.insert(path, identity(opened));
-        enumerate(c, child, path, mounts, cancel);
+        enumerate(c, child, path, device, mounts, cancel);
         if (c.cancelled)
             return;
     }
 }
 } // namespace
 
+QVector<QByteArray> Scope::paths() const {
+    auto out = extraRoots;
+    if (!root.isEmpty())
+        out.prepend(root);
+    return out;
+}
+void Scope::setPaths(QVector<QByteArray> paths) {
+    root.clear();
+    extraRoots.clear();
+    for (auto &p : paths) {
+        while (p.size() > 1 && p.endsWith('/'))
+            p.chop(1);
+        if (p.isEmpty() || p == root || extraRoots.contains(p))
+            continue;
+        if (root.isEmpty())
+            root = p;
+        else
+            extraRoots.append(p);
+    }
+}
 bool within(const QByteArray &p, const QByteArray &root) {
     return !root.isEmpty() &&
            (p == root || (root == "/" ? p.startsWith('/') : p.startsWith(root + '/')));
@@ -207,7 +227,8 @@ QString folded(const QString &text) {
     gchar *p = g_utf8_casefold(nfc.constData(), nfc.size());
     QString out = QString::fromUtf8(p).normalized(QString::NormalizationForm_C);
     g_free(p);
-    return out;
+    // Most lowercase and Chinese names can share their display string with the lookup key.
+    return out == text ? text : out;
 }
 bool nameBefore(const Entry &a, const Entry &b) {
     if (a.nameKey != b.nameKey)
@@ -223,8 +244,7 @@ Snapshot scan(Scope scope, const Cancel &cancel) {
     c->scope = std::move(scope);
     auto &s = c->scope;
     // Caller supplies an absolute raw path. Never resolve a symbolic ancestor implicitly.
-    while (s.root.size() > 1 && s.root.endsWith('/'))
-        s.root.chop(1);
+    s.setPaths(s.paths());
     s.excludes += QVector<QByteArray>{"/proc", "/sys", "/dev", "/run"};
     const QStringList privatePaths = {
         QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/slothfind",
@@ -232,25 +252,30 @@ Snapshot scan(Scope scope, const Cancel &cancel) {
         QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/slothfind"};
     for (const auto &p : privatePaths)
         s.excludes.append(QFile::encodeName(p));
-    for (const auto &part : s.root.split('/'))
-        if (part == ".Trash" || part.startsWith(".Trash-"))
-            s.excludes.append(s.root);
     const auto mounts = mountTable();
-    if (excluded(s, s.root) || !allowedRoot(s.root, mounts)) {
-        problem(*c, s.root, QStringLiteral("请选择可核验的本地文件系统目录"));
-        return c;
+    for (const auto &root : s.paths()) {
+        for (const auto &part : root.split('/'))
+            if (part == ".Trash" || part.startsWith(".Trash-"))
+                s.excludes.append(root);
+        if (excluded(s, root) || !allowedRoot(root, mounts)) {
+            problem(*c, root, QStringLiteral("请选择可核验的本地文件系统目录"));
+            continue;
+        }
+        const int fd = openRoot(root);
+        struct stat st {};
+        if (fd < 0 || ::fstat(fd, &st) != 0 || ::faccessat(fd, ".", R_OK | X_OK, 0) != 0) {
+            if (fd >= 0)
+                ::close(fd);
+            problem(*c, root, QStringLiteral("目录不可访问或经过符号链接"));
+            continue;
+        }
+        c->rootIds.insert(root, identity(st));
+        c->available = true;
+        enumerate(*c, fd, root, quint64(st.st_dev), mounts, cancel);
+        if (c->cancelled)
+            return c;
     }
-    const int fd = openRoot(s.root);
-    struct stat st {};
-    if (fd < 0 || ::fstat(fd, &st) != 0 || ::faccessat(fd, ".", R_OK | X_OK, 0) != 0) {
-        if (fd >= 0)
-            ::close(fd);
-        problem(*c, s.root, QStringLiteral("目录不可访问或经过符号链接"));
-        return c;
-    }
-    c->rootId = identity(st);
-    c->available = true;
-    enumerate(*c, fd, s.root, mounts, cancel);
+    c->checked = QDateTime::currentDateTime();
     if (!c->cancelled) {
         struct CancelSort {};
         unsigned comparisons = 0;
@@ -269,14 +294,17 @@ Snapshot scan(Scope scope, const Cancel &cancel) {
 }
 namespace {
 bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
-    const auto &root = c.scope.root;
-    if (!c.available || !within(e.path, root) || excluded(c.scope, e.path))
+    QByteArray root;
+    for (auto it = c.rootIds.cbegin(); it != c.rootIds.cend(); ++it)
+        if (it.key().size() > root.size() && it.key() != e.path && within(e.path, it.key()))
+            root = it.key();
+    if (root.isEmpty() || excluded(c.scope, e.path))
         return false;
     if (!allowedRoot(root, mounts))
         return false;
     Fd dir(openRoot(root));
     struct stat st {};
-    if (dir.get() < 0 || ::fstat(dir.get(), &st) || !sameObject(identity(st), c.rootId))
+    if (dir.get() < 0 || ::fstat(dir.get(), &st) || !sameObject(identity(st), c.rootIds.value(root)))
         return false;
     const auto parts = e.path.mid(root == "/" ? 1 : root.size() + 1).split('/');
     QByteArray path = root;

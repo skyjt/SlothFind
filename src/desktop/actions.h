@@ -5,7 +5,7 @@
 #include <QObject>
 
 namespace sf {
-enum class Action { Open, Reveal, Copy, CopyPath, CopyName, CopyParent, Properties };
+enum class Action { Open, Reveal, Copy, CopyPath, CopyName, CopyParent, Properties, Drag };
 struct Transfer {
     QList<QUrl> urls;
     QStringList text;

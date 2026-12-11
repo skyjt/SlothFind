@@ -1,5 +1,8 @@
 #include "ui/resultheader.h"
 #include <QMouseEvent>
+#include <QMenu>
+#include <QPainter>
+#include <QFontDatabase>
 #include <QScopedValueRollback>
 
 namespace sf {
@@ -12,6 +15,7 @@ ResultHeader::ResultHeader(const QVariantMap &saved, QWidget *parent)
     setSectionResizeMode(QHeaderView::Interactive);
     setStretchLastSection(false);
     setCascadingSectionResizes(false);
+    setMouseTracking(true);
     for (size_t i = 0; i < fields.size(); ++i) {
         bool ok = false;
         const int width = saved.value(fields[i]).toInt(&ok);
@@ -33,11 +37,15 @@ void ResultHeader::applyWidths() {
     auto widths = preferred_;
     if (!widths[2])
         widths[2] = 83;
-    if (!widths[3])
-        widths[3] = qMax(125, fontMetrics().horizontalAdvance("2000-12-28 23:58") + 14);
+    if (!widths[3]) {
+        auto digits = font();
+        digits.setFamily(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+        widths[3] = qMax(125, QFontMetrics(digits).horizontalAdvance("2000-12-28 23:58") + 18);
+    }
     const int remaining = viewport()->width() - widths[2] - widths[3];
     if (!widths[0])
-        widths[0] = qMax(minimumSectionSize(), widths[1] ? remaining - widths[1] : remaining / 2);
+        widths[0] =
+            qMax(minimumSectionSize(), widths[1] ? remaining - widths[1] : remaining * 46 / 100);
     if (!widths[1])
         widths[1] = qMax(minimumSectionSize(), remaining - widths[0]);
     for (int i = 0; i < count(); ++i)
@@ -48,8 +56,58 @@ void ResultHeader::resizeEvent(QResizeEvent *event) {
     QHeaderView::resizeEvent(event);
     applyWidths();
 }
+void ResultHeader::paintSection(QPainter *p, const QRect &rect, int column) const {
+    if (!rect.isValid() || !model())
+        return;
+    p->save();
+    const auto pal = palette();
+    p->fillRect(rect, pal.window());
+    p->setPen(pal.mid().color());
+    p->drawLine(rect.bottomLeft(), rect.bottomRight());
+    const int x = rect.right(), y = rect.center().y();
+    p->setPen(column == hoverDivider_ ? pal.link().color() : pal.mid().color());
+    p->drawLine(x, y - 6, x, y + 6);
+    const bool active = column == sortIndicatorSection();
+    auto f = font();
+    f.setBold(active);
+    p->setFont(f);
+    p->setPen(active ? pal.link().color() : pal.color(QPalette::Dark));
+    const auto inner = rect.adjusted(8, 0, -8, -1);
+    const auto title = model()->headerData(column, Qt::Horizontal).toString();
+    p->drawText(inner, (column == 2 ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter,
+                p->fontMetrics().elidedText(title, Qt::ElideRight, qMax(0, inner.width())));
+    p->restore();
+}
+void ResultHeader::resetWidths() {
+    beforeEdit_.reset();
+    preferred_.fill(0);
+    applyWidths();
+    emit widthsEdited({});
+}
+void ResultHeader::contextMenuEvent(QContextMenuEvent *e) {
+    QMenu menu(this);
+    menu.addAction("重置默认列宽", this, &ResultHeader::resetWidths);
+    menu.exec(e->globalPos());
+}
 bool ResultHeader::viewportEvent(QEvent *event) {
     const auto type = event->type();
+    if (type == QEvent::MouseMove || type == QEvent::Leave) {
+        int next = -1;
+        if (type == QEvent::MouseMove) {
+            const int x = static_cast<QMouseEvent *>(event)->pos().x();
+            for (int i = 0; i < count(); ++i)
+                if (qAbs(sectionViewportPosition(i) + sectionSize(i) - 1 - x) <= 3)
+                    next = i;
+        }
+        if (hoverDivider_ != next) {
+            const int old = hoverDivider_;
+            hoverDivider_ = next;
+            if (old >= 0)
+                updateSection(old);
+            if (next >= 0)
+                updateSection(next);
+        }
+    }
     const bool press = type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick;
     const bool release = type == QEvent::MouseButtonRelease;
     const bool left =

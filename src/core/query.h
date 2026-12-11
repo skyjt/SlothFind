@@ -15,6 +15,7 @@ struct Search {
 };
 struct QueryResult {
     QVector<int> rows;
+    QStringList literals, exactLiterals;
     QString error;
     int position = 0; // One-based Unicode code point.
     bool cancelled = false;

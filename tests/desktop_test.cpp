@@ -8,6 +8,10 @@
 #include <QDialogButtonBox>
 #include <QCheckBox>
 #include <QHeaderView>
+#include <QListWidget>
+#include <QComboBox>
+#include <QToolButton>
+#include "ui/resultheader.h"
 #include <QKeySequenceEdit>
 #include <QPushButton>
 #include <QDir>
@@ -407,6 +411,166 @@ class DesktopTest : public QObject {
         QVERIFY(table);
         QTRY_COMPARE(table->model()->rowCount(), 41);
         QCOMPARE(columnWidths(table->horizontalHeader()), QVector<int>({190, 275, 105, 160}));
+    }
+    void searchControlsAndDesignStates() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QVERIFY(QDir(dir.path()).mkdir("Team"));
+        QFile report(dir.filePath("Team/Report.txt"));
+        QVERIFY(report.open(QIODevice::WriteOnly));
+        report.close();
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        win.activateWindow();
+        auto *table = win.findChild<QTableView *>("resultView");
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        auto *aa = win.findChild<QToolButton *>("caseButton");
+        auto *path = win.findChild<QToolButton *>("pathButton");
+        auto *title = win.findChild<QLabel *>("stateTitle");
+        auto *action = win.findChild<QPushButton *>("stateAction");
+        auto *frame = win.findChild<QFrame *>("searchFrame");
+        QVERIFY(table && edit && aa && path && title && action && frame);
+        edit->setText("report");
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        QTest::mouseClick(aa, Qt::LeftButton);
+        QTRY_COMPARE(title->text(), QString("没有找到匹配项"));
+        QCOMPARE(aa->text(), QString("Aa"));
+        QTest::keyClick(edit, Qt::Key_I, Qt::ControlModifier);
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        QVERIFY(!aa->isChecked());
+        edit->setText("Team");
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        QTest::mouseClick(path, Qt::LeftButton);
+        QTRY_COMPARE(table->model()->rowCount(), 2);
+        QTest::keyClick(edit, Qt::Key_U, Qt::ControlModifier);
+        QCOMPARE(edit->text(), QString("Team"));
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        edit->setText("\"报告");
+        QTRY_VERIFY(frame->property("invalid").toBool());
+        QVERIFY(title->isVisible());
+        QTest::mouseClick(action, Qt::LeftButton);
+        QVERIFY(edit->hasFocus());
+        edit->setText("not-found");
+        QTRY_COMPARE(action->text(), QString("清除筛选"));
+        QTest::mouseClick(action, Qt::LeftButton);
+        QTRY_COMPARE(table->model()->rowCount(), 2);
+        QVERIFY(!frame->property("invalid").toBool());
+        auto *header = qobject_cast<sf::ResultHeader *>(table->horizontalHeader());
+        QVERIFY(header);
+        header->resetWidths();
+        win.resize(600, 300);
+        QTRY_COMPARE(header->length(), table->viewport()->width());
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind");
+        QVERIFY(!settings.contains("resultColumnWidths"));
+    }
+    void optionsScopeAndPrivateHistory() {
+        QTemporaryDir dir, second;
+        QFile file(dir.filePath("report.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QFile other(second.filePath("second.txt"));
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.close();
+        const auto root = QFile::encodeName(dir.path());
+        sf::MainWindow win({root, {}});
+        sf::Resident resident(win);
+        win.presentSearch();
+        auto *table = win.findChild<QTableView *>("resultView");
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        auto *settingsButton = win.findChild<QToolButton *>("settingsButton");
+        QVERIFY(settingsButton);
+        auto visit = [&](bool save) {
+            bool visited = false;
+            QTimer::singleShot(0, &win, [&] {
+                auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+                if (!dlg)
+                    return;
+                auto *nav = dlg->findChild<QListWidget *>("optionsNav");
+                auto *history = dlg->findChild<QCheckBox *>("rememberSearches");
+                auto *roots = dlg->findChild<QListWidget *>("includedRoots");
+                auto *buttons = dlg->findChild<QDialogButtonBox *>();
+                if (!nav || !history || !roots || !buttons || nav->count() != 4) {
+                    dlg->reject();
+                    return;
+                }
+                nav->setCurrentRow(1);
+                auto *item = new QListWidgetItem(second.path(), roots);
+                item->setData(Qt::UserRole, QFile::encodeName(second.path()));
+                nav->setCurrentRow(2);
+                history->setChecked(true);
+                visited = true;
+                buttons->button(save ? QDialogButtonBox::Save : QDialogButtonBox::Cancel)->click();
+            });
+            settingsButton->click();
+            return visited;
+        };
+        QVERIFY(visit(false));
+        QCOMPARE(win.scope().paths().size(), 1);
+        QVERIFY(visit(true));
+        QTRY_COMPARE(table->model()->rowCount(), 2);
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        edit->setText("report");
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        QTest::keyClick(edit, Qt::Key_Return);
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind");
+        QCOMPARE(sf::recentQueries(settings), QStringList{"report"});
+        const auto info =
+            QFileInfo(QFileInfo(settings.fileName()).dir().filePath("recent-queries.json"));
+        QVERIFY(info.exists());
+        QVERIFY(!(info.permissions() & (QFile::ReadOther | QFile::ReadGroup)));
+        auto prefs = sf::Preferences::read(settings);
+        prefs.history = false;
+        win.applyOptions(prefs, {}, false);
+        edit->clear();
+        QTRY_COMPARE(table->model()->rowCount(), 0);
+        QCOMPARE(win.findChild<QLabel *>("stateTitle")->text(), QString("选择查找范围"));
+        QVERIFY(!QFileInfo::exists(info.filePath()));
+        QVERIFY(other.exists());
+        QVERIFY(file.exists());
+    }
+    void scopeRevocationDuringPausedScan() {
+        QTemporaryDir dir;
+        for (int i = 0; i < 100; ++i) {
+            QFile file(dir.filePath(QString("项目-%1").arg(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        sf::Scope original{QFile::encodeName(dir.path()), {}};
+        sf::MainWindow win(original);
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        QTRY_COMPARE(table->model()->rowCount(), 100);
+        win.beginScan();
+        win.toggleScanPause();
+        QVERIFY(win.scanPaused());
+        sf::Preferences prefs;
+        win.applyOptions(prefs, {}, false);
+        QCOMPARE(table->model()->rowCount(), 0);
+        QTRY_VERIFY(!win.scanning());
+        win.useScope(original);
+        QTRY_COMPARE(table->model()->rowCount(), 100);
+        table->selectRow(0);
+        table->setCurrentIndex(table->model()->index(0, 0));
+        table->setFocus();
+        QTimer poll;
+        bool properties = false;
+        connect(&poll, &QTimer::timeout, &win, [&] {
+            auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (dialog && dialog->objectName() == "propertiesDialog") {
+                properties = true;
+                dialog->accept();
+                poll.stop();
+            }
+        });
+        poll.start(15);
+        QTest::keyClick(table, Qt::Key_Return, Qt::AltModifier);
+        QTRY_VERIFY(properties);
+        auto *badge = win.findChild<QToolButton *>("scopeStatus");
+        QTimer::singleShot(0, &win, [] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget()))
+                dialog->accept();
+        });
+        badge->click();
+        QCOMPARE(table->model()->rowCount(), 100);
     }
 };
 QTEST_MAIN(DesktopTest)

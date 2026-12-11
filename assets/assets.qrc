@@ -2,4 +2,8 @@
     <file>slothfind.png</file>
     <file>glyphs-light.png</file>
     <file>glyphs-dark.png</file>
+    <file>controls-light.png</file>
+    <file>controls-dark.png</file>
+    <file>chevron-light.png</file>
+    <file>chevron-dark.png</file>
 </qresource></RCC>
