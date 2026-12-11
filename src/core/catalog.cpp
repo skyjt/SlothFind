@@ -275,10 +275,8 @@ void sortEntries(Catalog &c, const Cancel &cancel) {
     }
 }
 } // namespace
-Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
-    auto c = std::make_shared<Catalog>();
-    c->scope = std::move(scope);
-    auto &s = c->scope;
+bool localIndexLocation(const QByteArray &path) { return allowedRoot(path, mountTable()); }
+Scope effectiveScope(Scope s) {
     // Caller supplies an absolute raw path. Never resolve a symbolic ancestor implicitly.
     s.setPaths(s.paths());
     s.excludes += QVector<QByteArray>{"/proc", "/sys", "/dev", "/run"};
@@ -288,13 +286,22 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
         QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/slothfind"};
     for (const auto &p : privatePaths)
         s.excludes.append(QFile::encodeName(p));
+    for (const auto &root : s.paths())
+        for (const auto &part : root.split('/'))
+            if (part == ".Trash" || part.startsWith(".Trash-"))
+                s.excludes.append(root);
+    std::sort(s.excludes.begin(), s.excludes.end());
+    s.excludes.erase(std::unique(s.excludes.begin(), s.excludes.end()), s.excludes.end());
+    return s;
+}
+Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
+    auto c = std::make_shared<Catalog>();
+    c->scope = effectiveScope(std::move(scope));
+    const auto &s = c->scope;
     const auto mounts = mountTable();
     if (watcher)
         watcher->setExcludes(s.excludes);
     for (const auto &root : s.paths()) {
-        for (const auto &part : root.split('/'))
-            if (part == ".Trash" || part.startsWith(".Trash-"))
-                s.excludes.append(root);
         if (excluded(s, root) || !allowedRoot(root, mounts)) {
             problem(*c, root, QStringLiteral("请选择可核验的本地文件系统目录"));
             continue;
@@ -338,14 +345,14 @@ bool underChangedTree(QByteArray path, const QSet<QByteArray> &trees) {
 }
 // Open a known directory from its recorded root. Recheck each ancestor, mount and permission.
 int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mounts &mounts,
-                         quint64 &device) {
+                         quint64 &device, IndexWatcher *guard = nullptr) {
     QByteArray root;
     for (auto it = c.rootIds.cbegin(); it != c.rootIds.cend(); ++it)
         if (it.key().size() > root.size() && within(parent, it.key()))
             root = it.key();
-    if (root.isEmpty() || excluded(c.scope, parent) || !allowedRoot(root, mounts))
+    if (root.isEmpty() || parent.contains('\0') || excluded(c.scope, parent) || !allowedRoot(root, mounts))
         return -1;
-    Fd dir(openRoot(root));
+    Fd dir(openRoot(root, guard));
     struct stat st {};
     if (dir.get() < 0 || ::fstat(dir.get(), &st) || !sameObject(identity(st), c.rootIds.value(root)))
         return -1;
@@ -356,6 +363,8 @@ int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mount
         for (const auto &part : parts) {
             if (part.isEmpty() || part.startsWith('.') || ::faccessat(dir.get(), ".", R_OK | X_OK, 0))
                 return -1;
+            if (guard)
+                guard->observe(dir.get(), path, part);
             path = (path == "/" ? path : path + '/') + part;
             const auto saved = c.directories.constFind(path);
             if (mounts.contains(path) || saved == c.directories.cend())
@@ -365,7 +374,11 @@ int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mount
                 return -1;
         }
     }
-    return ::faccessat(dir.get(), ".", R_OK | X_OK, 0) ? -1 : dir.release();
+    if (::faccessat(dir.get(), ".", R_OK | X_OK, 0))
+        return -1;
+    if (guard)
+        guard->observe(dir.get(), parent);
+    return dir.release();
 }
 bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
     const auto name = e.path.mid(e.path.lastIndexOf('/') + 1);
@@ -380,6 +393,40 @@ bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
     return sameObject(now, e.id) && now.changeSec == e.id.changeSec && now.changeNs == e.id.changeNs;
 }
 } // namespace
+
+Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel) {
+    auto c = std::make_shared<Catalog>();
+    c->scope = effectiveScope(scope);
+    const auto mounts = mountTable();
+    guard.setExcludes(c->scope.excludes);
+    // Only configured roots may start a chain, even if a damaged cache points elsewhere.
+    for (const auto &root : c->scope.paths())
+        if (hints.directories.contains(root) && !excluded(c->scope, root))
+            c->rootIds.insert(root, hints.directories.value(root));
+    c->directories = hints.directories;
+    for (auto it = hints.names.cbegin(); it != hints.names.cend(); ++it) {
+        if (cancel && cancel())
+            return {};
+        quint64 device;
+        Fd parent(openCatalogDirectory(*c, it.key(), mounts, device, &guard));
+        if (parent.get() < 0)
+            continue;
+        const auto shown = displayPath(it.key());
+        for (const auto &name : it.value()) {
+            if (name.isEmpty() || name.contains('/') || name.contains('\0'))
+                continue;
+            readChild(*c, parent.get(), it.key(), shown, name, device, mounts, cancel, nullptr, false);
+        }
+    }
+    FileChanges changed;
+    guard.drain(changed);
+    if (!changed.empty() || !guard.error().isEmpty() || c->entries.isEmpty())
+        return {};
+    c->available = true;
+    c->checked = QDateTime::currentDateTime();
+    sortEntries(*c, cancel);
+    return c->cancelled ? Snapshot{} : c;
+}
 
 Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher &watcher,
                    const Cancel &cancel) {

@@ -53,6 +53,7 @@ class EntryList {
         Q_ASSERT(slices_.isEmpty());
         return flat_;
     }
+    const Entry *findPath(const QByteArray &raw) const;
     EntryList updated(const QSet<QByteArray> &removed, const QVector<Entry> &added, const Cancel &cancel,
                       bool &cancelled) const;
     class const_iterator {

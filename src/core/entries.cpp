@@ -31,6 +31,13 @@ int EntryList::lowerBound(const Entry &entry) const {
     }
     return lo;
 }
+const Entry *EntryList::findPath(const QByteArray &raw) const {
+    Entry key;
+    key.path = raw;
+    key.nameKey = folded(displayPath(raw.mid(raw.lastIndexOf('/') + 1)));
+    const int row = lowerBound(key);
+    return row < size() && (*this)[row].path == raw ? &(*this)[row] : nullptr;
+}
 void EntryList::appendSlice(const QVector<Entry> &owner, int offset, int length) {
     if (!length)
         return;

@@ -42,6 +42,13 @@ bool within(const QByteArray &path, const QByteArray &root);
 QString displayPath(const QByteArray &raw);
 QString folded(const QString &text);
 bool nameBefore(const Entry &a, const Entry &b);
+struct CacheHints {
+    QHash<QByteArray, Identity> directories;
+    QHash<QByteArray, QVector<QByteArray>> names;
+};
+bool localIndexLocation(const QByteArray &path);
+Scope effectiveScope(Scope scope);
+Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel = {});
 Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr);
 Snapshot reconcile(const Catalog &previous, const FileChanges &changes, IndexWatcher &watcher,
                    const Cancel &cancel = {});
