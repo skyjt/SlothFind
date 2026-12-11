@@ -44,6 +44,8 @@ install(PROGRAMS tools/probe-uos20.sh DESTINATION share/slothfind)
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt5 5.11 REQUIRED COMPONENTS Test)
+    add_executable(slothfind-live-bench EXCLUDE_FROM_ALL tools/bench-live.cpp assets/assets.qrc)
+    target_link_libraries(slothfind-live-bench PRIVATE slothfind_ui)
     add_executable(slothfind-query-bench EXCLUDE_FROM_ALL tools/bench-query.cpp)
     target_link_libraries(slothfind-query-bench PRIVATE slothfind_core)
     add_executable(slothfind-core-test tests/core_test.cpp)
@@ -72,6 +74,9 @@ if(BUILD_TESTING)
             add_test(NAME resident_x11 COMMAND "${DBUS_RUN_SESSION}" -- "${XVFB_RUN}" -a -s
                 "-screen 0 1280x800x24" "${PYTHON3}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/resident_x11.py" $<TARGET_FILE:slothfind>)
             set_tests_properties(resident_x11 PROPERTIES TIMEOUT 90)
+            add_test(NAME live_search_x11 COMMAND "${DBUS_RUN_SESSION}" -- "${XVFB_RUN}" -a
+                "${PYTHON3}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/live_x11.py" $<TARGET_FILE:slothfind>)
+            set_tests_properties(live_search_x11 PROPERTIES TIMEOUT 120)
             add_executable(slothfind-drop-receiver tests/drop_receiver.cpp)
             target_link_libraries(slothfind-drop-receiver PRIVATE Qt5::Widgets)
             add_test(NAME drop_x11 COMMAND "${DBUS_RUN_SESSION}" -- "${XVFB_RUN}" -a -s

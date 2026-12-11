@@ -5,6 +5,8 @@
 #include <QtTest>
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/inotify.h>
+#include <poll.h>
 
 namespace {
 bool put(const QByteArray &path, const QByteArray &contents = "x") {
@@ -136,6 +138,115 @@ class LiveIndexTest : public QObject {
         compareToDisk(view, scope);
         QVERIFY(put(root + "/继续监听"));
         apply();
+    }
+    void unrelatedDirectoryStaysClosed() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path()), untouched = root + "/unchanged";
+        QVERIFY(::mkdir(untouched, 0700) == 0 && put(untouched + "/保留"));
+        sf::LiveIndex index({root, {}});
+        index.refresh();
+        QFile observations;
+        QVERIFY(observations.open(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC), QIODevice::ReadOnly,
+                                  QFileDevice::AutoCloseHandle));
+        QVERIFY(::inotify_add_watch(observations.handle(), untouched.constData(), IN_OPEN) >= 0);
+        QVERIFY(put(root + "/新增"));
+        sf::FileChanges changed;
+        index.drain(changed);
+        QCOMPARE(changed.paths, QSet<QByteArray>{root + "/新增"});
+        const auto view = index.update(changed);
+        QCOMPARE(view->entries.size(), 3);
+        char event[1024];
+        QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
+        QCOMPARE(errno, EAGAIN);
+    }
+    void burstAgainstExpectedPaths() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path());
+        sf::LiveIndex index({root, {}});
+        index.refresh();
+        QSet<QByteArray> expected;
+        for (int i = 0; i < 10000; ++i) {
+            const auto path = root + '/' + QByteArray::number(i);
+            QVERIFY(put(path));
+            expected.insert(path);
+        }
+        auto catchUp = [&](bool rebuild) {
+            sf::FileChanges changes;
+            pollfd ready{index.descriptor(), POLLIN, 0};
+            while (!changes.rebuild && ::poll(&ready, 1, 0) > 0)
+                index.drain(changes);
+            QVERIFY(!changes.empty());
+            QCOMPARE(changes.rebuild, rebuild);
+            const auto found = paths(index.update(changes));
+            QCOMPARE(found.size(), expected.size());
+            QCOMPARE(found.toList().toSet(), expected);
+        };
+        catchUp(true);
+        for (const auto &path : expected)
+            QVERIFY(::unlink(path) == 0);
+        expected.clear();
+        catchUp(true);
+        QVERIFY(put(root + "/恢复后"));
+        expected.insert(root + "/恢复后");
+        catchUp(false);
+    }
+    void kernelQueueOverflow() {
+        QFile limit("/proc/sys/fs/inotify/max_queued_events");
+        QVERIFY(limit.open(QIODevice::ReadOnly));
+        const int capacity = limit.readAll().trimmed().toInt();
+        if (capacity < 1 || capacity > 65536)
+            QSKIP("Kernel queue size is outside this bounded stress fixture");
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path()), a = root + "/a", b = root + "/b";
+        QVERIFY(put(a));
+        sf::Scope scope{root, {}};
+        sf::LiveIndex index(scope);
+        index.refresh();
+        // Two names ensure the application batch limit cannot trigger this recovery.
+        for (int i = 0; i < capacity / 4 + 2; ++i)
+            QVERIFY(::rename(a, b) == 0 && ::rename(b, a) == 0);
+        sf::FileChanges events;
+        for (int i = 0; i < capacity && !events.rebuild; i += 64)
+            index.drain(events);
+        QVERIFY(events.rebuild);
+        QVERIFY(put(root + "/溢出后"));
+        compareToDisk(index.update(events), scope);
+        QVERIFY(::unlink(a) == 0);
+        sf::FileChanges next;
+        index.drain(next);
+        QCOMPARE(next.paths, QSet<QByteArray>{a});
+        compareToDisk(index.update(next), scope);
+    }
+    void symlinksAndHardLinks() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.filePath("scope"));
+        const auto outside = QFile::encodeName(tmp.filePath("outside"));
+        QVERIFY(::mkdir(root, 0700) == 0 && ::mkdir(outside, 0700) == 0);
+        QVERIFY(put(outside + "/私有") && put(root + "/original"));
+        sf::Scope scope{root, {}};
+        sf::LiveIndex index(scope);
+        index.refresh();
+        auto update = [&] {
+            sf::FileChanges events;
+            index.drain(events);
+            QVERIFY(!events.empty());
+            compareToDisk(index.update(events), scope);
+        };
+        QVERIFY(::link(root + "/original", root + "/second") == 0);
+        update();
+        QVERIFY(put(root + "/second", "new contents"));
+        update();
+        QVERIFY(::unlink(root + "/second") == 0);
+        update();
+        QVERIFY(::mkdir(root + "/dir", 0700) == 0 && put(root + "/dir/内部"));
+        update();
+        QVERIFY(::rename(root + "/dir", outside + "/old") == 0);
+        QVERIFY(::symlink(outside, root + "/dir") == 0);
+        update();
+        QVERIFY(put(outside + "/外部"));
+        sf::FileChanges events;
+        index.drain(events);
+        QVERIFY(events.empty());
     }
     void duringFirstEnumeration() {
         QTemporaryDir tmp;
