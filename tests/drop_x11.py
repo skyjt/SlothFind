@@ -32,11 +32,21 @@ def main(app, receiver):
         run(["xdotool", "windowmove", "--sync", window, "30", "190",
              "windowmove", "--sync", target, "1120", "200"])
         time.sleep(0.4)
-        run(["xdotool", "mousemove", "--window", window, "70", "105", "mousedown", "1", "sleep", ".12",
-             "mousemove", "--window", window, "110", "106", "sleep", ".2",
-             "mousemove", "--window", window, "160", "108", "sleep", ".08",
-             "mousemove", "--window", target, "100", "78", "sleep", ".15",
-             "mousemove", "--window", target, "110", "79", "sleep", ".08", "mouseup", "1"])
+        def drag_over_target():
+            run(["xdotool", "mousemove", "--window", window, "70", "105", "mousedown", "1", "sleep", ".12",
+                 "mousemove", "--window", window, "110", "106", "sleep", ".2",
+                 "mousemove", "--window", window, "160", "108", "sleep", ".08",
+                 "mousemove", "--window", target, "100", "78", "sleep", ".15",
+                 "mousemove", "--window", target, "110", "79", "sleep", ".08"])
+
+        drag_over_target()
+        key("Escape")
+        run(["xdotool", "mouseup", "1"])
+        time.sleep(.15)
+        assert not received.exists()
+        assert sample.read_text() == "drag fixture"
+        drag_over_target()
+        run(["xdotool", "mouseup", "1"])
         wait_for(received.exists, "cross-process file drop")
         assert received.read_text() == "copy\n" + sample.as_uri() + "\nuri=" + sample.as_uri()
         assert sample.read_text() == "drag fixture"
