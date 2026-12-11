@@ -102,6 +102,16 @@ def list_order_digests(root, rows):
     return orders
 
 
+def set_directory_times(root, groups):
+    # Child creation changes its parent's mtime. Set deterministic values only after construction.
+    for group in range(groups):
+        district = os.path.join(root, ("d%04d" % group).encode())
+        for branch in range(50):
+            path = os.path.join(district, ("s%02d" % branch).encode()) if branch else district
+            when = 1600000000 + ((group * 50 + branch) * 3571 % 8191)
+            os.utime(path, (when, when))
+
+
 def reference(rows, words):
     needles = {}
     for i, word in enumerate(words):
@@ -143,6 +153,7 @@ if __name__ == "__main__":
     manifest_data = dict(seed=args.seed, entries=len(records), directories=args.groups * 50,
                          paths_sha256=digest, queries=terms)
     if args.list_orders:
+        set_directory_times(root, args.groups)
         manifest_data["list_orders"] = list_order_digests(root, records)
     with manifest.open("x", encoding="utf-8") as output:
         json.dump(manifest_data, output, ensure_ascii=False, indent=1)

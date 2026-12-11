@@ -1,3 +1,4 @@
+#include "bench-pss.h"
 #include "desktop/resident.h"
 #include "ui/mainwindow.h"
 #include <QApplication>
@@ -24,16 +25,7 @@ bool waitFor(const std::function<bool()> &ready) {
     return ready();
 }
 void idleSample(const char *state, int seconds) {
-    QEventLoop idle;
-    QTimer::singleShot(seconds * 1000, &idle, &QEventLoop::quit);
-    idle.exec();
-    QFile rollup("/proc/self/smaps_rollup");
-    if (!rollup.open(QIODevice::ReadOnly))
-        qFatal("Cannot read process PSS");
-    for (const auto &line : rollup.readAll().split('\n'))
-        if (line.startsWith("Pss:"))
-            std::printf("%s seconds=%d pss_kib=%lld\n", state, seconds,
-                        line.simplified().split(' ')[1].toLongLong());
+    std::printf("%s seconds=%d pss_kib=%lld\n", state, seconds, sfbench::idlePssKiB(seconds));
     std::fflush(stdout);
 }
 } // namespace

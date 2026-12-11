@@ -45,19 +45,32 @@ void restoreNameOrder(int entries, QVector<int> &rows, const Cancel &cancel) {
 }
 
 void reverseGroups(const EntryList &entries, Order field, QVector<int> &rows, const Cancel &cancel) {
+    if (rows.size() < 2)
+        return;
     int end = rows.size();
+    int *order = rows.data();
     if (field == Order::Size) {
-        while (end && entries[rows.at(end - 1)].size < 0) {
+        while (end && entries[order[end - 1]].size < 0) {
             checkpoint(end, cancel);
             --end;
         }
     }
-    std::reverse(rows.begin(), rows.begin() + end);
+    std::reverse(order, order + end);
+    const auto equal = [field](const Entry &a, const Entry &b) {
+        switch (field) {
+        case Order::Name: return a.nameKey() == b.nameKey();
+        case Order::Parent: return a.parent() == b.parent();
+        case Order::Size: return a.size == b.size;
+        case Order::Modified: return a.modified == b.modified;
+        }
+        return false;
+    };
     int first = 0;
     for (int i = 1; i <= end; ++i) {
         checkpoint(i, cancel);
-        if (i == end || primaryOrder(entries[rows.at(i)], entries[rows.at(first)], field, false) != 0) {
-            std::reverse(rows.begin() + first, rows.begin() + i);
+        if (i == end || !equal(entries[order[i]], entries[order[first]])) {
+            if (i - first > 1)
+                std::reverse(order + first, order + i);
             first = i;
         }
     }
@@ -160,10 +173,13 @@ bool reverseRows(const Catalog &catalog, Order field, QVector<int> &rows, const 
 }
 
 bool sortRows(const Catalog &c, Order field, bool descending, QVector<int> &rows, const Cancel &cancel) {
+    const int count = rows.size();
+    const bool dense = c.nameOrdered && count >= 4096 && qint64(count) * 4 >= c.entries.size();
     try {
         // Bound scratch by result size. Sparse matches and unordered catalogs use the exact comparator.
-        if (c.nameOrdered && rows.size() >= 4096 && qint64(rows.size()) * 4 >= c.entries.size()) {
+        if (dense) {
             sortDense(c, field, descending, rows, cancel);
+            releaseIndexScratch(count);
         } else {
             unsigned comparisons = 0;
             std::sort(rows.begin(), rows.end(), [&](int left, int right) {
@@ -176,6 +192,8 @@ bool sortRows(const Catalog &c, Order field, bool descending, QVector<int> &rows
         }
     } catch (const Obsolete &) {
         rows.clear();
+        if (dense)
+            releaseIndexScratch(count);
         return false;
     }
     return true;

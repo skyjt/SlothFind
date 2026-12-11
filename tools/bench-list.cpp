@@ -1,4 +1,6 @@
 #include "bench-window.h"
+#include "bench-pss.h"
+#include "desktop/resident.h"
 #include "ui/mainwindow.h"
 #include <QBitArray>
 #include <QClipboard>
@@ -148,7 +150,7 @@ class ListBench {
         return rightFile;
     }
 
-    bool cancelAll() {
+    bool cancelAll(int round) {
         auto *clip = QApplication::clipboard();
         clip->setText("保留已有剪贴板");
         table_->setFocus();
@@ -163,6 +165,11 @@ class ListBench {
         close.setTimerType(Qt::PreciseTimer);
         QObject::connect(&close, &QTimer::timeout, [&] {
             auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget());
+            if (dialog && clock.elapsed() > 10000) {
+                close.stop();
+                dialog->reject();
+                return;
+            }
             if (dialog && dialog->isVisible() && dialog->windowTitle().contains(QString::number(entries_))) {
                 shown = clock.nsecsElapsed() / 1000;
                 close.stop();
@@ -176,7 +183,7 @@ class ListBench {
         const auto gap = heartbeat_.finish();
         const bool ok = shown >= 0 && clip->text() == "保留已有剪贴板" && count_->text().contains(expected)
                         && !QApplication::activeModalWidget();
-        record({{"event","cancel"},{"items",entries_},{"select_us",selectUs},{"dialog_us",shown},
+        record({{"event","cancel"},{"round",round},{"items",entries_},{"select_us",selectUs},{"dialog_us",shown},
                 {"returned_us",returned},{"gui_gap_us",gap},{"ok",ok}});
         table_->clearSelection();
         return ok;
@@ -249,11 +256,12 @@ class ListBench {
 
 int main(int argc, char **argv) {
     sfbench::FrameApplication app(argc, argv);
-    const auto args = app.arguments();
+    auto args = app.arguments();
+    const bool live = args.removeOne("--live-selection");
+    const bool measureMemory = args.removeOne("--idle");
     const int rounds = args.value(3).toInt(), seconds = args.value(4).toInt();
-    const bool live = args.size() == 6 && args.last() == "--live-selection";
-    if ((!live && args.size()!=5) || app.platformName()!="xcb" || rounds < 1 || rounds > 100 || seconds < 1 || seconds > 60) {
-        std::fprintf(stderr,"Usage: slothfind-list-bench ROOT MANIFEST ROUNDS(1..100) SCROLL_SECONDS(1..60) [--live-selection]\n");
+    if (args.size()!=5 || app.platformName()!="xcb" || rounds < 1 || rounds > 100 || seconds < 1 || seconds > 60) {
+        std::fprintf(stderr,"Usage: slothfind-list-bench ROOT MANIFEST ROUNDS(1..100) SCROLL_SECONDS(1..60) [--live-selection] [--idle]\n");
         return 2;
     }
     const auto root = QFile::encodeName(QFileInfo(args[1]).canonicalFilePath());
@@ -264,6 +272,9 @@ int main(int argc, char **argv) {
     if (manifest["list_orders"].toObject().size() != 8 || manifest["entries"].toInt() <= 0)
         return 2;
     sf::MainWindow window({root, {}});
+    std::unique_ptr<sf::Resident> resident;
+    if (measureMemory)
+        resident = std::make_unique<sf::Resident>(window);
     ListBench bench(app, window, manifest);
     if (!bench.ready(root))
         return 1;
@@ -277,5 +288,16 @@ int main(int argc, char **argv) {
         if (!bench.sort(3,true,"burst",round))
             return 1;
     }
-    return bench.cancelAll() && (!live || bench.liveSelection(args[1])) && bench.scroll(seconds) ? 0 : 1;
+    for (int round = 1; round <= rounds; ++round)
+        if (!bench.cancelAll(round))
+            return 1;
+    if ((live && !bench.liveSelection(args[1])) || !bench.scroll(seconds))
+        return 1;
+    if (measureMemory) {
+        const auto shown = sfbench::idlePssKiB(60);
+        window.hide();
+        const auto hidden = sfbench::idlePssKiB(60);
+        record({{"event","pss"},{"seconds_each",60},{"visible_kib",shown},{"resident_kib",hidden}});
+    }
+    return 0;
 }

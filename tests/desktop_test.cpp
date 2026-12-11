@@ -650,6 +650,55 @@ class DesktopTest : public QObject {
         QVERIFY(other.exists());
         QVERIFY(file.exists());
     }
+    void multiSelectionFollowsModifiedTime() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QDir root(dir.path());
+        const auto path = [&](const QString &folder) { return root.filePath(folder + "/报告.txt"); };
+        const auto stamp = [&](const QString &folder, long seconds) {
+            const timespec time[2] = {{seconds, 0}, {seconds, 0}};
+            return ::utimensat(AT_FDCWD, QFile::encodeName(path(folder)), time, 0) == 0;
+        };
+        const QStringList folders{"A", "B", "C"};
+        for (int i = 0; i < folders.size(); ++i) {
+            QVERIFY(root.mkdir(folders.at(i)));
+            QFile file(path(folders.at(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            file.close();
+            QVERIFY(stamp(folders.at(i), 1000 + i));
+        }
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        auto *header = table->horizontalHeader();
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        edit->setText("报告");
+        QTRY_COMPARE(table->model()->rowCount(), 3);
+        QTest::mouseClick(header->viewport(), Qt::LeftButton, {},
+                          QPoint(header->sectionViewportPosition(3) + 8, header->height()/2));
+        const auto firstParent = [&] { return table->model()->index(0, 1).data().toString(); };
+        QTRY_COMPARE(firstParent(), root.filePath("C"));
+        auto *selection = table->selectionModel();
+        for (int row : {0, 2})
+            selection->select(table->model()->index(row, 0), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        const auto selected = [&] {
+            QStringList parents;
+            for (const auto &index : selection->selectedRows(1))
+                parents.append(index.data().toString());
+            parents.sort();
+            return parents;
+        };
+        const QStringList both{root.filePath("A"), root.filePath("C")};
+        QCOMPARE(selected(), both);
+        QVERIFY(stamp("A", 2000));
+        QTRY_COMPARE(firstParent(), root.filePath("A"));
+        QCOMPARE(selected(), both);
+        QFile replacement(root.filePath(".临时保存"));
+        QVERIFY(replacement.open(QIODevice::WriteOnly));
+        replacement.close();
+        QVERIFY(::rename(QFile::encodeName(replacement.fileName()), QFile::encodeName(path("C"))) == 0);
+        QTRY_COMPARE(selected(), QStringList{root.filePath("A")});
+    }
     void liveSearchAndBackground() {
         QTemporaryDir dir;
         const auto root = dir.path();

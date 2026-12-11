@@ -921,9 +921,12 @@ void MainWindow::launchQuery() {
         auto &result = desktop.query;
         if (!reorder) {
             result = search(*data, spec, cancelled);
-            if (previousView && !result.cancelled)
+            if (previousView && !result.cancelled) {
                 desktop.previousRows = ResultView::previousRows(*previousView, rows, *data,
                                                                 result.rows, changes, cancelled);
+                if (!desktop.previousRows.isEmpty())
+                    releaseIndexScratch(desktop.previousRows.size());
+            }
             result.cancelled |= cancelled();
             return desktop;
         }

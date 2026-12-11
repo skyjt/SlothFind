@@ -47,7 +47,7 @@ struct CacheHints {
     QHash<QByteArray, Identity> directories;
     QHash<QByteArray, QVector<QByteArray>> names;
 };
-// Give back the temporary heap pages of a large background build or full cache reconciliation.
+// Return unused heap pages after a large background index, cache or result-list operation.
 void releaseIndexScratch(int entries);
 bool localIndexLocation(const QByteArray &path);
 Scope effectiveScope(Scope scope);
