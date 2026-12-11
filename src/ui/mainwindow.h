@@ -87,6 +87,7 @@ class MainWindow : public QMainWindow {
     void showCoverage();
     void execute(Action action, QVector<int> ids = {});
     void invalidateAction();
+    void invalidateChangedAction(const FileChanges &changes);
     void notify(const QString &text, bool warning = false, bool retryReveal = false);
     void updateSearchFrame();
     void saveGeometryIfEnabled();
@@ -135,6 +136,7 @@ class MainWindow : public QMainWindow {
     bool liveUpdate_ = false, refreshRows_ = false, retryDue_ = false;
     std::shared_ptr<std::atomic_bool> queryStop_;
     std::shared_ptr<std::atomic_bool> actionStop_;
+    QVector<QByteArray> actionPaths_;
     quint64 scanSeq_ = 0, scanning_ = 0, querySeq_ = 0, querying_ = 0, actionSeq_ = 0,
             clipboardSeq_ = 0;
     bool scanRunning_ = false, queryRunning_ = false, pending_ = false,

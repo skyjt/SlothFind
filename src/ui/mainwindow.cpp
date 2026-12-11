@@ -713,7 +713,7 @@ void MainWindow::readChanges() {
     }
     if (changes_.empty())
         return;
-    invalidateAction();
+    invalidateChangedAction(changes_);
     withholdDirectories(changes_);
     if (!changeTimer_.isActive())
         changeTimer_.start();
@@ -770,8 +770,10 @@ void MainWindow::scanFinished() {
         startFullScan(true);
         return;
     }
-    if (!changes_.empty() || index_->lastWasFull() || view->skipped || !view->available)
+    if (index_->lastWasFull() || view->skipped || !view->available)
         invalidateAction();
+    else if (!changes_.empty())
+        invalidateChangedAction(changes_);
     if ((!liveUpdate_ && !changes_.empty()) || changedDirectory(changes_, view)) {
         cacheNeedsFull_ = true;
         selectionChanges_.merge(scanBatch_);
@@ -1220,6 +1222,20 @@ void MainWindow::invalidateAction() {
     ++actionSeq_;
     if (actionStop_)
         actionStop_->store(true);
+    actionStop_.reset();
+    actionPaths_.clear();
+}
+void MainWindow::invalidateChangedAction(const FileChanges &changes) {
+    if (!actionStop_)
+        return;
+    // Small, unrelated selections can finish while other directories are being updated.
+    if (!changes.rebuild && !actionPaths_.isEmpty() &&
+        std::none_of(actionPaths_.cbegin(), actionPaths_.cend(), [&](const QByteArray &path) {
+            return changes.paths.contains(path) || underChangedTree(path, changes.subtrees);
+        }))
+        return;
+    invalidateAction();
+    notify("目录内容已变化，请重新执行文件操作。", true);
 }
 void MainWindow::execute(Action action, QVector<int> ids) {
     const auto data = model_->snapshot();
@@ -1266,6 +1282,10 @@ void MainWindow::execute(Action action, QVector<int> ids) {
     invalidateAction();
     const auto seq = actionSeq_;
     actionStop_ = std::make_shared<std::atomic_bool>(false);
+    if (count <= 128)
+        for (const auto &range : selected.ranges)
+            for (int row = range.first; row <= range.second; ++row)
+                actionPaths_.append(data->entries[selected.order.at(row)].path());
     const auto stop = actionStop_;
     const auto cancelled = [stop] { return stop->load(); };
     QProgressDialog *progress = nullptr;
@@ -1290,6 +1310,8 @@ void MainWindow::execute(Action action, QVector<int> ids) {
             }
             if (cancelled() || seq != actionSeq_)
                 return;
+            actionStop_.reset();
+            actionPaths_.clear();
             if (!result.error.isEmpty()) {
                 notify(result.error, true);
                 table_->clearSelection();
