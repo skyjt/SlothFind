@@ -1,6 +1,8 @@
 """Compare the benchmark's final GUI and SQLite snapshots with an independent ordinary-user lstat walk."""
 import argparse
 import binascii
+import hashlib
+import itertools
 import os
 from pathlib import Path
 import sqlite3
@@ -47,11 +49,12 @@ def write(path, rows):
     return count
 
 
-def compare(root, database, gui):
-    # The fixture is one synthetic, readable local tree without nested mounts or exclusions.
+def compare(root, database, gui, extra_roots=()):
+    # Each fixture root is disjoint, synthetic and readable, without nested mounts or exclusions.
     with tempfile.TemporaryDirectory() as temp:
         base = Path(temp)
-        n = write(base / "disk", disk_rows(os.fsencode(root.resolve())))
+        walks = (disk_rows(os.fsencode(path.resolve())) for path in (root, *extra_roots))
+        n = write(base / "disk", itertools.chain.from_iterable(walks))
         stored = write(base / "db", db_rows(database))
         env = dict(os.environ, LC_ALL="C", TMPDIR=temp)
         for source, name in [(base / "disk", "truth"), (base / "db", "cache"), (gui, "visible")]:
@@ -59,6 +62,11 @@ def compare(root, database, gui):
         for other in ["visible", "cache"]:
             subprocess.run(["cmp", str(base / "truth"), str(base / other)], check=True)
         print("disk={} sqlite={} full_gui={} differences=0".format(n, stored, n))
+        digest = hashlib.sha256()
+        with (base / "truth").open("rb") as sorted_truth:
+            for block in iter(lambda: sorted_truth.read(1024 * 1024), b""):
+                digest.update(block)
+        print("sorted_rows_sha256=" + digest.hexdigest())
 
 
 if __name__ == "__main__":
@@ -66,5 +74,6 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("database", type=Path)
     parser.add_argument("manifest", type=Path)
+    parser.add_argument("--extra-root", action="append", type=Path, default=[], help="additional disjoint root")
     args = parser.parse_args()
-    compare(args.root, args.database, args.manifest)
+    compare(args.root, args.database, args.manifest, args.extra_root)
