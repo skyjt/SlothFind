@@ -1,6 +1,7 @@
 #pragma once
 #include "core/namecolumn.h"
 #include <QByteArray>
+#include <QHash>
 #include <QSet>
 #include <QSharedData>
 #include <QString>
@@ -136,9 +137,13 @@ class DirectoryEntries {
 // An initial scan owns one sorted array. File updates reuse unchanged slices of these immutable
 // arrays; no published catalog points back to another catalog.
 class EntryList {
+    // Each packed array owns a parent lookup shared by all surviving slices.
+    struct PackedIndex : NameColumn {
+        QVector<int> heads, links;
+    };
     struct Slice {
         QVector<Entry> owner;
-        std::shared_ptr<const NameColumn> keys;
+        std::shared_ptr<const PackedIndex> keys;
         int offset;
         int endRow; // Exclusive position in the logical result.
     };
@@ -164,8 +169,10 @@ class EntryList {
     bool matchingNames(const QString &needle, QVector<int> &rows, const Cancel &cancel) const;
     int indexOfPath(const QByteArray &path) const;
     const Entry *findPath(const QByteArray &raw) const;
-    EntryList updated(const QSet<QByteArray> &removed, const QVector<Entry> &added, const Cancel &cancel,
-                      bool &cancelled) const;
+    // Fill the requested parent directories with row numbers in this snapshot.
+    bool collectRows(QHash<QByteArray, QVector<int>> &members, const Cancel &cancel) const;
+    EntryList updated(const QSet<QByteArray> &removed, QVector<Entry> added, const Cancel &cancel,
+                      bool &cancelled, QVector<int> removedRows = {}) const;
     class const_iterator {
       public:
         using iterator_category = std::forward_iterator_tag;
@@ -212,11 +219,11 @@ class EntryList {
         return i;
     }
     int lowerBound(const Entry &entry) const;
-    void appendSlice(const QVector<Entry> &owner, const std::shared_ptr<const NameColumn> &keys,
+    void appendSlice(const QVector<Entry> &owner, const std::shared_ptr<const PackedIndex> &keys,
                      int offset, int length);
     void appendRange(const EntryList &source, int from, int to);
     QVector<Entry> flat_;
-    std::shared_ptr<const NameColumn> keys_;
+    std::shared_ptr<const PackedIndex> keys_;
     QVector<Slice> slices_;
     QVector<int> anchors_;
 };

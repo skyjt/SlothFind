@@ -1,6 +1,7 @@
 #include "ui/mainwindow.h"
 #include "ui/icons.h"
 #include "core/scopeconfig.h"
+#include "core/scanpacer.h"
 #include "ui/resultheader.h"
 #include "ui/resultview.h"
 #include "ui/dialogs.h"
@@ -40,7 +41,7 @@
 
 namespace sf {
 struct ScanGate {
-    std::atomic_bool stop{false}, paused{false};
+    std::atomic_bool stop{false}, paused{false}, hidden{false}, interaction{false};
     QMutex mutex;
     QWaitCondition resume;
     // Only owned path bytes and parent identities cross the worker boundary. The
@@ -475,6 +476,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     connect(&queryTimer_, &QTimer::timeout, this, &MainWindow::launchQuery);
     edit_->installEventFilter(this);
     table_->installEventFilter(this);
+    table_->viewport()->installEventFilter(this);
     makeMenus();
     connect(qApp, &QGuiApplication::paletteChanged, this, [this](const QPalette &palette) {
         if (palette != appliedPalette_) {
@@ -683,6 +685,8 @@ void MainWindow::checkDay() {
 void MainWindow::showEvent(QShowEvent *event) {
     fitDesktop(this);
     QMainWindow::showEvent(event);
+    if (scanGate_)
+        scanGate_->hidden.store(false);
     shown_ = true;
     checkDay();
     status();
@@ -702,6 +706,8 @@ void MainWindow::showEvent(QShowEvent *event) {
     edit_->setFocus();
 }
 void MainWindow::hideEvent(QHideEvent *event) {
+    if (scanGate_)
+        scanGate_->hidden.store(true);
     midnight_.stop();
     firstAction_ = FirstAction::None;
     // Keep the displayed order and selection, drop the spare permutation while in the tray.
@@ -792,6 +798,7 @@ void MainWindow::launchScan(bool live, bool changeScope) {
     scanBatch_ = batch;
     scanGate_ = std::make_shared<ScanGate>();
     auto gate = scanGate_;
+    gate->hidden.store(!isVisible() || isMinimized());
     const auto scope = scope_;
     if (!live)
         requestColdPreview();
@@ -801,7 +808,16 @@ void MainWindow::launchScan(bool live, bool changeScope) {
             return index->changeScope(scope, batch, cancel);
         if (live)
             return index->update(batch, cancel);
-        return index->refresh(cancel, [this, gate](const Catalog &scan) {
+        ScanPacer pacer;
+        const auto paced = [&] {
+            if (gate->checkpoint())
+                return true;
+            pacer.checkpoint(gate->hidden, gate->interaction);
+            return gate->stop.load();
+        };
+        return index->refresh(paced, [this, gate, &pacer](const Catalog &scan) {
+            if (!scan.entries.isEmpty())
+                pacer.setDevice(scan.entries[scan.entries.size() - 1].identity().device);
             auto seq = gate->wanted.load();
             if (!seq)
                 return;
@@ -1035,6 +1051,8 @@ void MainWindow::invalidatePreview() {
 }
 void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
     if (scanning()) {
+        if (scanGate_ && isVisible() && !indexChanged)
+            scanGate_->interaction.store(true);
         const bool hadPreview = bool(previewGuard_);
         stopPreview();
         if (hadPreview)
@@ -1627,6 +1645,12 @@ void MainWindow::contextMenu(const QPoint &p) {
     menu.exec(table_->viewport()->mapToGlobal(p));
 }
 bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
+    if (scanning() && scanGate_ && (event->type() == QEvent::KeyPress ||
+        event->type() == QEvent::InputMethod || event->type() == QEvent::Wheel ||
+        event->type() == QEvent::MouseButtonPress))
+        scanGate_->interaction.store(true);
+    if (obj != edit_ && obj != table_)
+        return QMainWindow::eventFilter(obj, event);
     if (obj == edit_ && event->type() == QEvent::FocusOut)
         firstAction_ = FirstAction::None;
     if (obj == edit_ && (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut))

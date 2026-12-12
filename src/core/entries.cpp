@@ -1,5 +1,4 @@
 #include "core/catalog.h"
-#include <QMap>
 #include <algorithm>
 #include <limits>
 
@@ -157,7 +156,13 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
     if (flat_.size() < 4096 && std::none_of(flat_.cbegin(), flat_.cend(),
                                             [](const Entry &e) { return e.names_ && e.names_->column; }))
         return true;
-    auto keys = std::make_shared<NameColumn>();
+    auto keys = std::make_shared<PackedIndex>();
+    // Parent lookup costs one 32-bit link per packed row plus a small bucket table.
+    // Skip the table on small lists, even if they still need to repack names.
+    if (flat_.size() >= 4096) {
+        keys->heads.fill(-1, flat_.size() / 16);
+        keys->links.resize(flat_.size());
+    }
     QHash<const EntryNames *, QExplicitlySharedDataPointer<EntryNames>> parents;
     QSet<EntryNames *> freshParents;
     for (int row = 0; row < flat_.size(); ++row) {
@@ -171,6 +176,11 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
         if (!(row % 256) && cancel && cancel())
             return false;
         auto &e = flat_[row];
+        if (!keys->heads.isEmpty()) {
+            auto &head = keys->heads[qHash(e.rawParent()) % keys->heads.size()];
+            keys->links[row] = head;
+            head = row;
+        }
         const auto key = e.nameKey();
         keys->append(row, key);
         if (!e.names_)
@@ -225,10 +235,11 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
     return true;
 }
 bool EntryList::matchingNames(const QString &needle, QVector<int> &rows, const Cancel &cancel) const {
-    const auto visit = [&](const QVector<Entry> &owner, const std::shared_ptr<const NameColumn> &keys,
+    const NameColumn::Pattern query(needle);
+    const auto visit = [&](const QVector<Entry> &owner, const std::shared_ptr<const PackedIndex> &keys,
                            int offset, int length, int outputRow) {
         if (keys)
-            return keys->matches(offset, length, outputRow, needle, rows, cancel);
+            return keys->matches(offset, length, outputRow, query, rows, cancel);
         for (int i = 0; i < length; ++i) {
             if (!(i % 128) && cancel && cancel())
                 return false;
@@ -248,7 +259,7 @@ bool EntryList::matchingNames(const QString &needle, QVector<int> &rows, const C
     }
     return true;
 }
-void EntryList::appendSlice(const QVector<Entry> &owner, const std::shared_ptr<const NameColumn> &keys,
+void EntryList::appendSlice(const QVector<Entry> &owner, const std::shared_ptr<const PackedIndex> &keys,
                             int offset, int length) {
     if (!length)
         return;
@@ -280,68 +291,187 @@ void EntryList::appendRange(const EntryList &source, int from, int to) {
         ++i;
     }
 }
-EntryList EntryList::updated(const QSet<QByteArray> &removed, const QVector<Entry> &added,
-                             const Cancel &cancel, bool &cancelled) const {
-    struct Edit {
-        bool erase = false;
-        int first = 0, count = 0;
+bool EntryList::collectRows(QHash<QByteArray, QVector<int>> &members, const Cancel &cancel) const {
+    if (members.isEmpty())
+        return true;
+    const auto append = [&](const Entry &e, int row) {
+        auto it = members.find(e.rawParent());
+        if (it != members.end())
+            it->append(row);
     };
-    QMap<int, Edit> edits;
+    // A large reconciliation is cheaper as a single sequential pass.
+    if (members.size() > size() / 64 || (slices_.isEmpty() && (!keys_ || keys_->heads.isEmpty()))) {
+        int row = 0;
+        for (const auto &e : *this) {
+            if (!(row % 512) && cancel && cancel())
+                return false;
+            append(e, row++);
+        }
+        return true;
+    }
+    // The surviving slices of each packed array stay in original offset order.
+    // Translate its row numbers back to this snapshot, ignoring deleted gaps.
+    QHash<const PackedIndex *, QVector<int>> ranges;
+    if (slices_.isEmpty())
+        ranges.insert(keys_.get(), {});
+    for (int i = 0; i < slices_.size(); ++i) {
+        const auto &s = slices_.at(i);
+        if (s.keys && !s.keys->heads.isEmpty()) {
+            ranges[s.keys.get()].append(i);
+        } else {
+            for (int row = start(i); row < s.endRow; ++row) {
+                if (!(row % 256) && cancel && cancel())
+                    return false;
+                append(s.owner.at(s.offset + row - start(i)), row);
+            }
+        }
+    }
+    int visited = 0;
+    for (auto group = ranges.cbegin(); group != ranges.cend(); ++group) {
+        const auto *keys = group.key();
+        const auto &packed = group.value();
+        const auto &base = packed.isEmpty() ? flat_ : slices_.at(packed.first()).owner;
+        for (auto it = members.begin(); it != members.end(); ++it) {
+            const int head = keys->heads.at(qHash(it.key()) % keys->heads.size());
+            for (int pos = head; pos >= 0; pos = keys->links.at(pos)) {
+                if (!(visited++ % 256) && cancel && cancel())
+                    return false;
+                if (base.at(pos).rawParent() != it.key())
+                    continue;
+                if (packed.isEmpty()) {
+                    it->append(pos);
+                    continue;
+                }
+                auto upper = std::upper_bound(packed.cbegin(), packed.cend(), pos, [&](int row, int i) {
+                    return row < slices_.at(i).offset;
+                });
+                if (upper == packed.cbegin())
+                    continue;
+                const int i = *--upper;
+                const int row = start(i) + (pos - slices_.at(i).offset);
+                if (row < slices_.at(i).endRow)
+                    it->append(row);
+            }
+        }
+    }
+    return true;
+}
+EntryList EntryList::updated(const QSet<QByteArray> &removed, QVector<Entry> added,
+                             const Cancel &cancel, bool &cancelled, QVector<int> removedRows) const {
     for (const auto &path : removed) {
-        const int pos = indexOfPath(path);
-        if (pos >= 0)
-            edits[pos].erase = true;
-    }
-    for (int i = 0; i < added.size(); ++i) {
-        const auto &e = added.at(i);
-        auto &edit = edits[lowerBound(e)];
-        if (!edit.count)
-            edit.first = i;
-        ++edit.count;
-    }
-    EntryList out;
-    int from = 0;
-    for (auto it = edits.cbegin(); it != edits.cend(); ++it) {
         if (cancel && cancel()) {
             cancelled = true;
             return {};
         }
-        out.appendRange(*this, from, it.key());
-        out.appendSlice(added, {}, it->first, it->count);
-        from = it.key() + int(it->erase);
+        const int pos = indexOfPath(path);
+        if (pos >= 0)
+            removedRows.append(pos);
     }
-    out.appendRange(*this, from, size());
-    // Bound fragmentation and release backing arrays with too many deleted entries.
-    QSet<const Entry *> owners;
-    qint64 retained = 0;
-    for (const auto &s : qAsConst(out.slices_)) {
-        if (!owners.contains(s.owner.constData())) {
-            owners.insert(s.owner.constData());
-            retained += s.owner.size();
-        }
-    }
-    if (out.slices_.size() > 1024 || retained > 2LL * out.size() + 1024) {
-        EntryList compact;
-        compact.flat_.reserve(out.size());
-        for (const auto &e : out) {
-            if (!(compact.flat_.size() % 1024) && cancel && cancel()) {
-                cancelled = true;
-                return {};
-            }
-            compact.flat_.append(e);
-        }
-        if (!compact.packNames(cancel)) {
+    std::sort(removedRows.begin(), removedRows.end());
+    removedRows.erase(std::unique(removedRows.begin(), removedRows.end()), removedRows.end());
+    const int expected = size() - removedRows.size() + added.size();
+    // A large batch of adjacent rows can be just a few slices. Bound actual
+    // fragmentation instead of forcing a complete copy based on batch size.
+    const int sliceLimit = qBound(1024, size() / 16, 65536);
+    EntryList out;
+    int from = 0, drop = 0, insert = 0;
+    int addAt = added.isEmpty() ? size() : lowerBound(added.first());
+    while ((drop < removedRows.size() || insert < added.size()) && out.slices_.size() <= sliceLimit) {
+        if (cancel && cancel()) {
             cancelled = true;
             return {};
         }
-        return compact;
+        const int removeAt = drop < removedRows.size() ? removedRows.at(drop) : size();
+        const int pos = qMin(removeAt, addAt);
+        out.appendRange(*this, from, pos);
+        if (addAt == pos && insert < added.size()) {
+            const int first = insert++;
+            while (insert < added.size() && (pos == size() || !nameBefore((*this)[pos], added.at(insert)))) {
+                if (!(insert % 512) && cancel && cancel()) {
+                    cancelled = true;
+                    return {};
+                }
+                ++insert;
+            }
+            out.appendSlice(added, {}, first, insert - first);
+            addAt = insert < added.size() ? lowerBound(added.at(insert)) : size();
+        }
+        from = pos;
+        while (drop < removedRows.size() && removedRows.at(drop) == from && from < addAt) {
+            if (!(drop % 1024) && cancel && cancel()) {
+                cancelled = true;
+                return {};
+            }
+            ++from;
+            ++drop;
+        }
     }
-    int slice = 0;
-    for (int row = 0; row < out.size(); row += stride) {
-        while (row >= out.slices_.at(slice).endRow)
-            ++slice;
-        out.anchors_.append(slice);
+    if (out.slices_.size() <= sliceLimit)
+        out.appendRange(*this, from, size());
+    if (out.slices_.size() <= sliceLimit) {
+        QSet<const Entry *> owners;
+        qint64 retained = 0, unpacked = 0;
+        for (const auto &s : qAsConst(out.slices_)) {
+            if (!owners.contains(s.owner.constData())) {
+                owners.insert(s.owner.constData());
+                retained += s.owner.size();
+                if (!s.keys && s.owner.constData() != added.constData())
+                    unpacked += s.owner.size();
+            }
+        }
+        if (retained <= expected + qMax(1024LL, expected / 4LL) && unpacked <= 8192) {
+            if (added.size() >= 4096) {
+                // Release all references to the new array before packing it.
+                // Published snapshots and their name columns remain immutable.
+                for (auto &s : out.slices_)
+                    if (s.owner.constData() == added.constData())
+                        s.owner = {};
+                EntryList delta;
+                delta.flat_.swap(added);
+                if (!delta.packNames(cancel)) {
+                    cancelled = true;
+                    return {};
+                }
+                for (auto &s : out.slices_) {
+                    if (s.owner.isEmpty()) {
+                        s.owner = delta.flat_;
+                        s.keys = delta.keys_;
+                    }
+                }
+            }
+            int slice = 0;
+            for (int row = 0; row < out.size(); row += stride) {
+                while (row >= out.slices_.at(slice).endRow)
+                    ++slice;
+                out.anchors_.append(slice);
+            }
+            return out;
+        }
     }
+    // Fragmented views and mostly deleted owners get one exact-sized merge.
+    out = {};
+    out.flat_.reserve(expected);
+    drop = insert = 0;
+    int row = 0;
+    for (const auto &entry : *this) {
+        if (!(row % 512) && cancel && cancel()) {
+            cancelled = true;
+            return {};
+        }
+        if (drop < removedRows.size() && row == removedRows.at(drop)) {
+            ++drop;
+        } else {
+            while (insert < added.size() && nameBefore(added.at(insert), entry))
+                out.flat_.append(added.at(insert++));
+            out.flat_.append(entry);
+        }
+        ++row;
+    }
+    while (insert < added.size())
+        out.flat_.append(added.at(insert++));
+    added = {};
+    removedRows = {};
+    cancelled = !out.packNames(cancel);
     return out;
 }
 } // namespace sf

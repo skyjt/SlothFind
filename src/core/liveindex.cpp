@@ -8,15 +8,29 @@ namespace {
 constexpr uint32_t events = IN_CREATE | IN_CLOSE_WRITE | IN_MODIFY | IN_ATTRIB | IN_DELETE |
                             IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT;
 constexpr int maxChangedPaths = 4096;
-// A busy subdirectory can fill the path budget without losing kernel events.
-// Only collapse when one known branch covers every path, including both ends
-// of moves. Drop the individual move hints once we can no longer vouch for them.
-void collapseBranch(FileChanges &batch, const QByteArray &base) {
-    for (const auto &path : qAsConst(batch.paths))
-        if (!within(path, base))
-            return;
-    batch = {};
-    batch.add(base, true, true);
+// Internal backpressure still has complete path information. Keep a bounded
+// set of affected parents, without broadening an event to a whole watched root.
+// An actual kernel overflow bypasses this and requires a full refresh.
+constexpr int maxRecoveryPaths = 64;
+void collapseBranches(FileChanges &batch, const QVector<QByteArray> &roots = {}) {
+    FileChanges compact;
+    compact.retry = batch.retry;
+    for (const auto &path : qAsConst(batch.paths)) {
+        const auto parent = path.left(qMax(1, path.lastIndexOf('/')));
+        if (path != "/" && underChangedTree(parent, batch.subtrees))
+            continue;
+        // Preserve existing branch boundaries, explicit root entries and guards.
+        // A single changed file directly in a root can stay a precise update.
+        if (batch.subtrees.contains(path) || parent == "/" || roots.contains(parent)) {
+            compact.add(path, batch.subtrees.contains(path), batch.changedNames.contains(path));
+        } else if (!compact.subtrees.contains(parent)) {
+            compact.add(parent, true, true);
+        }
+        if (compact.paths.size() > maxRecoveryPaths)
+            return; // add() will fall back to its normal overflow handling.
+    }
+    // Both sides are represented. Discard cookies and ambiguous move hints.
+    batch = std::move(compact);
 }
 } // namespace
 void FileChanges::add(const QByteArray &path, bool subtree, bool changedName) {
@@ -74,9 +88,14 @@ void FileChanges::mergeForCache(const FileChanges &next) {
         rebuild = true;
         return;
     }
+    if (paths.isEmpty()) {
+        paths = next.paths;
+        subtrees = next.subtrees;
+        return;
+    }
     for (const auto &path : next.paths) {
         if (paths.size() == maxChangedPaths && !paths.contains(path))
-            collapseBranch(*this, path.left(qMax(1, path.lastIndexOf('/'))));
+            collapseBranches(*this);
         add(path, next.subtrees.contains(path));
         if (rebuild)
             return;
@@ -172,9 +191,8 @@ void IndexWatcher::drain(FileChanges &changes) {
                     break;
                 }
             if (!ignored) {
-                if (changes.paths.size() == maxChangedPaths && !changes.paths.contains(path) &&
-                    !roots_.contains(it->base))
-                    collapseBranch(changes, it->base);
+                if (changes.paths.size() == maxChangedPaths && !changes.paths.contains(path))
+                    collapseBranches(changes, roots_);
                 changes.add(path, event.mask & IN_ISDIR,
                             event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO));
                 if (event.mask & (IN_MOVED_FROM | IN_MOVED_TO))

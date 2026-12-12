@@ -187,17 +187,8 @@ void storeDirectories(sqlite3 *db, const Catalog &c, const QSet<QByteArray> *tre
     };
     include(c.rootIds);
     include(c.directories);
-    if (!members.isEmpty()) {
-        int index = 0;
-        for (const auto &entry : c.entries) {
-            if (!(index % 512))
-                checkpoint(cancel);
-            const auto it = members.find(entry.rawParent());
-            if (it != members.end())
-                it->append(index);
-            ++index;
-        }
-    }
+    if (!c.entries.collectRows(members, cancel))
+        throw Failure{SQLITE_INTERRUPT, {}};
     Statement addDir(db, "INSERT INTO dirs(path,dev,ino) VALUES(?,?,?)");
     Statement updateDir(db, "UPDATE dirs SET dev=?,ino=? WHERE id=?");
     Statement entries(db, "SELECT name,dev,ino,mode,ctime,ns,size,mtime FROM entries WHERE parent=?");

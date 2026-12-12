@@ -1,24 +1,11 @@
 #include "core/cachewriter.h"
-#include <QFile>
-#include <QFileInfo>
-#include <sys/sysmacros.h>
+#include "core/scanpacer.h"
 
 namespace sf {
 namespace {
-// Probe only the already-open cache volume, once per open, off the GUI thread.
-// A partition normally exposes the queue through its parent block device.
 bool rotationalCache() {
     struct stat st {};
-    if (::stat(cacheDirectory().constData(), &st) || !major(st.st_dev))
-        return false;
-    const auto link = QStringLiteral("/sys/dev/block/%1:%2").arg(major(st.st_dev)).arg(minor(st.st_dev));
-    auto device = QFileInfo(link).canonicalFilePath();
-    if (device.isEmpty())
-        return false;
-    if (QFileInfo::exists(device + "/partition"))
-        device = QFileInfo(device).path();
-    QFile flag(device + "/queue/rotational");
-    return flag.open(QIODevice::ReadOnly) && flag.readLine(8).trimmed() == "1";
+    return ::stat(cacheDirectory().constData(), &st) == 0 && rotationalDevice(st.st_dev);
 }
 } // namespace
 CacheWriter::~CacheWriter() {

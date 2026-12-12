@@ -230,15 +230,50 @@ class LiveIndexTest : public QObject {
         QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
         QCOMPARE(errno, EAGAIN);
         compareToDisk(view, scope);
-
-        // A mixed backlog cannot be attributed to this one directory.
-        sf::FileChanges mixed;
-        mixed.add(quiet + "/保留", false);
-        for (int i = 0; i < 4095; ++i)
-            mixed.add(busy + '/' + QByteArray::number(i), false);
-        QVERIFY(put(busy + "/another"));
-        index.drain(mixed);
-        QVERIFY(mixed.rebuild);
+    }
+    void multipleBusyDirectoriesKeepTheRestClosed() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path());
+        const auto a = root + "/part", b = root + "/part2", quiet = root + "/part20";
+        QVERIFY(!::mkdir(a, 0700) && !::mkdir(b, 0700) && !::mkdir(quiet, 0700));
+        QVERIFY(put(quiet + "/stable") && put(a + "/old"));
+        sf::Scope scope{root, {}};
+        sf::LiveIndex index(scope);
+        const auto before = index.refresh();
+        QFile observations;
+        QVERIFY(observations.open(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC), QIODevice::ReadOnly,
+                                  QFileDevice::AutoCloseHandle));
+        QVERIFY(::inotify_add_watch(observations.handle(), quiet, IN_OPEN) >= 0);
+        sf::FileChanges batch, pending;
+        QVERIFY(!::rename(a + "/old", b + "/new"));
+        for (int i = 0; i < 4300; ++i) {
+            const auto path = (i % 2 ? a : b) + '/' + QByteArray::number(i);
+            QVERIFY(put(path));
+            sf::FileChanges one;
+            one.add(path, false);
+            pending.mergeForCache(one);
+            if (i % 128 == 127)
+                index.drain(batch);
+        }
+        index.drain(batch);
+        QVERIFY(!batch.rebuild && batch.moves.isEmpty() && batch.departures.isEmpty());
+        QCOMPARE(batch.subtrees, (QSet<QByteArray>{a, b}));
+        QCOMPARE(pending.subtrees, batch.subtrees);
+        const auto after = index.update(batch);
+        QVERIFY(!index.lastWasFull() && before->entries.findPath(a + "/old"));
+        QVERIFY(!after->entries.findPath(a + "/old") && after->entries.findPath(b + "/new"));
+        char event[1024];
+        QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
+        QCOMPARE(errno, EAGAIN);
+        compareToDisk(after, scope);
+        sf::FileChanges scattered;
+        for (int i = 0; i < 4096; ++i)
+            scattered.add(root + '/' + QByteArray::number(i) + "/doc", false);
+        QVERIFY(put(a + "/last"));
+        index.drain(scattered);
+        QVERIFY(scattered.rebuild);
+        compareToDisk(index.update(scattered), scope);
+        QVERIFY(index.lastWasFull());
     }
     void unrelatedDirectoryStaysClosed() {
         QTemporaryDir tmp;

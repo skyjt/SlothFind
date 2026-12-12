@@ -39,16 +39,21 @@ QStringRef NameColumn::key(int row) const {
     const int start = slot ? b.ends.at(slot - 1) : 0;
     return QStringRef(&b.text, start, b.ends.at(slot) - start);
 }
-bool NameColumn::matches(int first, int count, int outputRow, const QString &needle, QVector<int> &rows,
-                         const Cancel &cancel) const {
+NameColumn::Pattern::Pattern(const QString &text) : needle(text) {
     const int length = needle.size();
     Q_ASSERT(length > 0);
     const ushort *pattern = needle.utf16();
-    QVector<unsigned> required;
+    required.reserve(qMax(1, length - 2));
     if (length == 2)
         required.append(gram(pattern[0], pattern[1]));
     for (int i = 2; i < length; ++i)
         required.append(gram(pattern[i - 2], pattern[i - 1], pattern[i]));
+}
+bool NameColumn::matches(int first, int count, int outputRow, const Pattern &query, QVector<int> &rows,
+                         const Cancel &cancel) const {
+    const int length = query.needle.size();
+    const ushort *pattern = query.needle.utf16();
+    const auto &required = query.required;
 #if defined(__SSE2__)
     const auto head = _mm_set1_epi16(pattern[0]), tail = _mm_set1_epi16(pattern[length - 1]);
 #endif

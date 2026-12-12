@@ -244,8 +244,8 @@ void Scope::setPaths(QVector<QByteArray> paths) {
     }
 }
 bool within(const QByteArray &p, const QByteArray &root) {
-    return !root.isEmpty() &&
-           (p == root || (root == "/" ? p.startsWith('/') : p.startsWith(root + '/')));
+    return !root.isEmpty() && p.startsWith(root) &&
+           (p.size() == root.size() || root == "/" || p.at(root.size()) == '/');
 }
 QString displayPath(const QByteArray &raw) {
     QString out;
@@ -618,12 +618,26 @@ Snapshot reconcile(const Catalog &old, const Scope &scope, const FileChanges &ch
             next->failures.insert(it.key(), it.value());
         summarize(*next);
     }
+    QVector<int> removedRows;
     if (!branches.isEmpty()) {
-        for (auto it = next->directories.begin(); it != next->directories.end();)
+        QHash<QByteArray, QVector<int>> affected;
+        for (auto it = old.rootIds.cbegin(); it != old.rootIds.cend(); ++it)
             if (underChangedTree(it.key(), branches))
+                affected.insert(it.key(), {});
+        for (auto it = next->directories.begin(); it != next->directories.end();) {
+            if (underChangedTree(it.key(), branches)) {
+                affected.insert(it.key(), {});
                 it = next->directories.erase(it);
-            else
+            } else {
                 ++it;
+            }
+        }
+        if (!old.entries.collectRows(affected, cancel)) {
+            next->cancelled = true;
+            return next;
+        }
+        for (const auto &rows : qAsConst(affected))
+            removedRows += rows;
         // A removed subtree might contain one name of a hard-linked object elsewhere.
         for (const auto &path : old.hardLinks)
             if (underChangedTree(path, branches))
@@ -647,32 +661,9 @@ Snapshot reconcile(const Catalog &old, const Scope &scope, const FileChanges &ch
                     it->checked = next->checked;
                     break;
                 }
-    if (branches.isEmpty()) {
-        replaced.unite(metadata);
-        next->entries = old.entries.updated(replaced, delta.entries.building(), cancel, next->cancelled);
-        return next;
-    }
-    QVector<Entry> merged;
-    merged.reserve(old.entries.size() + delta.entries.size());
-    auto added = delta.entries.cbegin();
-    for (int i = 0; i < old.entries.size(); ++i) {
-        if (i % 1024 == 0 && cancel && cancel()) {
-            next->cancelled = true;
-            return next;
-        }
-        const auto &entry = old.entries[i];
-        const auto path = entry.path();
-        if (replaced.contains(path) || metadata.contains(path) || underChangedTree(path, branches))
-            continue;
-        while (added != delta.entries.cend() && nameBefore(*added, entry))
-            merged.append(*added++);
-        merged.append(entry);
-    }
-    for (; added != delta.entries.cend(); ++added)
-        merged.append(*added);
-    next->entries = {};
-    next->entries.building().swap(merged);
-    next->cancelled = !next->entries.packNames(cancel);
+    replaced.unite(metadata);
+    next->entries = old.entries.updated(replaced, std::move(delta.entries.building()), cancel,
+                                         next->cancelled, std::move(removedRows));
     return next;
 }
 

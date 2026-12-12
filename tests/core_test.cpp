@@ -1,4 +1,5 @@
 #include "core/query.h"
+#include "core/scanpacer.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -191,6 +192,81 @@ class CoreTest : public QObject {
         const auto expected = paths.at(450);
         entries = {};
         QCOMPARE(retained.path(), expected);
+    }
+    void scanPacingBudget() {
+        // Four milliseconds of CPU with no I/O wait. Interactions get priority over indexing.
+        QCOMPARE(sf::ScanPacer::delayMs(4000, 4000, false, false), 4);
+        QCOMPARE(sf::ScanPacer::delayMs(4000, 4000, true, false), 8);
+        QCOMPARE(sf::ScanPacer::delayMs(6000, 4000, false, false), 2);
+        QCOMPARE(sf::ScanPacer::delayMs(35000, 4000, true, false), 0);
+        QCOMPARE(sf::ScanPacer::delayMs(35000, 4000, true, true), 1);
+        QCOMPARE(sf::ScanPacer::delayMs(25000, 25000, true, true), 10);
+        QVERIFY(!sf::rotationalDevice(0));
+    }
+    void directoryRowsAfterEdits() {
+        const QByteArray parent = "/dir-\xff";
+        // Force different raw parents into the same lookup bucket.
+        QByteArray collision;
+        for (int i = 0; i < 100000; ++i) {
+            const auto path = "/a" + QByteArray::number(i);
+            if (qHash(path) % 512 == qHash(parent) % 512) {
+                collision = path;
+                break;
+            }
+        }
+        QVERIFY(!collision.isEmpty());
+        sf::DirectoryEntries left(parent), right(collision), extra("/新增");
+        sf::EntryList base;
+        QVector<sf::Entry> added;
+        for (int i = 0; i < 4096; ++i) {
+            const auto suffix = QByteArray::number(i).rightJustified(4, '0');
+            base.building().append(left.make("a" + suffix));
+            base.building().append(right.make("a" + suffix));
+            added.append(extra.make("c" + suffix));
+        }
+        std::sort(base.building().begin(), base.building().end(), sf::nameBefore);
+        QVERIFY(base.packNames());
+        bool cancelled = false;
+        const auto combined = base.updated({}, std::move(added), {}, cancelled);
+        QVERIFY(!cancelled);
+        const auto next = combined.updated({parent + "/a0005", "/新增/c0040", "/新增/c2047"},
+                                           {extra.make("b\xff"), extra.make("c0040", {}, 42)}, {}, cancelled);
+        QVERIFY(!cancelled);
+        QCOMPARE(next.size(), 12287);
+        QCOMPARE(combined.findPath("/新增/c0040")->size, qint64(-1));
+        QCOMPARE(next.findPath("/新增/c0040")->size, qint64(42));
+        QVERIFY(next.findPath("/新增/b\xff"));
+        QVERIFY(!next.findPath(parent + "/a0005") && next.findPath(collision + "/a0005"));
+        QHash<QByteArray, QVector<int>> hits;
+        for (const auto &path : QVector<QByteArray>{parent, collision, "/新增", "/missing"})
+            hits.insert(path, {});
+        auto expected = hits;
+        QVector<int> matches, truth;
+        for (int i = 0; i < next.size(); ++i) {
+            if (i)
+                QVERIFY(sf::nameBefore(next[i - 1], next[i]));
+            expected[next[i].rawParent()].append(i);
+            if (next[i].nameKey().contains("40"))
+                truth.append(i);
+        }
+        QVERIFY(next.matchingNames("40", matches, {}));
+        QCOMPARE(matches, truth);
+        QVERIFY(next.collectRows(hits, {}));
+        for (auto &rows : hits)
+            std::sort(rows.begin(), rows.end());
+        QCOMPARE(hits, expected);
+        QVERIFY(!next.collectRows(expected, [] { return true; }));
+        // Drop interleaved old rows, including one duplicate request, forcing compaction.
+        auto drops = hits.value(parent);
+        drops.append(drops.first());
+        std::reverse(drops.begin(), drops.end());
+        const auto compact = next.updated({parent + "/a0000"}, {}, {}, cancelled, drops);
+        QVERIFY(!cancelled);
+        QCOMPARE(compact.size(), 8192);
+        for (int i = 0, j = 0; i < next.size(); ++i)
+            if (next[i].rawParent() != parent)
+                QCOMPARE(compact[j++].path(), next[i].path());
+        QVERIFY(base.findPath(parent + "/a0005"));
     }
     void foldedColumnBoundaries() {
         sf::NameColumn keys;

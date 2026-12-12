@@ -13,7 +13,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -- -j4
 (cd build && ctest --output-on-failure)
 tools/package-dev.sh build build/packages
-python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-Beta2-tests.zip
+python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-Beta3-tests.zip
 ```
 
 核对 CTest 实际运行 8 项。缺少 X11 工具时，CMake 会跳过相应测试。测试包生成器会解压并核对样本查询及同名文件。发布前用最终 DEB 中的 CLI 再跑一次，核对 [实机用例](BETA-TESTS.md) 和 [界面实测](BETA-UI.md)。
@@ -23,6 +23,29 @@ python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-
 ### 复测磁盘访问
 
 以普通用户运行 `python3 tools/bench-cache-io.py 旧版程序路径 build/slothfind`。测试需要 Linux、strace 与 Qt 5 离屏插件。默认在临时目录生成 10 万项树，为每个版本分别建库和重启，按顺序输出 JSONL。按文件名核对同一文件的最后一次写入，再独立遍历验证最终数据库内容。仅比较逻辑读写请求量，设备测试步骤见 [Beta 2 验证记录](BETA-HDD.md)。
+
+### 复测目录改名和扫描
+
+在专用的本地测试目录运行，预留至少 110 万个可用 inode 和足够的监听配额。下列命令使用新的临时目录，保留生成的测试树供后续对账。请在同一个终端操作，避免将个人目录作为测试根。
+
+```sh
+cmake --build build --target slothfind-directory-bench
+cmake --build build --target slothfind-scan-bench
+work=$(mktemp -d)
+export XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache"
+python3 tools/make-corpus.py "$work/tree" "$work/manifest.json" --groups 1000 --list-orders
+for count in 20 1000 20000
+do
+    build/slothfind-directory-bench "$work/tree" 1000000 "$count" 5
+done
+build/slothfind-directory-bench "$work/tree" 1000000 20000 5 --mixed
+for state in visible hidden typing
+do
+    QT_QPA_PLATFORM=offscreen build/slothfind-scan-bench "$work/tree" 1000000 "$state"
+done
+```
+
+目录基准在测试根内新建临时目录，在两条路径之间反复改名，保留上一份内存快照，单独计时更新及同步缓存，最后核对缓存。加 `--mixed` 时，名称会分散在既有结果中。扫描基准用独立进程测量窗口显示、隐藏和每 75 ms 修改一次搜索词时，到完整监听的耗时与进程 CPU 时间。对照前先用两版都能读取的缓存预热，实测口径见 [Beta 3 验证记录](BETA3.md)。
 
 ## 设计资料
 
@@ -38,7 +61,7 @@ python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-
 | Qt 5 前端接 SlothFind 用户索引 | 复用系统库和桌面协议，自己负责目录项身份、事件对账及查询语义 | 系统接口缺失、读不到完整候选、无法识别覆盖缺口或实测超预算时采用。基线为 Linux inotify、单写者、紧凑只读内存视图、SQLite 事务缓存。 |
 | 以 FSearch 成品为基础适配 | 若成品已满足需求，可一并复用查询器、窗口、列表和索引 | 若项目愿意采用 GTK 3 及相应 GPL 分发方式，可凭实机对照和需要长期维护的补丁清单另作产品决定。现阶段沿用原规格的 Qt 5 路线。 |
 
-1.0 Beta 2 使用普通用户级 Linux inotify 和系统 SQLite 3。首次启动从所选目录建立索引。下次启动利用缓存定位候选项，按当前文件系统的身份与权限恢复结果。磁盘空间不足时显示“仅内存运行”，搜索和实时更新继续可用。UOS 办公镜像的系统索引复用评估和 DDE 验收需要目标机实测。
+1.0 Beta 3 使用普通用户级 Linux inotify 和系统 SQLite 3。首次启动从所选目录建立索引。下次启动利用缓存定位候选项，按当前文件系统的身份与权限恢复结果。磁盘空间不足时显示“仅内存运行”，搜索和实时更新继续可用。UOS 办公镜像的系统索引复用评估和 DDE 验收需要目标机实测。
 
 首个发行批次优先选出能覆盖指定办公组合的一种主后端。只有实测表明不同镜像需要不同做法，才评估新增适配器的长期成本。
 
