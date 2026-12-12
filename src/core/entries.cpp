@@ -1,5 +1,9 @@
 #include "core/catalog.h"
+#include <QThreadPool>
 #include <algorithm>
+#include <atomic>
+#include <future>
+#include <sched.h>
 #include <limits>
 
 namespace sf {
@@ -182,7 +186,7 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
             head = row;
         }
         const auto key = e.nameKey();
-        keys->append(row, key);
+        keys->append(row, key, e.hasRawSpelling() || !simpleSpelling(e.name()));
         if (!e.names_)
             continue;
         if (freshScan) {
@@ -234,30 +238,112 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
     keys_ = std::move(keys);
     return true;
 }
-bool EntryList::matchingNames(const QString &needle, QVector<int> &rows, const Cancel &cancel) const {
-    const NameColumn::Pattern query(needle);
-    const auto visit = [&](const QVector<Entry> &owner, const std::shared_ptr<const PackedIndex> &keys,
-                           int offset, int length, int outputRow) {
-        if (keys)
-            return keys->matches(offset, length, outputRow, query, rows, cancel);
-        for (int i = 0; i < length; ++i) {
-            if (!(i % 128) && cancel && cancel())
+namespace {
+int availableCpus() {
+    cpu_set_t cpus;
+    return sched_getaffinity(0, sizeof(cpus), &cpus) == 0 ? CPU_COUNT(&cpus) : 1;
+}
+
+// The caller is already a query worker. Do not queue more work on its own Qt pool,
+// or leave helpers waiting behind a newer search when the desktop is busy.
+class NamePool : public QThreadPool {
+  public:
+    NamePool() {
+        setMaxThreadCount(3);
+        setExpiryTimeout(5000);
+    }
+};
+class NameTask final : public QRunnable {
+  public:
+    std::packaged_task<bool()> scan;
+    explicit NameTask(std::packaged_task<bool()> task) : scan(std::move(task)) {}
+    void run() override { scan(); }
+};
+} // namespace
+
+bool EntryList::matchingNames(const QString &needle, QVector<int> &rows, const Cancel &cancel,
+                              bool includeComplex) const {
+    const NameColumn::Pattern query(needle, includeComplex);
+    const auto range = [&](int from, int to, QVector<int> &output, const Cancel &stop) {
+        const auto visit = [&](const QVector<Entry> &owner, const std::shared_ptr<const PackedIndex> &keys,
+                               int offset, int length) {
+            if (keys)
+                return keys->matches(offset, length, from, query, output, stop);
+            for (int i = 0; i < length; ++i) {
+                if (!(i % 128) && stop && stop())
+                    return false;
+                const auto &e = owner.at(offset + i);
+                const auto key = e.nameKey();
+                if ((includeComplex && (e.hasRawSpelling() || !simpleSpelling(e.name()))) ||
+                    std::search(key.begin(), key.end(), needle.cbegin(), needle.cend()) != key.end())
+                    output.append(from + i);
+            }
+            return true;
+        };
+        if (slices_.isEmpty())
+            return visit(flat_, keys_, from, to - from);
+        for (int i = sliceFor(from); from < to; ++i) {
+            const auto &s = slices_.at(i);
+            const int end = qMin(s.endRow, to);
+            if (!visit(s.owner, s.keys, s.offset + from - start(i), end - from))
                 return false;
-            const auto key = owner.at(offset + i).nameKey();
-            if (std::search(key.begin(), key.end(), needle.cbegin(), needle.cend()) != key.end())
-                rows.append(outputRow + i);
+            from = end;
         }
         return true;
     };
-    if (slices_.isEmpty())
-        return visit(flat_, keys_, 0, flat_.size(), 0);
-    int row = 0;
-    for (const auto &slice : slices_) {
-        if (!visit(slice.owner, slice.keys, slice.offset, slice.endRow - row, row))
-            return false;
-        row = slice.endRow;
+
+    const int count = size();
+    const int lanes = count < 262144 ? 1 : nameScanLanes(availableCpus(), count);
+    if (lanes == 1)
+        return range(0, count, rows, cancel);
+    if (cancel && cancel())
+        return false;
+
+    static NamePool pool;
+    std::array<QVector<int>, 3> parts;
+    std::atomic_bool stopped{false};
+    // Only the caller touches the cancellation callback. Helpers see a shared stop flag.
+    const Cancel stop = [&] { return stopped.load(std::memory_order_relaxed); };
+    const auto poll = [&] {
+        if (!stop() && cancel && cancel())
+            stopped.store(true, std::memory_order_relaxed);
+        return stop();
+    };
+    // Drain helpers on exceptional exits too. Their captures reference this stack frame.
+    struct Pending {
+        std::array<std::future<bool>, 3> tasks;
+        ~Pending() {
+            for (auto &task : tasks)
+                if (task.valid())
+                    task.wait();
+        }
+    } pending;
+    const int step = count / lanes;
+    int end = count;
+    int started = 0;
+    // Assign from the end. If the pool is full the caller scans the unscheduled prefix.
+    while (started < lanes - 1) {
+        const int from = end - step;
+        auto *task = new NameTask(std::packaged_task<bool()>([&, from, end, slot = started] {
+            return range(from, end, parts[slot], stop);
+        }));
+        auto ready = task->scan.get_future();
+        if (!pool.tryStart(task)) {
+            delete task;
+            break;
+        }
+        pending.tasks[started++] = std::move(ready);
+        end = from;
     }
-    return true;
+    range(0, end, rows, poll);
+    for (int i = started - 1; i >= 0; --i) {
+        auto &ready = pending.tasks[i];
+        while (ready.wait_for(std::chrono::milliseconds(1)) == std::future_status::timeout)
+            poll();
+        if (ready.get() && !poll())
+            rows += parts[i];
+    }
+    return !stop();
 }
 void EntryList::appendSlice(const QVector<Entry> &owner, const std::shared_ptr<const PackedIndex> &keys,
                             int offset, int length) {

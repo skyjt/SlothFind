@@ -6,7 +6,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <algorithm>
+#include <array>
 #include <fcntl.h>
+#include <future>
 #include <limits>
 #include <unistd.h>
 
@@ -55,7 +57,9 @@ class CoreTest : public QObject {
         sf::Catalog catalog;
         auto &entries = catalog.entries.building();
         for (int dir = 0; dir < 41; ++dir) {
-            sf::DirectoryEntries parent("/p" + QByteArray::number(dir));
+            // Different raw directory blocks with the same display spelling share sort ties.
+            const QByteArray path = dir == 0 ? "/p/\xFF" : dir == 1 ? "/p/\\xFF" : "/p" + QByteArray::number(dir);
+            sf::DirectoryEntries parent(path);
             for (int i = 0; i < 150; ++i) {
                 const auto spelling = i % 2 ? "Straße" : "STRASSE";
                 const qint64 size = i % 7 ? (qint64(i % 3) << 54) : -1;
@@ -116,6 +120,172 @@ class CoreTest : public QObject {
         QVERIFY(!paths("").contains(".hidden/报告"));
         QVERIFY(!paths("").contains("skip/报告"));
     }
+    void compoundSearch() {
+        QCOMPARE(paths("*报告*.pdf"), paths("报告 ext:pdf"));
+        QCOMPARE(paths("报告 <季度|年度> !<草稿|folder:资料>"), paths("报告 ext:pdf"));
+        QCOMPARE(paths("!<报告|季度>"), paths("") - paths("报告") - paths("季度"));
+        QCOMPARE(paths("!<年度 !草稿>|*草稿*"), paths("") - paths("年度"));
+        QCOMPARE(paths("!!报告 !季度"), paths("报告") - paths("季度"));
+        QCOMPARE(paths("case:Stra*|*报告*.PDF"), paths("strasse") + paths("报告 ext:pdf"));
+        QCOMPARE(paths("ext:pdf;DOCX"), paths("报告 ext:pdf") + paths("草稿"));
+        QCOMPARE(paths("wfn:STRASSE"), QSet<QByteArray>{"Straße"});
+        QVERIFY(!paths("s*.txt").contains("ß.txt"));
+        QVERIFY(paths("ss*.txt").contains("ß.txt"));
+        QVERIFY(paths("star\"*\".*").contains("star*.txt"));
+        QVERIFY(!paths("**季?报*草稿.???").contains("季度报告草稿.docx"));
+        QVERIFY(paths("**季?报*草稿.????").contains("季度报告草稿.docx"));
+        QVERIFY(paths("path:*报告*").isEmpty()); // * cannot swallow an absolute path separator.
+        QVERIFY(paths("case:STRASSE|case:年度报告.PDF").isEmpty());
+        QVERIFY(paths("file:*.pdf|folder:*.pdf").contains("资料.pdf"));
+    }
+
+    void pathBoundaries() {
+        sf::Catalog data;
+        const QVector<QByteArray> bases{"/", "/A/季度", "/z/STRASSE", "/B/\xff", "/C/\xef\xbb\xbf" "bom"};
+        const QVector<QByteArray> names{"报告.TXT", "Straße", "e\xcc\x81.txt", "a\xff", "A\nx",
+                                        "\xef\xbb\xbf" "bom", "甲\xef\xbb\xbf" "乙"};
+        for (const auto &base : bases) {
+            sf::DirectoryEntries parent(base);
+            for (const auto &name : names)
+                data.entries.building().append(parent.make(name));
+        }
+        auto &entries = data.entries.building();
+        std::sort(entries.begin(), entries.end(), sf::nameBefore);
+        data.nameOrdered = true;
+        for (bool exact : {false, true}) {
+            for (const QString &term : QStringList{"/", "//", "/a/", "季度/报", "/报告", "Strasse",
+                                                 "STRASSE/S", "季度/", "/B/\\xFF", "\\x0A", "/bom",
+                                                 QStringLiteral("/\ufeffbom"), "é.txt", "/z/strasse/é"}) {
+                sf::Search q;
+                q.caseSensitive = exact;
+                q.text = "path:" + term;
+                const auto key = [exact](const QString &s) {
+                    return exact ? s.normalized(QString::NormalizationForm_C) : sf::folded(s);
+                };
+                QVector<int> expected;
+                for (int i = 0; i < data.entries.size(); ++i)
+                    if (key(sf::displayPath(data.entries[i].path())).contains(key(term)))
+                        expected.append(i);
+                QCOMPARE(sf::search(data, q).rows, expected);
+                q.text = term;
+                q.matchPath = true;
+                QCOMPARE(sf::search(data, q).rows, expected);
+            }
+        }
+    }
+
+    void parallelNameRanges() {
+        for (int available : {-1, 0, 1, 2, 3})
+            QCOMPARE(sf::nameScanLanes(available, 1000000), 1);
+        QCOMPARE(sf::nameScanLanes(4, 1000000), 2);
+        QCOMPARE(sf::nameScanLanes(6, 1000000), 3);
+        QCOMPARE(sf::nameScanLanes(8, 1000000), 4);
+        QCOMPARE(sf::nameScanLanes(32, 1000000), 4);
+        QCOMPARE(sf::nameScanLanes(8, 100000), 1);
+        QCOMPARE(sf::nameScanLanes(8, 300000), 2);
+
+        sf::Catalog data;
+        constexpr int size = 524301; // Partition boundaries cut across slabs, blocks and 64-bit words.
+        auto &entries = data.entries.building();
+        entries.reserve(size);
+        sf::DirectoryEntries parent("/部门");
+        for (int i = 0; i < size; ++i) {
+            const auto stem = QByteArray::number(i).rightJustified(6, '0');
+            const auto suffix = i % 23 == 0 ? "-ß.pdf" : i % 7 == 0 ? "-报告.PDF" : "-年度.txt";
+            entries.append(parent.make(stem + suffix));
+        }
+        data.nameOrdered = true;
+        QVERIFY(data.entries.packNames());
+        data.parentsIndexed = true;
+        data.rootIds.insert("/部门", {});
+        const auto check = [&] {
+            QVector<int> expected, bypass, reports, both;
+            for (int i = 0; i < data.entries.size(); ++i) {
+                const auto &e = data.entries[i];
+                const auto name = e.name().toString();
+                if (name.contains("报告")) {
+                    reports.append(i);
+                    if (name.endsWith(".PDF", Qt::CaseInsensitive))
+                        both.append(i);
+                }
+                if (name.contains("ß"))
+                    expected.append(i);
+                if (name.contains("ß") || name.contains("报告"))
+                    bypass.append(i);
+            }
+            QVector<int> hits;
+            QVERIFY(data.entries.matchingNames("报告", hits, {}, true));
+            QCOMPARE(hits, bypass);
+            sf::Search spec;
+            spec.text = "报告";
+            QCOMPARE(sf::search(data, spec).rows, reports);
+            spec.text = "*报告*.pdf";
+            QCOMPARE(sf::search(data, spec).rows, both);
+            spec.text = "path:报告";
+            QCOMPARE(sf::search(data, spec).rows, reports);
+            spec.text = "path:部门/0000";
+            QVector<int> prefixed;
+            for (int i = 0; i < data.entries.size(); ++i)
+                if (data.entries[i].name().startsWith("0000"))
+                    prefixed.append(i);
+            QCOMPARE(sf::search(data, spec).rows, prefixed);
+            spec.text = "path:部门 报告 ext:pdf";
+            QCOMPARE(sf::search(data, spec).rows, both);
+            spec.text = "*ss.pdf";
+            QCOMPARE(sf::search(data, spec).rows, expected);
+            spec.text = "报告|*ss.pdf";
+            QCOMPARE(sf::search(data, spec).rows, bypass);
+            spec.text = "报告 !ext:pdf";
+            QCOMPARE(sf::search(data, spec).rows.size(), reports.size() - both.size());
+        };
+        check();
+        bool cancelled = false;
+        data.entries = data.entries.updated({"/部门/000000-ß.pdf", "/部门/000007-报告.PDF"},
+                                            {parent.make("000001-报告.txt"), parent.make("999999-ß.pdf")},
+                                            {}, cancelled);
+        QVERIFY(!cancelled);
+        check();
+        sf::Search q;
+        q.text = "报告 *.pdf";
+        const auto owner = QThread::currentThreadId();
+        bool foreign = false;
+        int calls = 0;
+        const auto result = sf::search(data, q, [&] {
+            foreign |= QThread::currentThreadId() != owner;
+            return ++calls == 8;
+        });
+        QVERIFY(result.cancelled);
+        QVERIFY(!foreign);
+        check();
+
+        // More simultaneous queries than helpers. Cancel some while the others must
+        // still cover every slice in order, even when no helper can start.
+        QVector<int> expected;
+        for (int i = 0; i < data.entries.size(); ++i) {
+            const auto name = data.entries[i].name();
+            if (name.contains("报告") && name.endsWith(".pdf", Qt::CaseInsensitive))
+                expected.append(i);
+        }
+        std::array<std::future<sf::QueryResult>, 8> jobs;
+        std::promise<void> start;
+        const auto ready = start.get_future().share();
+        for (size_t i = 0; i < jobs.size(); ++i) {
+            jobs[i] = std::async(std::launch::async, [&data, q, ready, i] {
+                ready.wait();
+                int polls = 0;
+                return sf::search(data, q, [&] { return i % 3 == 0 && ++polls == 16; });
+            });
+        }
+        start.set_value();
+        for (size_t i = 0; i < jobs.size(); ++i) {
+            const auto answer = jobs[i].get();
+            QVERIFY(answer.error.isEmpty());
+            QCOMPARE(answer.cancelled, i % 3 == 0);
+            if (!answer.cancelled)
+                QCOMPARE(answer.rows, expected);
+        }
+    }
+
     void overlappingRootsAndHighlights() {
         QTemporaryDir first, second;
         QVERIFY(QDir(first.path()).mkdir("nested"));

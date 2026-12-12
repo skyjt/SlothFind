@@ -17,7 +17,11 @@ void NameColumn::reserve(int rows, int units) {
     slabs_.last().text.reserve(units);
     slabs_.last().ends.reserve(rows);
 }
-void NameColumn::append(int row, QStringRef name) {
+void NameColumn::append(int row, QStringRef name, bool complex) {
+    if (!(row % 64))
+        complex_.append(0);
+    if (complex)
+        complex_.last() |= quint64(1) << (row % 64);
     if (row / slabSize == slabs_.size())
         reserve(0, 0);
     if (row % blockSize == 0)
@@ -39,7 +43,8 @@ QStringRef NameColumn::key(int row) const {
     const int start = slot ? b.ends.at(slot - 1) : 0;
     return QStringRef(&b.text, start, b.ends.at(slot) - start);
 }
-NameColumn::Pattern::Pattern(const QString &text) : needle(text) {
+NameColumn::Pattern::Pattern(const QString &text, bool include)
+    : includeComplex(include), needle(text) {
     const int length = needle.size();
     Q_ASSERT(length > 0);
     const ushort *pattern = needle.utf16();
@@ -65,12 +70,33 @@ bool NameColumn::matches(int first, int count, int outputRow, const Pattern &que
         const int low = first % slabSize;
         const int high = low + qMin(count, blockSize - first % blockSize);
         const int base = outputRow - low;
+        const int block = first / blockSize;
         first += high - low;
         count -= high - low;
         outputRow += high - low;
+        // Merge bypass rows in catalog order, including partial blocks of an edited snapshot.
+        const int start = low % blockSize;
+        const int end = start + high - low;
+        int next = start;
+        const auto includeUntil = [&](int stop) {
+            while (next < stop) {
+                const auto bits = complex_.at(block * (blockSize / 64) + next / 64) >> (next % 64);
+                if (!bits) {
+                    next = (next / 64 + 1) * 64;
+                    continue;
+                }
+                next += __builtin_ctzll(bits);
+                if (next >= stop)
+                    return;
+                rows.append(base + low - start + next++);
+            }
+        };
         if (std::any_of(required.cbegin(), required.cend(),
-                        [&](unsigned bit) { return !(filter[bit / 64] & (quint64(1) << (bit % 64))); }))
+                        [&](unsigned bit) { return !(filter[bit / 64] & (quint64(1) << (bit % 64))); })) {
+            if (query.includeComplex)
+                includeUntil(end);
             continue;
+        }
         const ushort *data = b.text.utf16();
         const int begin = low ? b.ends.at(low - 1) : 0;
         const int limit = b.ends.at(high - 1) - length + 1;
@@ -82,6 +108,12 @@ bool NameColumn::matches(int first, int count, int outputRow, const Pattern &que
                 row = int(std::upper_bound(b.ends.cbegin() + row + 1, b.ends.cbegin() + high, pos) -
                           b.ends.cbegin());
             if (row != last && pos + length <= b.ends.at(row)) {
+                if (query.includeComplex) {
+                    const int slot = row % blockSize;
+                    includeUntil(slot);
+                    if (next == slot)
+                        ++next;
+                }
                 rows.append(base + row);
                 last = row;
             }
@@ -104,6 +136,8 @@ bool NameColumn::matches(int first, int count, int outputRow, const Pattern &que
         for (; pos < limit; ++pos)
             if (data[pos] == pattern[0] && data[pos + length - 1] == pattern[length - 1])
                 check(pos);
+        if (query.includeComplex)
+            includeUntil(end);
     }
     return true;
 }

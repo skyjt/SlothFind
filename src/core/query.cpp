@@ -1,4 +1,5 @@
 #include "core/query.h"
+#include <QBitArray>
 #include <QDateTime>
 #include <QHash>
 #include <QRegularExpression>
@@ -43,7 +44,10 @@ bool glob(const QVector<Part> &parts, const QString &input, bool exact) {
     QVector<int> bounds{0};
     QString key;
     for (uint ch : chars) {
-        key += normalized(QString::fromUcs4(&ch, 1), exact);
+        if (ch < 128 || (ch >= 0x4e00 && ch <= 0x9fff))
+            key += QChar(ushort(!exact && ch >= 'A' && ch <= 'Z' ? ch + 32 : ch));
+        else
+            key += normalized(QString::fromUcs4(&ch, 1), exact);
         bounds.append(key.size());
     }
     QVector<char> reachable(chars.size() + 1);
@@ -72,6 +76,79 @@ bool glob(const QVector<Part> &parts, const QString &input, bool exact) {
     }
     return reachable.last();
 }
+// A filename contains no separator. With one UTF-16 unit per original and folded scalar,
+// the most recent star is the only backtracking point. Other spellings use glob above.
+bool simpleGlob(const QVector<Part> &parts, QStringRef key) {
+    int pos = 0, part = 0, star = -1, retry = 0;
+    while (pos < key.size()) {
+        if (part < parts.size()) {
+            const auto &p = parts.at(part);
+            if (p.wildcard == '*') {
+                star = ++part;
+                retry = pos;
+                continue;
+            }
+            if (p.wildcard == '?') {
+                ++part;
+                ++pos;
+                continue;
+            }
+            if (key.mid(pos, p.literal.size()) == p.literal) {
+                pos += p.literal.size();
+                ++part;
+                continue;
+            }
+        }
+        if (star < 0)
+            return false;
+        part = star;
+        pos = ++retry;
+    }
+    while (part < parts.size() && parts.at(part).wildcard == '*')
+        ++part;
+    return part == parts.size();
+}
+
+// A separator prevents normalization across the parent/name boundary. Cache just the
+// decision for each immutable directory block, never paths or rows across snapshots.
+Match pathLiteral(const QString &needle, bool exact, int &budget) {
+    enum Decision { MatchAll, CheckName, CheckPrefix, Reject };
+    const int split = needle.lastIndexOf('/') + 1;
+    return [needle, exact, split, prefix = needle.left(split), suffix = needle.mid(split),
+            parents = QHash<const QString *, Decision>{}, &budget](const Entry &e) mutable {
+        if (e.hasRawSpelling() || e.rawParent().isEmpty())
+            return normalized(displayPath(e.path()), exact).contains(needle);
+        const auto *parent = &e.parent();
+        const auto known = parents.constFind(parent);
+        Decision decision;
+        if (known != parents.cend()) {
+            decision = known.value();
+        } else {
+            auto base = normalized(*parent, exact);
+            if (e.rawParent() != "/")
+                base += '/';
+            if (base.contains(needle))
+                decision = MatchAll;
+            else if (!split)
+                decision = CheckName;
+            else
+                decision = base.endsWith(prefix) ? CheckPrefix : Reject;
+            if (budget > 0) {
+                parents.insert(parent, decision);
+                --budget;
+            }
+        }
+        if (decision == MatchAll || decision == Reject)
+            return decision == MatchAll;
+        if (exact) {
+            const auto name = normalized(e.name().toString(), true);
+            return decision == CheckPrefix ? name.startsWith(suffix) : name.contains(needle);
+        }
+        const auto name = e.nameKey();
+        return decision == CheckPrefix ? name.startsWith(suffix) : name.contains(needle);
+    };
+}
+
 struct Token {
     QChar op;
     QString word;
@@ -81,11 +158,18 @@ struct Token {
 struct Instruction {
     QChar op;
     Match test;
+    int jump = 0;
+};
+struct NameFilter {
+    QString needle;
+    bool includeComplex;
+    bool path = false;
 };
 class Parser {
   public:
     Parser(const Search &s, QueryResult &r) : spec(s), out(r) {}
-    QString nameLiteral;
+    QVector<NameFilter> filters;
+    bool plainName = false;
     QVector<Instruction> compile() {
         lex();
         if (!out.error.isEmpty() || tokens.isEmpty())
@@ -103,6 +187,7 @@ class Parser {
     QVector<Instruction> code;
     bool positive = true;
     int at = 0;
+    int parentBudget = 65536; // Shared across all path predicates of this one query.
     void fail(const char *err, int pos) {
         if (out.error.isEmpty()) {
             out.error = QString::fromLatin1(err);
@@ -163,16 +248,23 @@ class Parser {
     void andExpr(int depth) {
         orExpr(depth);
         while (at < tokens.size() && op() != '>' && out.error.isEmpty()) {
-            orExpr(depth);
+            const int branch = code.size();
             code.append(Instruction{'&', {}});
+            orExpr(depth);
+            code[branch].jump = code.size();
         }
     }
     void orExpr(int depth) {
+        // A literal inside an alternative or a negation is not required of every hit.
+        const int mark = filters.size();
         unary(depth);
         while (at < tokens.size() && op() == '|' && out.error.isEmpty()) {
             ++at;
-            unary(depth);
+            const int branch = code.size();
             code.append(Instruction{'|', {}});
+            unary(depth);
+            code[branch].jump = code.size();
+            filters.resize(mark);
         }
     }
     void unary(int depth) {
@@ -182,8 +274,10 @@ class Parser {
         }
         Token t = tokens[at++];
         if (t.op == '!') {
+            const int mark = filters.size();
             positive = !positive;
             unary(depth + 1);
+            filters.resize(mark);
             positive = !positive;
             code.append(Instruction{'!', {}});
             return;
@@ -217,6 +311,8 @@ class Parser {
         }
         if (role == "ext") {
             auto exts = t.word.toLower().split(';', QString::SkipEmptyParts);
+            if (exts.size() == 1)
+                filters.append({'.' + exts.first(), true});
             return [exts](const Entry &e) { return !e.directory() && exts.contains(extension(e)); };
         }
         if (role == "size") {
@@ -288,8 +384,15 @@ class Parser {
                 if (!part.literal.isEmpty() && !terms.contains(part.literal))
                     terms.append(part.literal);
         }
+        if (!path) {
+            for (const auto &part : parts) {
+                const auto key = exact ? folded(part.literal) : part.literal;
+                if (!key.isEmpty())
+                    filters.append({key, wildcard || exact});
+            }
+        }
         if (role.isEmpty() && !path && !exact && !wildcard) {
-            nameLiteral = needle;
+            plainName = !needle.isEmpty();
             if (needle.isEmpty())
                 return [](const Entry &) { return true; };
             if (needle.size() <= 4) {
@@ -301,13 +404,23 @@ class Parser {
             }
             return [needle](const Entry &e) { return e.nameKey().contains(needle); };
         }
-        return [role, exact, path, needle, parts, wildcard](const Entry &e) {
+        Match byPath;
+        if (path && !wildcard && role != "wfn") {
+            if (!exact && !needle.isEmpty())
+                filters.append({needle, true, true});
+            byPath = pathLiteral(needle, exact, parentBudget);
+        }
+        return [role, exact, path, needle, parts, wildcard, byPath](const Entry &e) {
             if ((role == "file" && e.directory()) || (role == "folder" && !e.directory()))
                 return false;
             if (!wildcard && !exact && !path) {
                 const auto key = e.nameKey();
                 return role == "wfn" ? key == needle : key.contains(needle);
             }
+            if (byPath)
+                return byPath(e);
+            if (wildcard && !path && simpleSpelling(e.name()) && !e.name().contains('/'))
+                return simpleGlob(parts, exact ? e.name() : e.nameKey());
             const QString value = path ? displayPath(e.path()) : e.name().toString();
             if (wildcard)
                 return glob(parts, value, exact);
@@ -316,6 +429,131 @@ class Parser {
         };
     }
 };
+enum class Selection { All, Subset, Cancelled };
+
+// In a full snapshot every path consists of a recorded parent, a separator, and a
+// basename. Use the same raw parent lookup as directory reconciliation. Avoid building
+// a second large result for broad parent matches. Previews always use the normal matcher.
+Selection pathCandidates(const Catalog &c, const QString &needle, QVector<int> &rows, const Cancel &cancel) {
+    const int count = c.entries.size();
+    if (!c.parentsIndexed || count < 32768)
+        return Selection::All;
+    const int limit = qMin(4096, count / 128);
+    const auto prefix = needle.left(needle.lastIndexOf('/') + 1);
+    QHash<QByteArray, QVector<int>> parents;
+    int seen = 0;
+    for (const auto *directories : {&c.rootIds, &c.directories}) {
+        for (auto it = directories->cbegin(); it != directories->cend(); ++it) {
+            if (!(seen++ % 128) && cancel && cancel())
+                return Selection::Cancelled;
+            auto base = folded(displayPath(it.key()));
+            if (it.key() != "/")
+                base += '/';
+            if (base.contains(needle) || (!prefix.isEmpty() && base.endsWith(prefix))) {
+                parents.insert(it.key(), {});
+                if (parents.size() > limit)
+                    return Selection::All;
+            }
+        }
+    }
+    if (!c.entries.collectRows(parents, cancel))
+        return Selection::Cancelled;
+    // A match without '/' may also lie entirely in the basename. Include non-round-
+    // tripping names so that the full decoder decides on escapes and UTF-8 BOMs.
+    if (prefix.isEmpty() && !c.entries.matchingNames(needle, rows, cancel, true))
+        return Selection::Cancelled;
+    if (parents.isEmpty())
+        return Selection::Subset;
+    QBitArray selected(count);
+    const auto add = [&](const QVector<int> &source) {
+        for (int i = 0; i < source.size(); ++i) {
+            if (!(i % 2048) && cancel && cancel())
+                return false;
+            selected.setBit(source.at(i));
+        }
+        return true;
+    };
+    if (!add(rows))
+        return Selection::Cancelled;
+    for (const auto &group : qAsConst(parents))
+        if (!add(group))
+            return Selection::Cancelled;
+    rows.clear();
+    for (int i = 0; i < count; ++i) {
+        if (!(i % 2048) && cancel && cancel())
+            return Selection::Cancelled;
+        if (selected.testBit(i))
+            rows.append(i);
+    }
+    return Selection::Subset;
+}
+
+// Only mandatory, positive filename fragments can narrow a query. Two scans bound
+// work and scratch even for very long expressions. The final predicates stay authoritative.
+Selection candidates(const Catalog &catalog, const QVector<NameFilter> &filters, QVector<int> &rows,
+                const Cancel &cancel) {
+    const auto &entries = catalog.entries;
+    const NameFilter *first = nullptr, *second = nullptr, *path = nullptr;
+    for (const auto &f : filters) {
+        if (f.path) {
+            if (!path || path->needle.size() < f.needle.size())
+                path = &f;
+            continue;
+        }
+        if (first && f.needle == first->needle)
+            continue;
+        if (!first || f.needle.size() > first->needle.size()) {
+            second = first;
+            first = &f;
+        } else if (!second || f.needle.size() > second->needle.size()) {
+            second = &f;
+        }
+    }
+    if (path) {
+        const auto result = pathCandidates(catalog, path->needle, rows, cancel);
+        if (result != Selection::All)
+            return result;
+    }
+    if (!first)
+        return Selection::All;
+    if (!entries.matchingNames(first->needle, rows, cancel, first->includeComplex))
+        return Selection::Cancelled;
+    if (!second || rows.size() < 4096 || rows.size() < entries.size() / 64)
+        return Selection::Subset;
+    QVector<int> other;
+    if (!entries.matchingNames(second->needle, other, cancel, second->includeComplex))
+        return Selection::Cancelled;
+    int a = 0, b = 0, count = 0;
+    unsigned comparisons = 0;
+    while (a < rows.size() && b < other.size()) {
+        if (!(++comparisons % 1024) && cancel && cancel())
+            return Selection::Cancelled;
+        if (rows.at(a) < other.at(b))
+            ++a;
+        else if (rows.at(a) > other.at(b))
+            ++b;
+        else {
+            rows[count++] = rows.at(a++);
+            ++b;
+        }
+    }
+    rows.resize(count);
+    return Selection::Subset;
+}
+
+bool evaluate(const QVector<Instruction> &code, const Entry &e) {
+    bool hit = true;
+    for (int i = 0; i < code.size();) {
+        const auto &ins = code.at(i++);
+        if (ins.op.isNull())
+            hit = ins.test(e);
+        else if (ins.op == '!')
+            hit = !hit;
+        else if ((ins.op == '&' && !hit) || (ins.op == '|' && hit))
+            i = ins.jump;
+    }
+    return hit;
+}
 } // namespace
 
 QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
@@ -324,44 +562,43 @@ QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
     const auto code = parser.compile();
     if (!result.error.isEmpty())
         return result;
-    QVector<char> stack;
-    stack.reserve(code.size());
-    const bool single = code.size() == 1 && code.first().op.isNull();
-    if (single && spec.type == Type::All && !parser.nameLiteral.isEmpty()) {
-        result.cancelled = !c.entries.matchingNames(parser.nameLiteral, result.rows, cancel);
-        if (!result.cancelled && !(c.nameOrdered && spec.order == Order::Name && !spec.descending))
-            result.cancelled = !sortRows(c, spec.order, spec.descending, result.rows, cancel);
+    const bool single = code.size() == 1;
+    const auto matches = [&](const Entry &e) {
+        return matchesType(e, spec.type) && (single ? code.first().test(e) : evaluate(code, e));
+    };
+    auto &rows = result.rows;
+    const auto selection = candidates(c, parser.filters, rows, cancel);
+    if (selection == Selection::Cancelled) {
+        result.cancelled = true;
         return result;
     }
-    if (code.isEmpty() && spec.type == Type::All)
-        result.rows.reserve(c.entries.size());
-    auto entry = c.entries.cbegin();
-    for (int i = 0; entry != c.entries.cend(); ++i, ++entry) {
-        if (!(i % 128) && cancel && cancel()) {
-            result.cancelled = true;
-            return result;
-        }
-        const auto &e = *entry;
-        if (spec.type != Type::All && !matchesType(e, spec.type))
-            continue;
-        if (code.isEmpty() || single) {
-            if (code.isEmpty() || code.first().test(e))
-                result.rows.append(i);
-            continue;
-        }
-        stack.clear();
-        for (const auto &ins : code) {
-            if (ins.op.isNull())
-                stack.append(ins.test(e));
-            else if (ins.op == '!')
-                stack.last() = !stack.last();
-            else {
-                const bool b = stack.takeLast();
-                stack.last() = ins.op == '|' ? (stack.last() || b) : (stack.last() && b);
+    if (selection == Selection::Subset) {
+        if (!(single && parser.plainName && spec.type == Type::All)) {
+            int count = 0;
+            for (int i = 0; i < rows.size(); ++i) {
+                if (!(i % 128) && cancel && cancel()) {
+                    result.cancelled = true;
+                    return result;
+                }
+                const int row = rows.at(i);
+                if (matches(c.entries[row]))
+                    rows[count++] = row;
             }
+            rows.resize(count);
         }
-        if (stack.last())
-            result.rows.append(i);
+    } else {
+        if (code.isEmpty() && spec.type == Type::All)
+            rows.reserve(c.entries.size());
+        int i = 0;
+        for (const auto &e : c.entries) {
+            if (!(i % 128) && cancel && cancel()) {
+                result.cancelled = true;
+                return result;
+            }
+            if (matches(e))
+                rows.append(i);
+            ++i;
+        }
     }
     if (c.nameOrdered && spec.order == Order::Name && !spec.descending)
         return result;

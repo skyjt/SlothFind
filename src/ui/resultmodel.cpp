@@ -38,9 +38,13 @@ void ResultModel::reorder(QVector<int> rows) {
     QHash<int, int> positions;
     for (const auto &idx : old)
         positions.insert(rows_[idx.row()], -1);
-    int remaining = positions.size();
+    if (positions.size() == 1) {
+        auto it = positions.begin();
+        it.value() = rows.indexOf(it.key());
+    }
+    int remaining = positions.size() > 1 ? positions.size() : 0;
     for (int i = 0; remaining && i < rows.size(); ++i) {
-        auto it = positions.find(rows[i]);
+        auto it = positions.find(rows.at(i));
         if (it != positions.end()) {
             it.value() = i;
             --remaining;

@@ -146,15 +146,24 @@ void ResultView::hoverRow(int row) {
             viewport()->update(0, rowViewportPosition(i), viewport()->width(), rowHeight(i));
 }
 bool ResultView::viewportEvent(QEvent *e) {
-    if (e->type() == QEvent::MouseMove)
-        hoverRow(rowAt(static_cast<QMouseEvent *>(e)->pos().y()));
-    if (e->type() == QEvent::Leave)
-        hoverRow(-1);
+    if (e->type() == QEvent::MouseMove || e->type() == QEvent::Enter ||
+        e->type() == QEvent::Wheel || e->type() == QEvent::Leave) {
+        if (e->type() == QEvent::MouseMove)
+            pointerY_ = static_cast<QMouseEvent *>(e)->pos().y();
+        else if (e->type() == QEvent::Enter)
+            pointerY_ = viewport()->mapFromGlobal(QCursor::pos()).y();
+        else if (e->type() == QEvent::Wheel)
+            pointerY_ = static_cast<QWheelEvent *>(e)->pos().y();
+        else
+            pointerY_ = -1;
+        hoverRow(pointerY_ < 0 ? -1 : rowAt(pointerY_));
+    }
     return QTableView::viewportEvent(e);
 }
 void ResultView::scrollContentsBy(int dx, int dy) {
     QTableView::scrollContentsBy(dx, dy);
-    hoverRow(viewport()->underMouse() ? rowAt(viewport()->mapFromGlobal(QCursor::pos()).y()) : -1);
+    // Avoid a synchronous X server pointer query for every scroll step.
+    hoverRow(pointerY_ < 0 ? -1 : rowAt(pointerY_));
 }
 namespace {
 bool sameSelectionTarget(const Entry &old, const Entry &next, const FileChanges &changes) {

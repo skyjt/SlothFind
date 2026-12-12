@@ -369,6 +369,7 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher, const Sc
     if (watcher)
         watcher->recordCoverage(*c);
     sortEntries(*c, cancel, NameStorage::FreshScan);
+    c->parentsIndexed = !c->cancelled;
     releaseIndexScratch(c->entries.size());
     return c;
 }

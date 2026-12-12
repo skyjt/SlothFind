@@ -32,6 +32,7 @@ class ResultView final : public QTableView {
   private:
     void hoverRow(int row);
     int hover_ = -1;
+    int pointerY_ = -1;
     QStringList exact_, folded_;
 };
 } // namespace sf

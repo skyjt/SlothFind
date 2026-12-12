@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <numeric>
 
 namespace sf {
 namespace {
@@ -31,6 +32,13 @@ void checkpoint(int index, const Cancel &cancel) {
 // Catalog ranks already encode the full name tie-break, including raw spelling and parent.
 // Recover that order linearly when a new header is clicked on a dense, already sorted result.
 void restoreNameOrder(int entries, QVector<int> &rows, const Cancel &cancel) {
+    int row = 1;
+    while (row < rows.size() && rows.at(row - 1) <= rows.at(row)) {
+        checkpoint(row, cancel);
+        ++row;
+    }
+    if (row == rows.size())
+        return;
     QVector<int> counts(entries, 0);
     for (int i = 0; i < rows.size(); ++i) {
         checkpoint(i, cancel);
@@ -76,28 +84,58 @@ void reverseGroups(const EntryList &entries, Order field, QVector<int> &rows, co
     }
 }
 
-QHash<const QString *, int> parentRanks(const EntryList &entries, const QVector<int> &rows,
-                                        const Cancel &cancel) {
-    QHash<const QString *, int> ranks;
+// Group by immutable directory block once. Equal display paths (including distinct
+// escaped byte spellings) share an output cursor so name and raw-byte ties stay stable.
+void sortParents(const EntryList &entries, bool desc, QVector<int> &rows, const Cancel &cancel) {
+    struct Group {
+        const QString *path;
+        int count = 0;
+        int bucket = 0;
+    };
+    QHash<const QString *, int> ids;
+    ids.reserve(qMin(rows.size(), 65536));
+    QVector<Group> groups;
+    QVector<int> membership(rows.size());
     for (int i = 0; i < rows.size(); ++i) {
         checkpoint(i, cancel);
-        ranks.insert(&entries[rows.at(i)].parent(), 0);
+        const auto *parent = &entries[rows.at(i)].parent();
+        auto it = ids.find(parent);
+        if (it == ids.end()) {
+            it = ids.insert(parent, groups.size());
+            groups.append(Group{parent});
+        }
+        membership[i] = it.value();
+        ++groups[it.value()].count;
     }
-    auto parents = ranks.keys().toVector();
+    QVector<int> order(groups.size());
+    std::iota(order.begin(), order.end(), 0);
     unsigned comparisons = 0;
-    std::sort(parents.begin(), parents.end(), [&](const QString *a, const QString *b) {
+    std::sort(order.begin(), order.end(), [&](int a, int b) {
         if (!(++comparisons % 2048) && cancel && cancel())
             throw Obsolete{};
-        return *a < *b;
+        return desc ? *groups.at(b).path < *groups.at(a).path
+                    : *groups.at(a).path < *groups.at(b).path;
     });
-    int rank = 0;
-    for (int i = 0; i < parents.size(); ++i) {
+    QVector<int> next;
+    int offset = 0;
+    const QString *previous = nullptr;
+    for (int i = 0; i < order.size(); ++i) {
         checkpoint(i, cancel);
-        if (i && *parents.at(i) != *parents.at(i-1))
-            ++rank;
-        ranks[parents.at(i)] = rank;
+        const int id = order.at(i);
+        auto &group = groups[id];
+        if (!previous || *previous != *group.path)
+            next.append(offset);
+        group.bucket = next.size() - 1;
+        offset += group.count;
+        previous = group.path;
     }
-    return ranks;
+    QVector<int> sorted(rows.size());
+    for (int i = 0; i < rows.size(); ++i) {
+        checkpoint(i, cancel);
+        const int bucket = groups.at(membership.at(i)).bucket;
+        sorted[next[bucket]++] = rows.at(i);
+    }
+    rows.swap(sorted);
 }
 
 void sortDense(const Catalog &catalog, Order field, bool desc, QVector<int> &rows, const Cancel &cancel) {
@@ -108,7 +146,10 @@ void sortDense(const Catalog &catalog, Order field, bool desc, QVector<int> &row
             reverseGroups(entries, field, rows, cancel);
         return;
     }
-    const auto parents = field == Order::Parent ? parentRanks(entries, rows, cancel) : QHash<const QString *,int>{};
+    if (field == Order::Parent) {
+        sortParents(entries, desc, rows, cancel);
+        return;
+    }
     QVector<quint64> keys(entries.size());
     quint64 varying = 0, first = 0;
     for (int i = 0; i < rows.size(); ++i) {
@@ -120,8 +161,7 @@ void sortDense(const Catalog &catalog, Order field, bool desc, QVector<int> &row
             key = e.size < 0 ? std::numeric_limits<quint64>::max()
                              : quint64(desc ? std::numeric_limits<qint64>::max() - e.size : e.size);
         } else {
-            key = field == Order::Parent ? quint64(parents.value(&e.parent()))
-                                         : quint64(e.modified) ^ (quint64(1) << 63);
+            key = quint64(e.modified) ^ (quint64(1) << 63);
             if (desc)
                 key = ~key;
         }

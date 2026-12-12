@@ -53,6 +53,8 @@ struct Entry {
                 names_->changeBase + changeOffset_};
     }
     QByteArray path() const;
+    // Escaped bytes and a leading UTF-8 BOM require the original full-path decoder.
+    bool hasRawSpelling() const { return rawOffset() >= 0; }
     const QByteArray &rawParent() const;
     bool samePath(const Entry &other) const;
     int compareRawName(const Entry &other) const;
@@ -166,7 +168,8 @@ class EntryList {
         return flat_;
     }
     bool packNames(const Cancel &cancel = {}, bool freshScan = false);
-    bool matchingNames(const QString &needle, QVector<int> &rows, const Cancel &cancel) const;
+    bool matchingNames(const QString &needle, QVector<int> &rows, const Cancel &cancel,
+                       bool includeComplex = false) const;
     int indexOfPath(const QByteArray &path) const;
     const Entry *findPath(const QByteArray &raw) const;
     // Fill the requested parent directories with row numbers in this snapshot.

@@ -43,6 +43,8 @@ struct Catalog {
     QString watchError;
     bool partial = false;
     bool nameOrdered = false;
+    // Only complete enumerations and their reconciled snapshots have all parent keys.
+    bool parentsIndexed = false;
     bool available = false;
     bool cancelled = false;
 };
