@@ -27,7 +27,8 @@ class IndexWatcher {
     // An empty child watches these directory contents. A named child guards one root ancestor.
     void observe(int directoryFd, const QByteArray &base, const QByteArray &child = {});
     void drain(FileChanges &changes);
-    void forget(const QSet<QByteArray> &subtrees);
+    void forget(const QSet<QByteArray> &subtrees, const Scope *newScope = nullptr);
+    void recordCoverage(Catalog &view, const FileChanges *batch = nullptr) const;
 
   private:
     struct Watch {
@@ -40,6 +41,7 @@ class IndexWatcher {
     QString error_;
     QHash<int, Watch> watches_;
     QSet<int> retired_;
+    QSet<QByteArray> failedWatches_;
     QVector<QByteArray> excludes_;
 };
 
@@ -49,6 +51,7 @@ class LiveIndex {
     explicit LiveIndex(Scope scope) : scope_(std::move(scope)) {}
     Snapshot refresh(const Cancel &cancel = {});
     Snapshot update(const FileChanges &changes, const Cancel &cancel = {});
+    Snapshot changeScope(const Scope &scope, FileChanges batch = {}, const Cancel &cancel = {});
     void drain(FileChanges &changes) {
         if (watcher_)
             watcher_->drain(changes);

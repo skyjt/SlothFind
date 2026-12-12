@@ -90,6 +90,9 @@ void updateStyleFlag(QWidget *widget, const char *name, bool value) {
 bool changedDirectory(const FileChanges &changes, const Snapshot &snapshot) {
     if (!snapshot)
         return false;
+    for (const auto &root : snapshot->rootIds.keys())
+        if (underChangedTree(root, changes.subtrees))
+            return true;
     for (const auto &path : changes.subtrees)
         if (snapshot->directories.contains(path) || snapshot->rootIds.contains(path))
             return true;
@@ -578,7 +581,7 @@ void MainWindow::useScope(Scope scope) {
     if (scope.paths() == scope_.paths() && scope.excludes == scope_.excludes)
         return;
     scope_ = std::move(scope);
-    beginScan();
+    rescope();
 }
 void MainWindow::setShortcutNotice(const QString &reason) {
     shortcutNotice_->setToolTip(reason);
@@ -684,11 +687,11 @@ void MainWindow::startFullScan(bool lostEvents) {
     emit snapshotChanged();
     status();
 }
-void MainWindow::launchScan(bool live) {
+void MainWindow::launchScan(bool live, bool changeScope) {
     disconnectWatcher();
     scanRunning_ = true;
     scanning_ = scanSeq_;
-    liveUpdate_ = live;
+    liveUpdate_ = live && !changeScope;
     if (!live)
         index_ = std::make_shared<LiveIndex>(scope_);
     auto index = index_;
@@ -697,8 +700,11 @@ void MainWindow::launchScan(bool live) {
     scanBatch_ = batch;
     scanGate_ = std::make_shared<ScanGate>();
     auto gate = scanGate_;
-    scanWorker_.setFuture(QtConcurrent::run([index, gate, batch, live] {
+    const auto scope = scope_;
+    scanWorker_.setFuture(QtConcurrent::run([index, gate, batch, live, changeScope, scope] {
         const auto cancel = [gate] { return gate->checkpoint(); };
+        if (changeScope)
+            return index->changeScope(scope, batch, cancel);
         return live ? index->update(batch, cancel) : index->refresh(cancel);
     }));
 }
@@ -736,6 +742,9 @@ void MainWindow::readChanges() {
 void MainWindow::withholdDirectories(const FileChanges &changes) {
     QSet<QByteArray> newlyWithheld;
     const auto displayed = model_->snapshot();
+    for (const auto &root : scope_.paths())
+        if (!withheld_.contains(root) && underChangedTree(root, changes.subtrees))
+            newlyWithheld.insert(root);
     for (const auto &path : changes.subtrees) {
         if (!withheld_.contains(path) &&
             ((snapshot_ && (snapshot_->directories.contains(path) || snapshot_->rootIds.contains(path))) ||
@@ -1216,7 +1225,27 @@ void MainWindow::setPersistentScope(Scope scope) {
     settings_.setValue("excludedPaths", storedPaths(scope_.excludes));
     settings_.sync();
     askedRoot_ = true;
-    beginScan();
+    rescope();
+}
+void MainWindow::rescope() {
+    if (scanRunning_ || !index_ || !snapshot_ || scope_.root.isEmpty()) {
+        beginScan();
+        return;
+    }
+    // Revoke the old view synchronously. Only the worker retains it to reuse still-indexed paths.
+    disconnectWatcher();
+    changeTimer_.stop();
+    retryTimer_.stop();
+    retryDelay_ = 15000;
+    cacheWriter_.setScope(++scanSeq_, scope_);
+    cacheNeedsFull_ = true;
+    cacheError_.clear();
+    hasCache_ = false;
+    clearIndexView();
+    index_->drain(changes_);
+    launchScan(true, true);
+    emit snapshotChanged();
+    status();
 }
 void MainWindow::showCoverage() {
     if (scope_.root.isEmpty()) {

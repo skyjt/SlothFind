@@ -37,6 +37,64 @@ void compareToDisk(const sf::Snapshot &view, const sf::Scope &scope) {
 class LiveIndexTest : public QObject {
     Q_OBJECT
   private slots:
+    void scopedChangesLeaveOtherRootsAlone() {
+        QTemporaryDir tmp;
+        const auto home = QFile::encodeName(tmp.path());
+        const auto a = home + "/a", b = home + "/b", sub = b + "/sub";
+        QVERIFY(!::mkdir(a, 0700) && !::mkdir(b, 0700) && !::mkdir(sub, 0700));
+        QVERIFY(put(a + "/a-file") && put(b + "/b-file") && put(sub + "/inside"));
+        sf::Scope scope{a, {}};
+        sf::LiveIndex index(scope);
+        auto initial = index.refresh();
+        QFile observations;
+        QVERIFY(observations.open(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC), QIODevice::ReadOnly,
+                                  QFileDevice::AutoCloseHandle));
+        QVERIFY(::inotify_add_watch(observations.handle(), a, IN_OPEN) >= 0);
+        auto check = [&](int total, int watches) {
+            const auto view = index.changeScope(scope);
+            QVERIFY(!index.lastWasFull());
+            QCOMPARE(view->entries.size(), total);
+            QCOMPARE(view->status.value(a).checked, initial->status.value(a).checked);
+            QCOMPARE(view->status.value(a).watches, 1);
+            QCOMPARE(view->status.value(b).watches, watches);
+        };
+        scope.extraRoots.append(b);
+        check(4, 2);
+        scope.excludes.append(sub);
+        check(2, 1);
+        QVERIFY(put(sub + "/additional"));
+        sf::FileChanges batch;
+        index.drain(batch);
+        QVERIFY(batch.empty());
+        scope.excludes.clear();
+        check(5, 2);
+        scope.extraRoots.append(sub);
+        check(5, 2);
+        scope.extraRoots.removeLast();
+        check(5, 2);
+        if (::geteuid()) {
+            QVERIFY(!::chmod(b, 0000));
+            index.drain(batch);
+            QVERIFY(!batch.empty());
+            auto partial = index.update(batch);
+            QCOMPARE(partial->skipped, 1);
+            QCOMPARE(partial->entries.size(), 1);
+            QVERIFY(!::chmod(b, 0700));
+            batch = {};
+            index.drain(batch);
+            QCOMPARE(index.update(batch)->entries.size(), 5);
+        }
+        scope.extraRoots.clear();
+        check(1, 0);
+        QVERIFY(put(b + "/removed"));
+        batch = {};
+        index.drain(batch);
+        QVERIFY(batch.empty());
+        char event[1024];
+        QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
+        QCOMPARE(errno, EAGAIN);
+        compareToDisk(index.update(batch), scope);
+    }
     void filesAndSubtrees() {
         QTemporaryDir tmp;
         const auto base = QFile::encodeName(tmp.path());

@@ -22,7 +22,13 @@ struct Scope {
     QVector<QByteArray> paths() const;
     void setPaths(QVector<QByteArray> paths);
 };
+struct RootStatus {
+    int watches = 0;
+    QDateTime checked;
+    QString watchError;
+};
 struct Catalog {
+    QHash<QByteArray, RootStatus> status;
     Scope scope;
     QHash<QByteArray, Identity> rootIds;
     QDateTime checked;
@@ -58,7 +64,7 @@ Scope effectiveScope(Scope scope);
 Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel = {}, int siblingBudget = 0);
 Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr);
 void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &cancel);
-Snapshot reconcile(const Catalog &previous, const FileChanges &changes, IndexWatcher &watcher,
+Snapshot reconcile(const Catalog &previous, const Scope &scope, const FileChanges &changes, IndexWatcher &watcher,
                    const Cancel &cancel = {});
 // Reopens the recorded root and parent chain. The returned path still belongs to the recorded entry.
 bool currentEntry(const Catalog &catalog, const Entry &entry);

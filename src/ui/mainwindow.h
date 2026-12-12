@@ -67,7 +67,8 @@ class MainWindow : public QMainWindow {
     void makeMenus();
     void chooseRoot();
     void setPersistentScope(Scope scope);
-    void launchScan(bool live = false);
+    void launchScan(bool live = false, bool changeScope = false);
+    void rescope();
     void disconnectWatcher();
     void listenForChanges();
     void readChanges();

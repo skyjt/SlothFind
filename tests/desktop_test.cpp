@@ -122,6 +122,27 @@ class DesktopTest : public QObject {
                  dir.filePath("report"));
         QVERIFY(!::chmod(denied, 0700));
     }
+    void optionsShowEachRoot() {
+        QTemporaryDir dir;
+        const auto root = QFile::encodeName(dir.path());
+        const auto good = root + "/good", missing = root + "/missing";
+        QVERIFY(!::mkdir(good, 0700));
+        sf::Scope scope{good, {}, {missing}};
+        sf::LiveIndex index(scope);
+        QWidget parent;
+        sf::OptionsDialog dlg({}, scope, index.refresh(), {}, false, {}, sf::OptionsDialog::Index, &parent);
+        auto *list = dlg.findChild<QListWidget *>("includedRoots");
+        QVERIFY(list && list->count() == 2);
+        QVERIFY(list->item(0)->text().contains("实时监听 · 1 个目录监听 · 校验于"));
+        QVERIFY(list->item(1)->text().contains("不可访问 · 0 个目录监听"));
+        QVERIFY(list->item(1)->text().contains("目录不可访问或经过符号链接"));
+        QVERIFY(!::mkdir(missing, 0700));
+        sf::FileChanges changes;
+        index.drain(changes);
+        dlg.setSnapshot(index.update(changes));
+        QVERIFY(list->item(1)->text().contains("实时监听 · 1 个目录监听"));
+        QCOMPARE(dlg.scope().paths(), scope.paths());
+    }
     void cancelledFirstScope() {
         sf::MainWindow win;
         bool dismissed = false;

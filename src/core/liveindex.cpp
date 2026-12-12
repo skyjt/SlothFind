@@ -40,14 +40,17 @@ IndexWatcher::~IndexWatcher() {
         ::close(fd_);
 }
 void IndexWatcher::observe(int directoryFd, const QByteArray &base, const QByteArray &child) {
-    if (fd_ < 0 || exhausted_)
+    if (fd_ < 0 || exhausted_) {
+        failedWatches_.insert(base);
         return;
+    }
     // Resolve the already-open, verified directory, even if another process renames its pathname.
     const auto viaFd = QByteArray("/proc/self/fd/") + QByteArray::number(directoryFd);
     const auto mask = child.isEmpty() ? events : events & ~(IN_MODIFY | IN_CLOSE_WRITE);
     const int wd =
         ::inotify_add_watch(fd_, viaFd.constData(), mask | IN_MASK_ADD | IN_ONLYDIR | IN_EXCL_UNLINK);
     if (wd < 0) {
+        failedWatches_.insert(base);
         exhausted_ = errno == ENOSPC || errno == ENOMEM;
         if (error_.isEmpty())
             error_ = exhausted_ ? QStringLiteral("系统目录监听配额不足。")
@@ -58,6 +61,7 @@ void IndexWatcher::observe(int directoryFd, const QByteArray &base, const QByteA
     if (watch.base.isEmpty())
         watch.base = base;
     if (watch.base != base) {
+        failedWatches_.insert(base);
         error_ = QStringLiteral("目录在多个挂载路径出现，需要重新校验。");
         return;
     }
@@ -97,22 +101,18 @@ void IndexWatcher::drain(FileChanges &changes) {
                 continue;
             const QByteArray name(event.len ? event.name : "");
             if (name.isEmpty()) {
-                if (!it->edges.isEmpty()) {
-                    changes.rebuild = true;
-                } else {
-                    changes.add(it->base, true);
-                }
+                changes.add(it->base, true);
                 if (event.mask & IN_IGNORED)
                     watches_.erase(it);
                 continue;
             }
+            const auto path = (it->base == "/" ? it->base : it->base + '/') + name;
             if (it->edges.contains(name)) {
-                changes.rebuild = true;
+                changes.add(path, true, true);
                 continue;
             }
             if (!it->contents || name.startsWith('.'))
                 continue;
-            const auto path = (it->base == "/" ? it->base : it->base + '/') + name;
             bool ignored = false;
             for (const auto &excluded : excludes_)
                 if (within(path, excluded)) {
@@ -125,8 +125,32 @@ void IndexWatcher::drain(FileChanges &changes) {
         }
     }
 }
-void IndexWatcher::forget(const QSet<QByteArray> &subtrees) {
-    if (subtrees.isEmpty())
+void IndexWatcher::recordCoverage(Catalog &view, const FileChanges *batch) const {
+    const auto previous = view.status;
+    view.status.clear();
+    for (const auto &root : view.scope.paths()) {
+        auto &status = view.status[root];
+        status.checked = previous.value(root).checked;
+        if (!status.checked.isValid() || !batch || underChangedTree(root, batch->subtrees))
+            status.checked = view.checked;
+        else
+            for (const auto &path : batch->paths)
+                if (within(path, root)) {
+                    status.checked = view.checked;
+                    break;
+                }
+        for (const auto &watch : watches_)
+            if (watch.contents && within(watch.base, root))
+                ++status.watches;
+        for (const auto &path : failedWatches_)
+            if (within(path, root) || within(root, path)) {
+                status.watchError = error_;
+                break;
+            }
+    }
+}
+void IndexWatcher::forget(const QSet<QByteArray> &subtrees, const Scope *newScope) {
+    if (subtrees.isEmpty() && !newScope)
         return;
     for (auto it = watches_.begin(); it != watches_.end();) {
         auto path = it->base;
@@ -134,6 +158,18 @@ void IndexWatcher::forget(const QSet<QByteArray> &subtrees) {
         while (!remove && path.size() > 1) {
             path.truncate(qMax(1, path.lastIndexOf('/')));
             remove = subtrees.contains(path);
+        }
+        if (!remove && newScope) {
+            const auto roots = newScope->paths();
+            for (const auto &edge : it->edges.values()) {
+                const auto child = (it->base == "/" ? it->base : it->base + '/') + edge;
+                bool needed = false;
+                for (const auto &root : roots)
+                    needed |= within(root, child);
+                if (!needed)
+                    it->edges.remove(edge);
+            }
+            remove = !it->contents && it->edges.isEmpty();
         }
         if (!remove) {
             ++it;
@@ -165,10 +201,36 @@ Snapshot LiveIndex::update(const FileChanges &changes, const Cancel &cancel) {
     if (batch.empty())
         return snapshot_;
     watcher_->forget(batch.subtrees);
-    auto next = reconcile(*snapshot_, batch, *watcher_, cancel);
+    auto next = reconcile(*snapshot_, snapshot_->scope, batch, *watcher_, cancel);
     if (!next)
         return refresh(cancel);
     snapshot_ = std::move(next);
+    return snapshot_;
+}
+Snapshot LiveIndex::changeScope(const Scope &scope, FileChanges batch, const Cancel &cancel) {
+    scope_ = scope;
+    if (!snapshot_ || batch.rebuild || !watcher_->error().isEmpty())
+        return refresh(cancel);
+    const auto next = effectiveScope(scope);
+    const auto diff = [&](const QVector<QByteArray> &a, const QVector<QByteArray> &b) {
+        for (const auto &path : a)
+            if (!b.contains(path))
+                batch.add(path, true);
+        for (const auto &path : b)
+            if (!a.contains(path))
+                batch.add(path, true);
+    };
+    diff(snapshot_->scope.paths(), next.paths());
+    diff(snapshot_->scope.excludes, next.excludes);
+    if (batch.rebuild)
+        return refresh(cancel);
+    lastFull_ = false;
+    watcher_->setExcludes(next.excludes);
+    watcher_->forget(batch.subtrees, &next);
+    auto updated = reconcile(*snapshot_, next, batch, *watcher_, cancel);
+    if (!updated)
+        return refresh(cancel);
+    snapshot_ = std::move(updated);
     return snapshot_;
 }
 } // namespace sf

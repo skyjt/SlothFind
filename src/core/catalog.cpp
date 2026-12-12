@@ -302,6 +302,27 @@ Scope effectiveScope(Scope s) {
     s.excludes.erase(std::unique(s.excludes.begin(), s.excludes.end()), s.excludes.end());
     return s;
 }
+namespace {
+void scanRoot(Catalog &c, const QByteArray &root, const Mounts &mounts,
+              const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText) {
+    const auto &s = c.scope;
+    if (excluded(s, root) || !allowedRoot(root, mounts)) {
+        problem(c, root, QStringLiteral("请选择可核验的本地文件系统目录"));
+        return;
+    }
+    const int fd = openRoot(root, watcher);
+    struct stat st {};
+    if (fd < 0 || ::fstat(fd, &st) != 0 || ::faccessat(fd, ".", R_OK | X_OK, 0) != 0) {
+        if (fd >= 0)
+            ::close(fd);
+        problem(c, root, QStringLiteral("目录不可访问或经过符号链接"));
+        return;
+    }
+    c.rootIds.insert(root, identity(st));
+    c.available = true;
+    enumerate(c, fd, root, quint64(st.st_dev), mounts, cancel, watcher, scanText);
+}
+} // namespace
 Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
     auto c = std::make_shared<Catalog>();
     ScanText scanText;
@@ -311,21 +332,7 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
     if (watcher)
         watcher->setExcludes(s.excludes);
     for (const auto &root : s.paths()) {
-        if (excluded(s, root) || !allowedRoot(root, mounts)) {
-            problem(*c, root, QStringLiteral("请选择可核验的本地文件系统目录"));
-            continue;
-        }
-        const int fd = openRoot(root, watcher);
-        struct stat st {};
-        if (fd < 0 || ::fstat(fd, &st) != 0 || ::faccessat(fd, ".", R_OK | X_OK, 0) != 0) {
-            if (fd >= 0)
-                ::close(fd);
-            problem(*c, root, QStringLiteral("目录不可访问或经过符号链接"));
-            continue;
-        }
-        c->rootIds.insert(root, identity(st));
-        c->available = true;
-        enumerate(*c, fd, root, quint64(st.st_dev), mounts, cancel, watcher, &scanText);
+        scanRoot(*c, root, mounts, cancel, watcher, &scanText);
         if (c->cancelled)
             return c;
     }
@@ -335,6 +342,8 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
     }
     summarize(*c);
     c->checked = QDateTime::currentDateTime();
+    if (watcher)
+        watcher->recordCoverage(*c);
     sortEntries(*c, cancel, NameStorage::FreshScan);
     releaseIndexScratch(c->entries.size());
     return c;
@@ -484,12 +493,12 @@ void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &can
         batch.add(path, true);
     }
 }
-Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher &watcher,
+Snapshot reconcile(const Catalog &old, const Scope &scope, const FileChanges &changes, IndexWatcher &watcher,
                    const Cancel &cancel) {
     // A null result asks the caller to rebuild both the catalog and its watch set.
     QSet<QByteArray> replaced, branches = changes.subtrees;
     for (const auto &path : changes.paths) {
-        if (old.rootIds.contains(path) || old.hardLinks.contains(path))
+        if (old.hardLinks.contains(path))
             return {};
         if (old.directories.contains(path))
             branches.insert(path);
@@ -499,6 +508,9 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
         const auto parent = parentOf(path);
         if (underChangedTree(parent, branches))
             continue;
+        // A root or guarded ancestor outside the indexed tree has no row of its own.
+        if (!old.rootIds.contains(parent) && !old.directories.contains(parent))
+            continue;
         replaced.insert(path);
         if (old.directories.contains(parent))
             metadata.insert(parent);
@@ -506,7 +518,7 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
     // A nested explicit root can also have an entry in its containing root's listing.
     for (const auto &root : old.scope.paths()) {
         if (underChangedTree(root, branches))
-            return {};
+            continue;
         if (!old.rootIds.contains(root) || root == "/")
             continue;
         const auto containingDir = parentOf(root);
@@ -524,8 +536,14 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
     for (const auto &path : metadata)
         byParent[parentOf(path)].append(path);
     Catalog delta;
-    delta.scope = old.scope;
+    delta.scope = scope;
     const auto mounts = mountTable();
+    for (const auto &root : scope.paths()) {
+        if (underChangedTree(root, branches))
+            scanRoot(delta, root, mounts, cancel, &watcher, nullptr);
+        if (delta.cancelled)
+            return std::make_shared<Catalog>(std::move(delta));
+    }
     for (auto group = byParent.cbegin(); group != byParent.cend(); ++group) {
         quint64 device;
         Fd dir(openCatalogDirectory(old, group.key(), mounts, device));
@@ -547,6 +565,13 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
     if (!delta.hardLinks.isEmpty())
         return {};
     auto next = std::make_shared<Catalog>(old);
+    next->scope = scope;
+    for (const auto &root : old.scope.paths())
+        if (underChangedTree(root, branches))
+            next->rootIds.remove(root);
+    for (auto it = delta.rootIds.cbegin(); it != delta.rootIds.cend(); ++it)
+        next->rootIds.insert(it.key(), it.value());
+    next->available = !next->rootIds.isEmpty();
     if (!next->failures.isEmpty() || !delta.failures.isEmpty()) {
         for (auto it = next->failures.begin(); it != next->failures.end();) {
             if (replaced.contains(it.key()) || underChangedTree(it.key(), branches))
@@ -578,6 +603,15 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
     next->checked = QDateTime::currentDateTime();
     next->watchCount = watcher.count();
     next->watchError = watcher.error();
+    if (!branches.isEmpty() || old.scope.paths() != scope.paths())
+        watcher.recordCoverage(*next, &changes);
+    else
+        for (auto it = next->status.begin(); it != next->status.end(); ++it)
+            for (const auto &path : changes.paths)
+                if (within(path, it.key())) {
+                    it->checked = next->checked;
+                    break;
+                }
     if (branches.isEmpty()) {
         replaced.unite(metadata);
         next->entries = old.entries.updated(replaced, delta.entries.building(), cancel, next->cancelled);

@@ -195,7 +195,7 @@ QListWidget *directoryList(QVBoxLayout *layout, const QString &label, const QVec
             return;
         if (included &&
             !confirmChange(parent, "移出查找范围",
-                           item->text() + "\n\n保存后停止收录此范围，磁盘文件会保留。", "移出范围"))
+                           displayPath(item->data(Qt::UserRole).toByteArray()) + "\n\n保存后停止收录此范围，磁盘文件会保留。", "移出范围"))
             return;
         delete list->takeItem(list->currentRow());
     });
@@ -258,8 +258,9 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     auto *index = addPage(pages, "索引范围");
     summary_ = plainLabel("", "note");
     index->addWidget(summary_);
-    setSnapshot(snap);
     roots_ = directoryList(index, "包含目录", scope.paths(), true, this);
+    roots_->setMaximumHeight(114);
+    setSnapshot(snap);
     excludes_ = directoryList(index, "排除目录", scope.excludes, false, this);
     auto *scanButtons = new QHBoxLayout;
     index->addLayout(scanButtons);
@@ -344,6 +345,30 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     nav_->setCurrentRow(start);
 }
 void OptionsDialog::setSnapshot(const Snapshot &s) {
+    for (int i = 0; i < roots_->count(); ++i) {
+        auto *item = roots_->item(i);
+        const auto root = item->data(Qt::UserRole).toByteArray();
+        QString details;
+        if (s && s->status.contains(root)) {
+            const auto info = s->status.value(root);
+            QString why = info.watchError;
+            for (auto it = s->failures.cbegin(); it != s->failures.cend(); ++it)
+                if (within(it.key(), root)) {
+                    why = displayPath(it.key()) + " — " + it.value();
+                    break;
+                }
+            const QString state = !s->rootIds.contains(root) ? "不可访问"
+                                : !why.isEmpty() ? "部分覆盖" : "实时监听";
+            details = QString("%1 · %2 个目录监听 · 校验于 %3")
+                          .arg(state).arg(info.watches).arg(info.checked.toString("MM-dd HH:mm:ss"));
+            if (!why.isEmpty())
+                details += " · " + why;
+        } else
+            details = s && !s->partial ? "保存后校验" : "等待校验";
+        const auto text = displayPath(root) + '\n' + details;
+        item->setText(text);
+        item->setToolTip(text.toHtmlEscaped().replace("\n", "<br>"));
+    }
     summary_->setText(s && s->partial ? QString("正在校验索引 · %1 项已核验").arg(s->entries.size())
                         : s ? QString("已收录 %1 项　·　未覆盖 %2 处　·　最近校验 %3")
                               .arg(s->entries.size())
