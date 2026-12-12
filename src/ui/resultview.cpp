@@ -172,6 +172,45 @@ bool sameSelectionTarget(const Entry &old, const Entry &next, const FileChanges 
            before.device == after.device && before.inode == after.inode && before.mode == after.mode);
 }
 
+QByteArray owningRoot(const Catalog &view, const QByteArray &path) {
+    QByteArray owner;
+    for (auto it = view.rootIds.cbegin(); it != view.rootIds.cend(); ++it)
+        if (it.key().size() > owner.size() && within(path, it.key()))
+            owner = it.key();
+    return owner;
+}
+// A move cookie is a hint, never proof of identity. Only transfer selection to
+// a verified destination under the same configured root, never a queued action.
+int movedEntry(const Catalog &old, const Entry &entry, const Catalog &next, const FileChanges &changes) {
+    if (changes.rebuild || changes.moves.isEmpty())
+        return -1;
+    const auto path = entry.path();
+    auto source = path;
+    while (!changes.moves.contains(source)) {
+        if (changes.changedNames.contains(source) || source.size() <= 1)
+            return -1;
+        source.truncate(qMax(1, source.lastIndexOf('/')));
+    }
+    const auto dest = changes.moves.value(source);
+    const auto target = dest + path.mid(source.size());
+    if (changes.ambiguous.contains(source) || changes.ambiguous.contains(dest) ||
+        old.hardLinks.contains(path) || next.hardLinks.contains(target) ||
+        (source != path && changes.changedNames.contains(target)))
+        return -1;
+    const int id = next.entries.indexOfPath(target);
+    if (id < 0)
+        return -1;
+    const auto before = entry.identity(), after = next.entries[id].identity();
+    if (before.device != after.device || before.inode != after.inode || before.mode != after.mode ||
+        (source != path && !(before == after)))
+        return -1;
+    const auto root = owningRoot(old, path);
+    if (root.isEmpty() || root != owningRoot(next, target))
+        return -1;
+    const auto a = old.rootIds.value(root), b = next.rootIds.value(root);
+    return a.device == b.device && a.inode == b.inode ? id : -1;
+}
+
 void selectSpan(QItemSelection &out, const ResultModel &model, int first, int last) {
     out.select(model.index(first, 0), model.index(last, model.columnCount()-1));
 }
@@ -232,12 +271,20 @@ QVector<int> ResultView::previousRows(const Catalog &old, const QVector<int> &ol
             return {};
         positions[oldRows.at(i)] = i;
     }
+    const auto tryMove = [&](int id) {
+        if (positions.at(id) < 0 || changes.moves.isEmpty() || changes.rebuild)
+            return;
+        const int destination = movedEntry(old, old.entries[id], next, changes);
+        if (destination >= 0)
+            byNewId[destination] = positions.at(id);
+    };
     int i = 0, j = 0;
     while (i < old.entries.size() && j < next.entries.size()) {
         if (((i+j) % 2048 < 2) && cancel())
             return {};
         const auto &a = old.entries[i], &b = next.entries[j];
         if (&a != &b && nameBefore(a, b)) {
+            tryMove(i);
             ++i;
         } else if (&a != &b && nameBefore(b, a)) {
             ++j;
@@ -247,6 +294,11 @@ QVector<int> ResultView::previousRows(const Catalog &old, const QVector<int> &ol
             ++i;
             ++j;
         }
+    }
+    while (i < old.entries.size() && !changes.moves.isEmpty()) {
+        if (!(i % 256) && cancel())
+            return {};
+        tryMove(i++);
     }
     for (int row = 0; row < rows.size(); ++row) {
         if (row % 2048 == 0 && cancel())
@@ -270,8 +322,12 @@ void ResultView::replaceLiveRows(ResultModel &model, Snapshot data, QVector<int>
             return oldRow;
         // A file can change size or mtime while selected. Search the new order using its new metadata.
         const auto *now = data->entries.findPath(old.path());
-        if (!now || !sameSelectionTarget(old, *now, changes))
-            return -1;
+        if (!now || !sameSelectionTarget(old, *now, changes)) {
+            const int id = movedEntry(*prev, old, *data, changes);
+            if (id < 0)
+                return -1;
+            now = &data->entries[id];
+        }
         const auto it = std::lower_bound(rows.cbegin(), rows.cend(), *now, [&](int id, const Entry &e) {
             return resultBefore(data->entries[id], e, order);
         });

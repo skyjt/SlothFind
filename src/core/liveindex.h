@@ -7,10 +7,14 @@ namespace sf {
 // One batch describes paths to reconcile with the current filesystem, independent of event order.
 struct FileChanges {
     QSet<QByteArray> paths, subtrees, changedNames;
+    QHash<quint32, QByteArray> departures;
+    QHash<QByteArray, QByteArray> moves;
+    QSet<QByteArray> ambiguous;
     bool rebuild = false;
     bool retry = false;
     bool empty() const { return !rebuild && paths.isEmpty(); }
     void add(const QByteArray &path, bool subtree, bool changedName = false);
+    void move(const QByteArray &path, quint32 cookie, bool from);
     void merge(const FileChanges &next);
 };
 

@@ -737,7 +737,7 @@ void MainWindow::readChanges() {
     invalidateChangedAction(changes_);
     withholdDirectories(changes_);
     if (!changeTimer_.isActive())
-        changeTimer_.start();
+        changeTimer_.start(changes_.departures.isEmpty() ? 35 : 100);
 }
 void MainWindow::withholdDirectories(const FileChanges &changes) {
     QSet<QByteArray> newlyWithheld;
@@ -755,8 +755,12 @@ void MainWindow::withholdDirectories(const FileChanges &changes) {
         return;
     withheld_.unite(newlyWithheld);
     model_->withhold(newlyWithheld);
-    // Paint and actions revoke the old branch immediately. Compact large result sets on the query worker.
-    requestQuery(false, true);
+    // Keep the row mapping until both sides of the rename have been verified. The
+    // withheld rows already expose neither text nor actions during reconciliation.
+    if (changes.moves.isEmpty() && changes.departures.isEmpty())
+        requestQuery(false, true);
+    else
+        status();
     emit snapshotChanged();
 }
 void MainWindow::toggleScanPause() {
@@ -812,7 +816,7 @@ void MainWindow::scanFinished() {
         return;
     }
     if (!changes_.empty())
-        changeTimer_.start();
+        changeTimer_.start(changes_.departures.isEmpty() ? 35 : 100);
     const bool keepRows = (liveUpdate_ || hadPreview) && snapshot_ && view->available;
     if (keepRows) {
         selectionChanges_.merge(scanBatch_);

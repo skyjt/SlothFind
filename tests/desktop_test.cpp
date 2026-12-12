@@ -143,6 +143,53 @@ class DesktopTest : public QObject {
         QVERIFY(list->item(1)->text().contains("实时监听 · 1 个目录监听"));
         QCOMPARE(dlg.scope().paths(), scope.paths());
     }
+    void selectionFollowsVerifiedMoves() {
+        QTemporaryDir dir, other;
+        QDir root(dir.path());
+        QVERIFY(root.mkdir("team") && root.mkdir("archive"));
+        QFile file(dir.filePath("team/report.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        sf::Scope scope{QFile::encodeName(dir.path()), {}, {QFile::encodeName(other.path())}};
+        sf::MainWindow win(scope);
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        win.findChild<QLineEdit *>("searchEdit")->setText("report");
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        table->selectRow(0);
+        auto selected = [&]() {
+            return table->selectionModel()->selectedRows().value(0).data(Qt::ToolTipRole).toString();
+        };
+        QVERIFY(root.rename("team/report.txt", "archive/report-new.txt"));
+        QTRY_COMPARE(selected(), dir.filePath("archive/report-new.txt"));
+        QVERIFY(root.rename("archive", "saved"));
+        QTRY_COMPARE(selected(), dir.filePath("saved/report-new.txt"));
+        const auto destination = other.filePath("report-outside.txt");
+        QVERIFY(QFile::rename(dir.filePath("saved/report-new.txt"), destination));
+        QTRY_COMPARE(table->model()->index(0, 0).data(Qt::ToolTipRole).toString(), destination);
+        QVERIFY(selected().isEmpty());
+        table->selectRow(0);
+        QVERIFY(QFile::rename(destination, other.filePath("unrelated.txt")));
+        QTRY_COMPARE(table->model()->rowCount(), 0);
+        QVERIFY(selected().isEmpty());
+    }
+    void denseSelectionFollowsRename() {
+        QTemporaryDir dir;
+        for (int i = 0; i < 4100; ++i) {
+            QFile file(dir.filePath(QString::number(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        QTRY_COMPARE(table->model()->rowCount(), 4100);
+        table->selectRow(0);
+        QVERIFY(QDir(dir.path()).rename("0", "z"));
+        QTRY_COMPARE(table->selectionModel()->selectedRows().value(0).data().toString(), QString("z"));
+        QCOMPARE(table->selectionModel()->selectedRows().first().row(), 4099);
+        QVERIFY(QDir(dir.path()).rename("z", "0"));
+        QTRY_COMPARE(table->selectionModel()->selectedRows().value(0).data().toString(), QString("0"));
+    }
     void cancelledFirstScope() {
         sf::MainWindow win;
         bool dismissed = false;

@@ -15,13 +15,31 @@ void FileChanges::add(const QByteArray &path, bool subtree, bool changedName) {
     paths.insert(path);
     if (subtree)
         subtrees.insert(path);
-    if (changedName)
+    if (changedName) {
+        if (changedNames.contains(path))
+            ambiguous.insert(path);
         changedNames.insert(path);
+    }
     if (paths.size() > maxChangedPaths) {
         paths.clear();
         subtrees.clear();
         changedNames.clear();
+        departures.clear();
+        moves.clear();
+        ambiguous.clear();
         rebuild = true;
+    }
+}
+void FileChanges::move(const QByteArray &path, quint32 cookie, bool from) {
+    if (!cookie || rebuild)
+        return;
+    if (from) {
+        if (departures.size() < maxChangedPaths)
+            departures.insert(cookie, path);
+    } else {
+        const auto old = departures.take(cookie);
+        if (!old.isEmpty())
+            moves.insert(old, path);
     }
 }
 void FileChanges::merge(const FileChanges &next) {
@@ -30,6 +48,11 @@ void FileChanges::merge(const FileChanges &next) {
     if (!rebuild)
         for (const auto &path : next.paths)
             add(path, next.subtrees.contains(path), next.changedNames.contains(path));
+    if (!rebuild) {
+        ambiguous.unite(next.ambiguous);
+        for (auto it = next.moves.cbegin(); it != next.moves.cend(); ++it)
+            moves.insert(it.key(), it.value());
+    }
 }
 IndexWatcher::IndexWatcher() : fd_(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) {
     if (fd_ < 0)
@@ -119,9 +142,12 @@ void IndexWatcher::drain(FileChanges &changes) {
                     ignored = true;
                     break;
                 }
-            if (!ignored)
+            if (!ignored) {
                 changes.add(path, event.mask & IN_ISDIR,
                             event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO));
+                if (event.mask & (IN_MOVED_FROM | IN_MOVED_TO))
+                    changes.move(path, event.cookie, event.mask & IN_MOVED_FROM);
+            }
         }
     }
 }

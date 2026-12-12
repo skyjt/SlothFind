@@ -156,6 +156,7 @@ class EntryList {
     }
     bool packNames(const Cancel &cancel = {}, bool freshScan = false);
     bool matchingNames(const QString &needle, QVector<int> &rows, const Cancel &cancel) const;
+    int indexOfPath(const QByteArray &path) const;
     const Entry *findPath(const QByteArray &raw) const;
     EntryList updated(const QSet<QByteArray> &removed, const QVector<Entry> &added, const Cancel &cancel,
                       bool &cancelled) const;
@@ -205,7 +206,6 @@ class EntryList {
         return i;
     }
     int lowerBound(const Entry &entry) const;
-    int indexOfPath(const QByteArray &path) const;
     void appendSlice(const QVector<Entry> &owner, const std::shared_ptr<const NameColumn> &keys,
                      int offset, int length);
     void appendRange(const EntryList &source, int from, int to);
