@@ -33,7 +33,19 @@
 #include <algorithm>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <sys/inotify.h>
+#include <cerrno>
 #include <unistd.h>
+
+static std::atomic_bool denyWatch{false};
+extern "C" int __real_inotify_add_watch(int, const char *, uint32_t);
+extern "C" int __wrap_inotify_add_watch(int fd, const char *path, uint32_t mask) {
+    if (denyWatch && (mask & IN_MASK_ADD)) {
+        errno = ENOSPC;
+        return -1;
+    }
+    return __real_inotify_add_watch(fd, path, mask);
+}
 
 static QVector<int> columnWidths(QHeaderView *header) {
     QVector<int> widths;
@@ -80,6 +92,76 @@ class DesktopTest : public QObject {
         qputenv("XDG_CONFIG_HOME", QFile::encodeName(dir));
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir);
         QApplication::clipboard()->clear();
+    }
+    void savedExclusionsAreAlwaysApplied() {
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        QVERIFY(root.mkdir("private") && root.mkdir("extra"));
+        const auto path = QFile::encodeName(dir.path());
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind");
+        settings.setValue("excludedPaths", QVariantList{path + "/private"});
+        settings.sync();
+        sf::MainWindow win({path, {path + "/extra"}});
+        win.show();
+        QTRY_VERIFY(win.snapshot());
+        QCOMPARE(win.snapshot()->entries.size(), 0);
+        win.useScope({path, {}}); // A second launch forwarded to the resident process.
+        QTRY_VERIFY(win.snapshot() && win.snapshot()->entries.size() == 1);
+        QCOMPARE(win.snapshot()->entries[0].path(), path + "/extra");
+        QCOMPARE(win.scope().excludes, QVector<QByteArray>{path + "/private"});
+        win.useScope({path, {path + "/private"}});
+        QCOMPARE(win.scope().excludes.size(), 1);
+    }
+    void quotaRetryOnlyRechecksGaps() {
+        struct Reset { ~Reset() { denyWatch = false; } } reset;
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        QVERIFY(root.mkdir("healthy"));
+        const auto base = QFile::encodeName(dir.path());
+        QFile file(dir.filePath("healthy/report.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        sf::MainWindow win({base, {}});
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        win.findChild<QLineEdit *>("searchEdit")->setText("report");
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        table->selectRow(0);
+        QFile observed;
+        QVERIFY(observed.open(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC), QIODevice::ReadOnly,
+                              QFileDevice::AutoCloseHandle));
+        QVERIFY(::inotify_add_watch(observed.handle(), base + "/healthy", IN_OPEN) >= 0);
+        denyWatch = true;
+        QVERIFY(root.mkdir("gap"));
+        QTRY_VERIFY(win.snapshot() && !win.snapshot()->watchError.isEmpty());
+        auto *retry = win.findChild<QTimer *>("coverageRetry");
+        QVERIFY(retry && retry->isActive());
+        QCOMPARE(retry->interval(), 15000);
+        QFile missed(dir.filePath("gap/report.txt"));
+        QVERIFY(missed.open(QIODevice::WriteOnly));
+        missed.close();
+        const auto before = win.snapshot();
+        for (int delay : {30000, 60000, 120000, 240000, 300000, 300000}) {
+            retry->start(1);
+            QTRY_COMPARE(retry->interval(), delay);
+            QCOMPARE(win.snapshot().get(), before.get());
+            QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+        }
+        QFile live(dir.filePath("report-live.txt"));
+        QVERIFY(live.open(QIODevice::WriteOnly));
+        live.close();
+        QTRY_COMPARE(table->model()->rowCount(), 2);
+        denyWatch = false;
+        retry->start(1);
+        QTRY_COMPARE(table->model()->rowCount(), 3);
+        QCOMPARE(win.coverageStatus(), QString("实时监听"));
+        QVERIFY(!retry->isActive());
+        QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+        char event[1024];
+        QCOMPARE(::read(observed.handle(), event, sizeof event), ssize_t(-1));
+        QCOMPARE(errno, EAGAIN);
+        QVERIFY(missed.remove());
+        QTRY_COMPARE(table->model()->rowCount(), 2);
     }
     void permissionRetryKeepsSelection() {
         if (!::geteuid())

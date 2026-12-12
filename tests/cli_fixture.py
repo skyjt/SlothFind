@@ -6,6 +6,7 @@ import tempfile
 
 cli = sys.argv[1]
 with tempfile.TemporaryDirectory() as directory:
+    os.environ["XDG_CONFIG_HOME"] = os.path.join(directory, ".config")
     root = os.fsencode(directory)
     for sub in [b"A", b"B", b".hidden", b"skip"]:
         os.mkdir(os.path.join(root, sub))
@@ -28,3 +29,11 @@ with tempfile.TemporaryDirectory() as directory:
     assert len(output(["报告"])) == 3
     assert output(["--type", "folder", "file:"]) == []
     assert subprocess.run(args + ["size:>bad"], stderr=subprocess.PIPE).returncode == 2
+
+    # The CLI combines explicit exclusions with the GUI's saved scope, even for a single item.
+    config = os.path.join(os.environ["XDG_CONFIG_HOME"], "slothfind")
+    os.makedirs(config)
+    with open(os.path.join(config, "slothfind.ini"), "w") as stream:
+        stream.write("[General]\nexcludedPaths=@ByteArray(" + directory + "/B)\n")
+    assert output(["ext:pdf"]) == [os.path.join(root, names[1])]
+    assert output(["excluded"]) == []

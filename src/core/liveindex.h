@@ -31,6 +31,7 @@ class IndexWatcher {
     // An empty child watches these directory contents. A named child guards one root ancestor.
     void observe(int directoryFd, const QByteArray &base, const QByteArray &child = {});
     void drain(FileChanges &changes);
+    void retryWatches(const Scope &scope, FileChanges &batch, const Cancel &cancel);
     void forget(const QSet<QByteArray> &subtrees, const Scope *newScope = nullptr);
     void recordCoverage(Catalog &view, const FileChanges *batch = nullptr) const;
 
@@ -41,7 +42,7 @@ class IndexWatcher {
         bool contents = false;
     };
     int fd_;
-    bool exhausted_ = false;
+    QByteArray quotaPath_;
     QString error_;
     QHash<int, Watch> watches_;
     QSet<int> retired_;

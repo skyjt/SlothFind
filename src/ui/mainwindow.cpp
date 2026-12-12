@@ -1,5 +1,6 @@
 #include "ui/mainwindow.h"
 #include "ui/icons.h"
+#include "core/scopeconfig.h"
 #include "ui/resultheader.h"
 #include "ui/resultview.h"
 #include "ui/dialogs.h"
@@ -125,12 +126,6 @@ QVariantList storedPaths(const QVector<QByteArray> &paths) {
     for (const auto &p : paths)
         list.append(p);
     return list;
-}
-QVector<QByteArray> readPaths(const QVariant &value) {
-    QVector<QByteArray> paths;
-    for (const auto &p : value.toList())
-        paths.append(p.toByteArray());
-    return paths;
 }
 void updateStyleFlag(QWidget *widget, const char *name, bool value) {
     if (widget->property(name).isValid() && widget->property(name).toBool() == value)
@@ -308,7 +303,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
         else if (!error_.isEmpty()) {
             edit_->setFocus();
             edit_->setCursorPosition(edit_->text().size());
-        } else if (!snapshot_ || !snapshot_->available || snapshot_->skipped)
+        } else if (!snapshot_ || !snapshot_->available || snapshot_->skipped || !snapshot_->watchError.isEmpty())
             showCoverage();
         else {
             edit_->clear();
@@ -458,11 +453,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     connect(&retryTimer_, &QTimer::timeout, this, [this] {
         if (scanRunning_ || !snapshot_ || !index_)
             return; // listenForChanges will re-arm after the outstanding batch.
-        if (!snapshot_->watchError.isEmpty()) {
-            beginScan();
-            return;
-        }
-        if (snapshot_->skipped) {
+        if (!snapshot_->watchError.isEmpty() || snapshot_->skipped) {
             retryDelay_ = qMin(300000, retryDelay_ * 2);
             changes_.retry = true;
             launchScan(true);
@@ -494,9 +485,8 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     if (scope_.root.isEmpty()) {
         scope_.root = settings_.value("root").toByteArray();
         scope_.extraRoots = readPaths(settings_.value("extraRoots"));
-        if (scope_.excludes.isEmpty())
-            scope_.excludes = readPaths(settings_.value("excludedPaths"));
     }
+    applySavedExclusions(scope_, settings_);
     if (!scope_.root.isEmpty())
         QTimer::singleShot(0, this, &MainWindow::beginScan);
     else
@@ -654,6 +644,7 @@ void MainWindow::useScope(Scope scope) {
         scope.root = scope_.root;
         scope.extraRoots = scope_.extraRoots;
     }
+    applySavedExclusions(scope, settings_);
     if (scope.paths() == scope_.paths() && scope.excludes == scope_.excludes)
         return;
     scope_ = std::move(scope);
@@ -827,8 +818,6 @@ void MainWindow::listenForChanges() {
         connect(notifier_, &QSocketNotifier::activated, this, &MainWindow::readChanges);
     }
     if (!snapshot_->watchError.isEmpty() || snapshot_->skipped) {
-        if (!snapshot_->watchError.isEmpty())
-            retryDelay_ = 15000;
         if (!retryTimer_.isActive() || retryTimer_.remainingTime() > retryDelay_)
             retryTimer_.start(retryDelay_);
     } else {
@@ -1214,7 +1203,8 @@ void MainWindow::status() {
         count = hasCache_ ? "正在校验索引…" : "正在读取目录…";
     else if (pending_)
         count = sortOnly_ ? "正在排序…" : "正在查询…";
-    else if (snapshot_ && snapshot_->skipped && !model_->rowCount() && error_.isEmpty())
+    else if (snapshot_ && (snapshot_->skipped || !snapshot_->watchError.isEmpty()) &&
+             !model_->rowCount() && error_.isEmpty())
         count = "已收录范围内无匹配";
     int selected = 0;
     for (const auto &range : table_->selectionModel()->selection())
@@ -1224,7 +1214,9 @@ void MainWindow::status() {
         count += QStringLiteral(" · 已选 %1 项").arg(selected);
     count_->setText(count);
     const auto coverage = coverageStatus();
-    coverage_->setToolTip(cacheError_.isEmpty() ? shownRoot(scope_) : cacheError_);
+    coverage_->setToolTip(snapshot_ && !snapshot_->watchError.isEmpty()
+                              ? snapshot_->watchError + " 部分变化可能未更新，按 F5 重新校验。"
+                              : cacheError_.isEmpty() ? shownRoot(scope_) : cacheError_);
     coverage_->setText(coverage);
     const bool dark = palette().base().color().lightness() < 128;
     const auto color = (!snapshot_ || scanning() || (!snapshot_->skipped && snapshot_->watchError.isEmpty())) ? palette().link().color()
@@ -1245,7 +1237,8 @@ void MainWindow::status() {
     updateSearchFrame();
     if (!empty)
         return;
-    const bool issue = !error_.isEmpty() || (snapshot_ && snapshot_->skipped);
+    const bool issue = !error_.isEmpty() ||
+                       (snapshot_ && (snapshot_->skipped || !snapshot_->watchError.isEmpty()));
     stateIcon_->setPixmap(
         controlIcon(issue ? ControlGlyph::Error : ControlGlyph::Search, dark).pixmap(28, 28));
     QString title, detail, action;
@@ -1271,6 +1264,10 @@ void MainWindow::status() {
     } else if (snapshot_->skipped) {
         title = "已收录范围内无匹配";
         detail = "部分目录未能读取，可查看覆盖详情。";
+        action = "查看覆盖详情";
+    } else if (!snapshot_->watchError.isEmpty()) {
+        title = "已收录范围内无匹配";
+        detail = "部分目录的变化可能未更新，按 F5 重新校验。";
         action = "查看覆盖详情";
     } else if (edit_->text().isEmpty() && type_->currentIndex() == 0) {
         title = "目录中暂无可显示的项目";
@@ -1298,7 +1295,7 @@ QString MainWindow::coverageStatus() const {
         return "等待校验";
     if (!snapshot_->available)
         return "目录不可用";
-    QString state = snapshot_->skipped ? "部分覆盖" : snapshot_->watchError.isEmpty() ? "实时监听" : "定期校验";
+    QString state = snapshot_->skipped ? "部分覆盖" : snapshot_->watchError.isEmpty() ? "实时监听" : "监听受限";
     if (!cacheError_.isEmpty())
         state += " · 仅内存运行";
     return state;

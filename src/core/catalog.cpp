@@ -101,7 +101,7 @@ bool excluded(const Scope &s, const QByteArray &p) {
             return true;
     return false;
 }
-int openRoot(const QByteArray &path, IndexWatcher *watcher = nullptr, bool *readableAncestors = nullptr) {
+int walkPath(const QByteArray &path, IndexWatcher *watcher, bool *readableAncestors) {
     // O_PATH permits ancestors with search permission but without directory-list permission.
     Fd parent(::open("/", O_PATH | O_DIRECTORY | O_CLOEXEC));
     QByteArray base = "/";
@@ -125,7 +125,11 @@ int openRoot(const QByteArray &path, IndexWatcher *watcher = nullptr, bool *read
         parent.replace(
             ::openat(parent.get(), part.constData(), O_PATH | O_NOFOLLOW | O_DIRECTORY | O_CLOEXEC));
     }
-    return parent.get() < 0 ? -1 : ::openat(parent.get(), ".", directoryFlags);
+    return parent.release();
+}
+int openRoot(const QByteArray &path, IndexWatcher *watcher = nullptr, bool *readableAncestors = nullptr) {
+    Fd dir(walkPath(path, watcher, readableAncestors));
+    return dir.get() < 0 ? -1 : ::openat(dir.get(), ".", directoryFlags);
 }
 void problem(Catalog &c, const QByteArray &path, const QString &why) {
     c.failures.insert(path, why);
@@ -216,6 +220,9 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
 }
 } // namespace
 
+int openWatchPath(const QByteArray &path) {
+    return walkPath(path, nullptr, nullptr);
+}
 QVector<QByteArray> Scope::paths() const {
     auto out = extraRoots;
     if (!root.isEmpty())

@@ -63,7 +63,7 @@ IndexWatcher::~IndexWatcher() {
         ::close(fd_);
 }
 void IndexWatcher::observe(int directoryFd, const QByteArray &base, const QByteArray &child) {
-    if (fd_ < 0 || exhausted_) {
+    if (fd_ < 0 || !quotaPath_.isEmpty()) {
         failedWatches_.insert(base);
         return;
     }
@@ -73,11 +73,12 @@ void IndexWatcher::observe(int directoryFd, const QByteArray &base, const QByteA
     const int wd =
         ::inotify_add_watch(fd_, viaFd.constData(), mask | IN_MASK_ADD | IN_ONLYDIR | IN_EXCL_UNLINK);
     if (wd < 0) {
+        if (errno == ENOSPC || errno == ENOMEM) {
+            quotaPath_ = base;
+            error_ = QStringLiteral("系统目录监听配额不足。");
+        } else if (error_.isEmpty())
+            error_ = QStringLiteral("部分目录无法建立监听。");
         failedWatches_.insert(base);
-        exhausted_ = errno == ENOSPC || errno == ENOMEM;
-        if (error_.isEmpty())
-            error_ = exhausted_ ? QStringLiteral("系统目录监听配额不足。")
-                                : QStringLiteral("部分目录无法建立监听。");
         return;
     }
     auto &watch = watches_[wd];
@@ -175,9 +176,66 @@ void IndexWatcher::recordCoverage(Catalog &view, const FileChanges *batch) const
             }
     }
 }
+void IndexWatcher::retryWatches(const Scope &scope, FileChanges &batch, const Cancel &cancel) {
+    if (failedWatches_.isEmpty())
+        return;
+    if (fd_ < 0) {
+        fd_ = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+        if (fd_ < 0)
+            return;
+    }
+    if (!quotaPath_.isEmpty()) {
+        // Probe the actual gap with O_PATH. No enumeration, no second inotify instance,
+        // and no changes to the masks of existing watches on a shared ancestor.
+        const int dir = openWatchPath(quotaPath_);
+        if (dir >= 0) {
+            const auto path = QByteArray("/proc/self/fd/") + QByteArray::number(dir);
+            const int wd = ::inotify_add_watch(fd_, path.constData(), IN_ATTRIB | IN_ONLYDIR | IN_MASK_ADD);
+            const int reason = errno;
+            ::close(dir);
+            if (wd < 0 && (reason == ENOSPC || reason == ENOMEM))
+                return;
+            if (wd >= 0 && !watches_.contains(wd)) {
+                ::inotify_rm_watch(fd_, wd);
+                retired_.insert(wd);
+            }
+        }
+    }
+    // Reconcile the shallowest unobserved subtrees, including changes missed before
+    // recovery. A missing ancestor guard only invalidates roots below that guard.
+    const auto roots = scope.paths();
+    for (const auto &gap : failedWatches_) {
+        if (batch.rebuild || (cancel && cancel()))
+            return;
+        if (gap != "/" && underChangedTree(gap.left(qMax(1, gap.lastIndexOf('/'))), failedWatches_))
+            continue;
+        for (const auto &root : roots) {
+            if (within(gap, root))
+                batch.add(gap, true);
+            else if (within(root, gap))
+                batch.add(root, true);
+        }
+    }
+    failedWatches_.clear();
+    quotaPath_.clear();
+    error_.clear();
+}
 void IndexWatcher::forget(const QSet<QByteArray> &subtrees, const Scope *newScope) {
     if (subtrees.isEmpty() && !newScope)
         return;
+    if (!failedWatches_.isEmpty()) {
+        for (auto it = failedWatches_.begin(); it != failedWatches_.end();) {
+            if (underChangedTree(*it, subtrees))
+                it = failedWatches_.erase(it);
+            else
+                ++it;
+        }
+        if (failedWatches_.isEmpty()) {
+            quotaPath_.clear();
+            error_.clear();
+        } else if (!quotaPath_.isEmpty() && !failedWatches_.contains(quotaPath_))
+            quotaPath_ = *failedWatches_.cbegin();
+    }
     for (auto it = watches_.begin(); it != watches_.end();) {
         auto path = it->base;
         bool remove = subtrees.contains(path);
@@ -220,8 +278,10 @@ Snapshot LiveIndex::update(const FileChanges &changes, const Cancel &cancel) {
         return refresh(cancel);
     lastFull_ = false;
     FileChanges batch = changes;
-    if (changes.retry)
+    if (changes.retry) {
+        watcher_->retryWatches(snapshot_->scope, batch, cancel);
         retryFailedPaths(*snapshot_, batch, cancel);
+    }
     if (batch.rebuild)
         return refresh(cancel);
     if (batch.empty())

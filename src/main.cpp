@@ -19,7 +19,7 @@ int main(int argc, char **argv) {
     p.addVersionOption();
     p.addHelpOption();
     p.addOption({{"r", "root"}, "本次查找的本地目录", "directory"});
-    p.addOption({"exclude", "排除的目录，可重复", "directory"});
+    p.addOption({"exclude", "本次额外排除的目录，可重复。保留已保存的排除项", "directory"});
     p.addOption({"show", "显示查找窗口并聚焦搜索框"});
     p.addOption({"toggle", "切换查找窗口的可见状态"});
     p.addOption({"background", "在后台启动，等待快捷键或启动器唤起"});

@@ -162,9 +162,11 @@ CoverageChoice coverageDialog(QWidget *parent, const Scope &scope, const Snapsho
                   : !snap            ? "正在读取目录"
                   : !snap->available ? "目录不可用"
                   : snap->skipped    ? "部分目录未覆盖"
-                  : !snap->watchError.isEmpty() ? "正在定期校验"
+                  : !snap->watchError.isEmpty() ? "监听受限"
                                                : "实时监听中",
-                  "已选目录的变化自动更新到搜索结果。也可以手动重新校验。");
+                  snap && !snap->watchError.isEmpty()
+                      ? "未监听的目录可能有变化。按 F5 重新校验，或缩小索引范围。"
+                      : "已监听目录的变化会自动更新。也可以手动重新校验。");
     auto *form = facts(layout);
     QStringList roots;
     for (const auto &root : scope.paths())
@@ -181,7 +183,7 @@ CoverageChoice coverageDialog(QWidget *parent, const Scope &scope, const Snapsho
                  .arg(snap->directories.size() + snap->rootIds.size()));
         fact(form, "目录监听", QString("%1 个监听点").arg(snap->watchCount));
         if (!snap->watchError.isEmpty())
-            fact(form, "监听状态", snap->watchError + " 每 15 秒自动重试。");
+            fact(form, "监听状态", snap->watchError + " 自动重试间隔从 15 秒逐步延长至 5 分钟。");
         fact(form, "最近校验", snap->checked.toString("yyyy-MM-dd HH:mm:ss"));
         if (snap->skipped)
             fact(form, QString("未覆盖 %1 处").arg(snap->skipped), snap->issues.join('\n'));

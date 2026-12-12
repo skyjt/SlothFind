@@ -1,4 +1,5 @@
 #include "core/query.h"
+#include "core/scopeconfig.h"
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDir>
@@ -15,7 +16,7 @@ int main(int argc, char **argv) {
     p.addHelpOption();
     p.addVersionOption();
     p.addOptions({{{"r", "root"}, "要枚举的本地目录", "directory"},
-                  {"exclude", "排除的目录，可重复", "directory"},
+                  {"exclude", "本次额外排除的目录，可重复。保留已保存的排除项", "directory"},
                   {{"0", "null"}, "使用 NUL 分隔原始路径"},
                   {"type", "all/file/folder/document/image/audio/video/archive", "type", "all"},
                   {"sort", "name/path/size/modified", "field", "name"},
@@ -34,6 +35,8 @@ int main(int argc, char **argv) {
     sf::Scope scope{path(p.value("root")), {}};
     for (const auto &s : p.values("exclude"))
         scope.excludes.append(path(s));
+    QSettings settings(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind");
+    sf::applySavedExclusions(scope, settings);
     const QStringList types = {"all",   "file",  "folder", "document",
                                "image", "audio", "video",  "archive"},
                       sorts = {"name", "path", "size", "modified"};

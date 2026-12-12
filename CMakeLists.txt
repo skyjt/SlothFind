@@ -77,6 +77,8 @@ if(BUILD_TESTING)
     endif()
     add_executable(slothfind-desktop-test tests/desktop_test.cpp assets/assets.qrc)
     target_link_libraries(slothfind-desktop-test PRIVATE slothfind_ui Qt5::Test)
+    # Inject quota exhaustion only in the test executable. Never change the user's sysctls.
+    target_link_options(slothfind-desktop-test PRIVATE -Wl,--wrap=inotify_add_watch)
     find_program(DBUS_RUN_SESSION dbus-run-session)
     if(DBUS_RUN_SESSION)
         add_test(NAME desktop_workflow COMMAND "${DBUS_RUN_SESSION}" -- $<TARGET_FILE:slothfind-desktop-test>)

@@ -66,6 +66,8 @@ Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &
 using ScanProgress = std::function<void(const Catalog &)>;
 Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr,
               const ScanProgress &progress = {});
+// Owned O_PATH descriptor for an internal absolute directory, without following symlinks.
+int openWatchPath(const QByteArray &path);
 void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &cancel);
 Snapshot reconcile(const Catalog &previous, const Scope &scope, const FileChanges &changes, IndexWatcher &watcher,
                    const Cancel &cancel = {});
