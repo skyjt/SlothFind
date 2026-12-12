@@ -97,6 +97,114 @@ class CoreTest : public QObject {
         QVERIFY(!sf::sortRows(catalog, sf::Order::Size, true, input, [&] { return ++checks > 4; }));
         QVERIFY(input.isEmpty());
     }
+    void packedSortGroups() {
+        sf::Catalog catalog;
+        auto &entries = catalog.entries.building();
+        for (int d = 0; d < 34; ++d) {
+            // Two distinct raw paths can display the same label. More than 256
+            // children also split one directory into multiple storage blocks.
+            const auto path = d == 0 ? QByteArray("/\\xFF") :
+                              d == 1 ? QByteArray("/\xff") : "/dir" + QByteArray::number(d);
+            sf::DirectoryEntries parent(path);
+            for (int i = 0; i < 288; ++i) {
+                const auto size = i % 7 ? qint64((i + d) % 97) * 4096 + 13 : -1;
+                entries.append(parent.make(QByteArray::number(10000 + i), {}, size, (i + d) % 73 - 25));
+            }
+        }
+        std::sort(entries.begin(), entries.end(), sf::nameBefore);
+        catalog.nameOrdered = true;
+        QVERIFY(catalog.entries.packNames());
+        QCOMPARE(catalog.entries.packedParentCount(), 33);
+        sf::SortGroups groups;
+        const auto check = [&] {
+            QVector<int> input;
+            for (int i = catalog.entries.size() - 1; i >= 0; --i)
+                if (i % 5)
+                    input.append(i);
+            for (auto field : {sf::Order::Parent, sf::Order::Size, sf::Order::Modified, sf::Order::Name}) {
+                sf::Search spec;
+                spec.order = field;
+                for (bool desc : {false, true}) {
+                    spec.descending = desc;
+                    auto expected = input, actual = input;
+                    const auto less = [&](int a, int b) {
+                        return sf::resultBefore(catalog.entries[a], catalog.entries[b], spec);
+                    };
+                    std::sort(expected.begin(), expected.end(), less);
+                    QVERIFY(sf::sortRows(catalog, field, desc, actual, {}, &groups));
+                    QCOMPARE(actual, expected);
+                    QCOMPARE(groups.ends.isEmpty(), field == sf::Order::Name);
+                    if (!groups.ends.isEmpty()) {
+                        auto cancelled = actual;
+                        QVERIFY(!sf::reverseRows(catalog, field, cancelled, [] { return true; }, groups));
+                        QVERIFY(cancelled.isEmpty());
+                    }
+                    QVERIFY(sf::reverseRows(catalog, field, actual, {}, groups));
+                    spec.descending = !desc;
+                    std::sort(expected.begin(), expected.end(), less);
+                    QCOMPARE(actual, expected);
+                    // Stale boundaries from the other direction must be ignored.
+                    actual.removeLast();
+                    expected.removeLast();
+                    spec.descending = desc;
+                    std::sort(expected.begin(), expected.end(), less);
+                    QVERIFY(sf::reverseRows(catalog, field, actual, {}, groups));
+                    QCOMPARE(actual, expected);
+                }
+            }
+        };
+        check();
+        bool cancelled = false;
+        sf::DirectoryEntries added("/new");
+        catalog.entries = catalog.entries.updated({"/dir2/10001"}, {added.make("10003", {}, 13, -7)},
+                                                  {}, cancelled);
+        QVERIFY(!cancelled);
+        QCOMPARE(catalog.entries.packedParentCount(), 0);
+        check();
+    }
+
+    void wideAndConstantSortKeys() {
+        sf::Catalog catalog;
+        auto &entries = catalog.entries.building();
+        sf::DirectoryEntries parent("/times");
+        const auto high = std::numeric_limits<qint64>::max();
+        const auto low = std::numeric_limits<qint64>::min();
+        const qint64 sizes[] = {-1, high, 0, 1, 65536, 65537, high - 1};
+        const qint64 times[] = {low, high, 0, -1, 1, high - 1, low + 1};
+        QVector<int> input;
+        for (int i = 0; i < 8192; ++i) {
+            entries.append(parent.make(QByteArray::number(i + 10000), {}, sizes[i % 7], times[i % 7]));
+            input.append(8191 - i);
+        }
+        catalog.nameOrdered = true;
+        sf::SortGroups groups;
+        for (auto field : {sf::Order::Size, sf::Order::Modified}) {
+            for (bool desc : {true, false}) {
+                auto actual = input, expected = input;
+                std::sort(expected.begin(), expected.end(), [&](int i, int j) {
+                    const auto a = field == sf::Order::Size ? entries.at(i).size : entries.at(i).modified;
+                    const auto b = field == sf::Order::Size ? entries.at(j).size : entries.at(j).modified;
+                    if (field == sf::Order::Size && (a < 0) != (b < 0))
+                        return a >= 0;
+                    return a == b ? i < j : desc ? a > b : a < b;
+                });
+                QVERIFY(sf::sortRows(catalog, field, desc, actual, {}, &groups));
+                QVERIFY(groups.ends.isEmpty());
+                QCOMPARE(actual, expected);
+            }
+        }
+        for (auto &e : entries) {
+            e.size = -1;
+            e.modified = high;
+        }
+        for (auto field : {sf::Order::Size, sf::Order::Modified}) {
+            auto actual = input;
+            QVERIFY(sf::sortRows(catalog, field, true, actual, {}, &groups));
+            QVERIFY(sf::reverseRows(catalog, field, actual, {}, groups));
+            QVERIFY(std::is_sorted(actual.cbegin(), actual.cend()));
+        }
+    }
+
     void grammar() {
         const QSet<QByteArray> pdf = {"A/年度报告.pdf", "B/年度报告.pdf"};
         QCOMPARE(paths("报告 年度 | 季度 !草稿"), pdf);

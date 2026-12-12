@@ -13,7 +13,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -- -j4
 (cd build && ctest --output-on-failure)
 tools/package-dev.sh build build/packages
-python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-Beta4-tests.zip
+python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-Beta5-tests.zip
 ```
 
 核对 CTest 实际运行 8 项。缺少 X11 工具时，CMake 会跳过相应测试。测试包生成器会解压并核对样本查询及同名文件。发布前用最终 DEB 中的 CLI 再跑一次，核对 [实机用例](BETA-TESTS.md) 和 [界面实测](BETA-UI.md)。
@@ -39,6 +39,18 @@ done
 ```
 
 按[规格第 15 节](SlothFind-UOS20-产品与技术设计规格书.md)的口径在真实桌面测量。各版使用独立缓存。计时前确认目录树就绪，避免多个大索引同时占用同账号的监听配额。限速和线程数模拟只用于比较变化方向。
+
+### 复测列表排序与滚动
+
+复用上节带 `--list-orders` 的百万项测试树和环境变量，在真实 X11 桌面按以下方式复测。请勿并行运行两个版本。两版使用相同的基准程序和字体，逐次比对八种完整顺序。详见 [Beta 5 验证记录](BETA5.md)。
+
+```sh
+cmake --build build --target slothfind-list-bench
+build/slothfind-list-bench "$work/tree" "$work/manifest.json" 5 30 --live-selection --idle > "$work/list.jsonl"
+python3 tools/check-list-results.py "$work/manifest.json" "$work/list.jsonl" --rounds 5
+```
+
+`gui_cpu_us` 记录滚动循环中界面线程消耗的 CPU 微秒数，含事件处理。帧间隔用实际经过时间计算。`visible_cpu_us` 和 `resident_cpu_us` 分别统计窗口显示和隐藏后 60 秒内的进程 CPU 时间。正式验收还要按规格延长空闲测量。窄列、字体变化、缩放及同名文件定位见实机用例第 21、22 项。
 
 ### 复测磁盘访问
 
@@ -81,7 +93,7 @@ done
 | Qt 5 前端接 SlothFind 用户索引 | 复用系统库和桌面协议，自己负责目录项身份、事件对账及查询语义 | 系统接口缺失、读不到完整候选、无法识别覆盖缺口或实测超预算时采用。基线为 Linux inotify、单写者、紧凑只读内存视图、SQLite 事务缓存。 |
 | 以 FSearch 成品为基础适配 | 若成品已满足需求，可一并复用查询器、窗口、列表和索引 | 若项目愿意采用 GTK 3 及相应 GPL 分发方式，可凭实机对照和需要长期维护的补丁清单另作产品决定。现阶段沿用原规格的 Qt 5 路线。 |
 
-1.0 Beta 4 使用普通用户级 Linux inotify 和系统 SQLite 3。首次启动从所选目录建立索引。下次启动利用缓存定位候选项，按当前文件系统的身份与权限恢复结果。磁盘空间不足时显示“仅内存运行”，搜索和实时更新继续可用。UOS 办公镜像的系统索引复用评估和 DDE 验收需要目标机实测。
+1.0 Beta 5 使用普通用户级 Linux inotify 和系统 SQLite 3。首次启动从所选目录建立索引。下次启动利用缓存定位候选项，按当前文件系统的身份与权限恢复结果。磁盘空间不足时显示“仅内存运行”，搜索和实时更新继续可用。UOS 办公镜像的系统索引复用评估和 DDE 验收需要目标机实测。
 
 首个发行批次优先选出能覆盖指定办公组合的一种主后端。只有实测表明不同镜像需要不同做法，才评估新增适配器的长期成本。
 

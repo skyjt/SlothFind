@@ -37,7 +37,7 @@ void ResultModel::reorder(QVector<int> rows) {
     const auto old = persistentIndexList();
     QHash<int, int> positions;
     for (const auto &idx : old)
-        positions.insert(rows_[idx.row()], -1);
+        positions.insert(rows_.at(idx.row()), -1);
     if (positions.size() == 1) {
         auto it = positions.begin();
         it.value() = rows.indexOf(it.key());
@@ -52,7 +52,7 @@ void ResultModel::reorder(QVector<int> rows) {
     }
     QModelIndexList next;
     for (const auto &idx : old)
-        next.append(index(positions.value(rows_[idx.row()]), idx.column()));
+        next.append(index(positions.value(rows_.at(idx.row())), idx.column()));
     rows_ = std::move(rows);
     changePersistentIndexList(old, next);
     emit layoutChanged({}, VerticalSortHint);
@@ -80,7 +80,7 @@ QVariant ResultModel::headerData(int i, Qt::Orientation o, int role) const {
 QVariant ResultModel::data(const QModelIndex &idx, int role) const {
     if (!idx.isValid() || !data_ || idx.row() >= rows_.size())
         return {};
-    const auto &e = data_->entries[rows_[idx.row()]];
+    const auto &e = data_->entries[rows_.at(idx.row())];
     if (!withheld_.isEmpty() && underChangedTree(e.path(), withheld_))
         return {};
     if (role == Qt::ToolTipRole)
@@ -98,8 +98,16 @@ QVariant ResultModel::data(const QModelIndex &idx, int role) const {
         return e.parent();
     case 2:
         return displaySize(e.size);
-    case 3:
-        return QDateTime::fromSecsSinceEpoch(e.modified).toString("yyyy-MM-dd HH:mm");
+    case 3: {
+        const auto time = QDateTime::fromSecsSinceEpoch(e.modified);
+        // Qt's ISO formatter avoids interpreting a date pattern for every painted row.
+        auto stamp = time.toString(Qt::ISODate);
+        if (stamp.size() < 16)
+            return time.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+        stamp.truncate(16);
+        stamp[10] = ' ';
+        return stamp;
+    }
     default:
         return {};
     }

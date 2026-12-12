@@ -18,9 +18,17 @@
 #include <QtTest/QTest>
 #include <algorithm>
 #include <cstdio>
+#include <time.h>
 
 namespace {
 using namespace sfbench;
+
+qint64 cpuMicros(clockid_t id) {
+    timespec t{};
+    if (::clock_gettime(id, &t))
+        qFatal("Cannot read CPU clock");
+    return t.tv_sec * qint64(1000000) + t.tv_nsec / 1000;
+}
 
 void record(QJsonObject row) {
     const auto line = QJsonDocument(row).toJson(QJsonDocument::Compact);
@@ -204,6 +212,7 @@ class ListBench {
         };
         heartbeat_.start();
         clock.start();
+        const auto cpuStart = cpuMicros(CLOCK_THREAD_CPUTIME_ID);
         int tick = -1;
         while (clock.elapsed() < seconds * 1000) {
             const auto due = int(clock.nsecsElapsed() * 60 / 1000000000);
@@ -214,6 +223,7 @@ class ListBench {
             QCoreApplication::processEvents(QEventLoop::AllEvents, 2);
             QThread::usleep(200);
         }
+        const auto cpuTime = cpuMicros(CLOCK_THREAD_CPUTIME_ID) - cpuStart;
         const auto gap = heartbeat_.finish();
         app_.frameComplete = {};
         QJsonArray intervals;
@@ -231,7 +241,7 @@ class ListBench {
         const bool end = waitFor([&] {
             return table_->visualRect(model_.index(entries_-1, 0)).intersects(table_->viewport()->rect());
         }, 5000);
-        record({{"event","scroll"},{"seconds",seconds},{"frames",frames.size()},{"p95_us",p95},
+        record({{"event","scroll"},{"seconds",seconds},{"frames",frames.size()},{"gui_cpu_us",cpuTime},{"p95_us",p95},
                 {"max_us",sorted.last()},{"over_50ms",int(sorted.end()-std::upper_bound(sorted.begin(),sorted.end(),50000))},
                 {"gui_gap_us",gap},{"intervals_us",intervals},{"last_row_visible",end}});
         return end;
@@ -294,10 +304,15 @@ int main(int argc, char **argv) {
     if ((live && !bench.liveSelection(args[1])) || !bench.scroll(seconds))
         return 1;
     if (measureMemory) {
+        const auto start = cpuMicros(CLOCK_PROCESS_CPUTIME_ID);
         const auto shown = sfbench::idlePssKiB(60);
+        const auto visibleCpu = cpuMicros(CLOCK_PROCESS_CPUTIME_ID) - start;
         window.hide();
+        const auto hiddenStart = cpuMicros(CLOCK_PROCESS_CPUTIME_ID);
         const auto hidden = sfbench::idlePssKiB(60);
-        record({{"event","pss"},{"seconds_each",60},{"visible_kib",shown},{"resident_kib",hidden}});
+        const auto hiddenCpu = cpuMicros(CLOCK_PROCESS_CPUTIME_ID) - hiddenStart;
+        record({{"event","pss"},{"seconds_each",60},{"visible_kib",shown},{"resident_kib",hidden},
+                {"visible_cpu_us",visibleCpu},{"resident_cpu_us",hiddenCpu}});
     }
     return 0;
 }

@@ -26,7 +26,7 @@ CASES = ["离线安装与版本", "中文查询", "同名定位", "复制粘贴"
          "增量更新", "同名替换", "撤权与恢复", "显示与缩放", "后台与唤起", "监听受限",
          "目录移动与重启", "连续保存与退出", "机械盘启动与后台占用",
          "多目录写入与改名", "扫描期间操作与暂停", "路径与通配符", "快速改词与回车",
-         "多线程搜索和大列表"]
+         "多线程搜索和大列表", "多词搜索与排序选中项", "大列表反向与滚动显示"]
 
 
 def validate(kit, cli, folder):
@@ -36,16 +36,24 @@ def validate(kit, cli, folder):
         root = Path(tmp) / folder / "样本"
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, LC_ALL="C.UTF-8")
         reports = []
+        quarters = []
         for query, expected in [("报告", 4), ("报告 !草稿", 3), ("季度报告.txt", 2),
                                 ("path:财务部 报告", 1), ('"年度 报告"', 1), ("ext:csv", 1),
                                 ("隐藏样本", 0), ("无此文件XYZ", 0), ("排除样本", 1), ("验收记录", 1),
                                 ("会议纪要", 2), ("report", 1), ("报", 4),
+                                ("季度 报告", 3), ("报告 季度", 3), ("报告 季度 !草稿", 2),
                                 ("*报告*.txt", 4), ("报告 ext:txt", 4), ("季度 报告 !草稿", 2),
                                 ("path:财务部/第三季度 报告", 1), ("path:研发部 季度报告 !草稿", 1)]:
             data = subprocess.check_output([cli, "--root", root, "--null", query], env=env)
             results = [Path(os.fsdecode(s)) for s in data.split(b"\0") if s]
             if len(results) != expected:
                 raise ValueError((query, expected, results))
+            if query == "季度 报告":
+                quarters = results
+            if query == "报告 季度" and results != quarters:
+                raise ValueError("Reordering search terms changed results")
+            if query == "报告 季度 !草稿" and results != [p for p in quarters if "草稿" not in p.name]:
+                raise ValueError("Unexpected result when excluding drafts")
             if query == "*报告*.txt":
                 reports = results
             if query == "报告 ext:txt" and reports != results:
@@ -86,7 +94,7 @@ def main():
         add("实机测试.md", (ROOT / "docs/BETA-TESTS.md").read_bytes())
         add("测试记录.csv", records.getvalue().encode("utf-8-sig"))
     validate(args.output, cli, folder)
-    print("Validated 19 queries, exclusions and both same-name files in", args.output)
+    print("Validated 22 queries, exclusions and both same-name files in", args.output)
 
 
 if __name__ == "__main__":

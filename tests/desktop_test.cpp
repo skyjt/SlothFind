@@ -13,6 +13,9 @@
 #include <QComboBox>
 #include <QToolButton>
 #include "ui/resultheader.h"
+#include "ui/resultview.h"
+#include <QPainter>
+#include <QAbstractItemDelegate>
 #include <QKeySequenceEdit>
 #include <QPushButton>
 #include <QDir>
@@ -553,6 +556,60 @@ class DesktopTest : public QObject {
                              win.palette().window().color()));
         }
     }
+    void numericLabelsAfterChanges() {
+        sf::ResultModel model;
+        sf::ResultView table;
+        table.setModel(&model);
+        auto data = std::make_shared<sf::Catalog>();
+        sf::DirectoryEntries a("/one"), b("/two");
+        auto &entries = data->entries.building();
+        for (qint64 time : {0LL, -86401LL, 2147483648LL, -62167219200LL, 253402300800LL}) {
+            entries.append(a.make(QByteArray::number(time), {}, 32768, time));
+            entries.append(b.make(QByteArray::number(time), {}, 513, time + 90));
+        }
+        QVector<int> rows;
+        for (int i = 0; i < entries.size(); ++i)
+            rows.append(i);
+        model.replace(data, rows);
+        for (int i = 0; i < entries.size(); ++i) {
+            const auto time = QDateTime::fromSecsSinceEpoch(entries.at(i).modified);
+            QCOMPARE(model.index(i, 3).data().toString(), time.toString("yyyy-MM-dd HH:mm"));
+        }
+        const auto render = [&](int column, int width, int pointSize, bool selected) {
+            QImage image(width, 32, QImage::Format_ARGB32_Premultiplied);
+            image.fill(Qt::white);
+            QPainter painter(&image);
+            QStyleOptionViewItem option;
+            option.initFrom(&table);
+            option.font = table.font();
+            option.font.setPointSize(pointSize);
+            option.state.setFlag(QStyle::State_Selected, selected);
+            option.rect = image.rect();
+            table.itemDelegate()->paint(&painter, option, model.index(0, column));
+            painter.end();
+            return image;
+        };
+        for (int col : {1, 2, 3}) {
+            const auto original = render(col, 250, 10, false);
+            QCOMPARE(render(col, 250, 10, false), original);
+            QVERIFY(render(col, 250, 10, true) != original);
+            render(col, 60, 12, false);
+            QCOMPARE(render(col, 250, 10, false), original);
+            auto moved = rows;
+            std::swap(moved[0], moved[1]);
+            model.reorder(moved);
+            QVERIFY(render(col, 250, 10, false) != original);
+            model.reorder(rows);
+            QCOMPARE(render(col, 250, 10, false), original);
+        }
+        model.withhold({"/one"});
+        const auto hidden = render(1, 250, 10, false);
+        for (int col : {1, 2, 3}) {
+            QVERIFY(!model.index(0, col).data().isValid());
+            QCOMPARE(render(col, 250, 10, false), hidden);
+        }
+    }
+
     void sortByClickingHeaders() {
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
@@ -627,6 +684,10 @@ class DesktopTest : public QObject {
         QCOMPARE(view->selectionModel()->selectedRows().size(), 1);
         QCOMPARE(view->selectionModel()->selectedRows().first().data().toString(), QString("m.txt"));
         QVERIFY(view->rowHeight(0) <= qMax(24, view->fontMetrics().height() + 3));
+        // A small screen can reduce the initial height. Check the actual selection
+        // there, then measure the 15-row density at the reference window size.
+        QVERIFY(view->viewport()->rect().intersects(view->visualRect(view->currentIndex())));
+        win.resize(960, 485);
         QVERIFY2(view->viewport()->height() / view->rowHeight(0) >= 15,
                  qPrintable(QString("window=%1 viewport=%2 row=%3 font=%4")
                                 .arg(win.height())
@@ -919,6 +980,15 @@ class DesktopTest : public QObject {
             win.hide();
             win.resize(1030, 500);
             win.presentSearch();
+            QCOMPARE(columnWidths(header), expected);
+            // Restoring the window on a narrow screen may constrain its width.
+            QTRY_COMPARE(scroll->isVisible(), header->length() > table->viewport()->width());
+            if (scroll->isVisible()) {
+                scroll->setValue(scroll->maximum());
+                QTRY_COMPARE(header->sectionViewportPosition(3) + header->sectionSize(3),
+                             table->viewport()->width());
+                win.resize(1030, 500);
+            }
             QTRY_VERIFY(!scroll->isVisible());
             QCOMPARE(columnWidths(header), expected);
         }

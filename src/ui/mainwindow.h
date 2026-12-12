@@ -89,7 +89,7 @@ class MainWindow : public QMainWindow {
     void invalidatePreview();
     void scanFinished();
     void queryFinished();
-    void displayQuery(QueryResult result, const QVector<int> &previousRows = {});
+    void displayQuery(QueryResult result, const QVector<int> &previousRows = {}, SortGroups groups = {});
     void status();
     void showCoverage();
     void execute(Action action, QVector<int> ids = {}, bool sizeConfirmed = false);
@@ -120,11 +120,13 @@ class MainWindow : public QMainWindow {
     };
     Order visibleField_ = Order::Name;
     bool visibleDescending_ = false;
+    SortGroups visibleGroups_;
     std::optional<SortedRows> previousOrder_;
     QFutureWatcher<Snapshot> scanWorker_;
     struct DesktopResult {
         QueryResult query;
         QVector<int> previousRows;
+        SortGroups groups;
     };
     QFutureWatcher<std::shared_ptr<DesktopResult>> queryWorker_;
     std::shared_ptr<ScanGate> scanGate_;

@@ -2,6 +2,8 @@
 #include "ui/resultmodel.h"
 #include "core/liveindex.h"
 #include <QBitArray>
+#include <QCache>
+#include <QStaticText>
 #include <QScrollBar>
 #include <algorithm>
 #include <QFontDatabase>
@@ -53,7 +55,9 @@ class RowDelegate final : public QStyledItemDelegate {
   public:
     explicit RowDelegate(ResultView *view)
         : QStyledItemDelegate(view), view_(view),
-          fixed_(QFontDatabase::systemFont(QFontDatabase::FixedFont)) {}
+          fixed_(QFontDatabase::systemFont(QFontDatabase::FixedFont)) {
+        labels_[0].cache.setMaxCost(1); // Only reuse the adjacent parent label.
+    }
     void paint(QPainter *p, const QStyleOptionViewItem &o, const QModelIndex &idx) const override {
         p->save();
         p->setClipRect(o.rect);
@@ -81,10 +85,77 @@ class RowDelegate final : public QStyledItemDelegate {
         p->setPen(selected   ? o.palette.highlightedText().color()
                   : col == 0 ? o.palette.text().color()
                              : o.palette.color(QPalette::Dark));
-        const auto shown = p->fontMetrics().elidedText(
-            idx.data().toString(), col == 1 ? (area.width() < 200 ? Qt::ElideLeft : Qt::ElideMiddle) : Qt::ElideRight, qMax(0, area.width()));
+        const auto text = idx.data().toString();
+        if (col == 0)
+            paintName(p, area, text, o, selected, dark);
+        else
+            labels_[col - 1].paint(p, area, text, col);
+        if (!selected) {
+            p->setPen(o.palette.midlight().color());
+            p->drawLine(o.rect.bottomLeft(), o.rect.bottomRight());
+        }
+        p->restore();
+    }
+
+  private:
+    // Always fetch current display data first. Never look up a label by row
+    // number: rows can move or lose access between repaints.
+    struct Label {
+        QString shown;
+        QStaticText layout;
+        bool useLayout = false;
+    };
+    struct ColumnLabels {
+        QCache<QString, Label> cache{256};
+        QFont font;
+        int width = -1, dpi = 0;
+        qreal scale = 0;
+
+        void paint(QPainter *p, const QRect &area, const QString &text, int column) {
+            if (text.isEmpty() || area.isEmpty())
+                return;
+            if (width != area.width() || font != p->font() || dpi != p->device()->logicalDpiY() ||
+                scale != p->device()->devicePixelRatioF()) {
+                cache.clear();
+                font = p->font();
+                width = area.width();
+                dpi = p->device()->logicalDpiY();
+                scale = p->device()->devicePixelRatioF();
+            }
+            auto *label = cache.object(text);
+            if (!label) {
+                const auto mode = column == 1 ? (width < 200 ? Qt::ElideLeft : Qt::ElideMiddle)
+                                              : Qt::ElideRight;
+                label = new Label;
+                label->shown = p->fontMetrics().elidedText(text, mode, width);
+                // Qt 5 rounds text origins differently with fractional scaling.
+                // Keep its ordinary clipping and alignment for paths and elided text.
+                label->useLayout = column >= 2 && scale == int(scale) && label->shown == text;
+                if (label->useLayout) {
+                    label->layout.setTextFormat(Qt::PlainText);
+                    label->layout.setText(text);
+                    label->layout.prepare(QTransform(), font);
+                }
+                cache.insert(text, label);
+            }
+            const bool right = column == 2;
+            if (!label->useLayout) {
+                const auto align = right ? Qt::AlignRight : Qt::AlignLeft;
+                p->drawText(area, align | Qt::AlignVCenter | Qt::TextSingleLine, label->shown);
+                return;
+            }
+            const auto size = label->layout.size();
+            p->drawStaticText(QPointF(area.x() + (right ? width - size.width() : 0),
+                                      area.y() + (area.height() - size.height()) / 2), label->layout);
+        }
+    };
+    mutable ColumnLabels labels_[3];
+
+    void paintName(QPainter *p, const QRect &area, const QString &text,
+                   const QStyleOptionViewItem &o, bool selected, bool dark) const {
+        const auto shown = p->fontMetrics().elidedText(text, Qt::ElideRight, qMax(0, area.width()));
         QVector<QTextLayout::FormatRange> ranges;
-        if (col == 0 && (!view_->terms(false).isEmpty() || !view_->terms(true).isEmpty())) {
+        if (!view_->terms(false).isEmpty() || !view_->terms(true).isEmpty()) {
             QTextCharFormat emphasis;
             emphasis.setFontWeight(QFont::Bold);
             emphasis.setForeground(selected ? o.palette.highlightedText() : o.palette.link());
@@ -95,14 +166,11 @@ class RowDelegate final : public QStyledItemDelegate {
             markMatches(shown, view_->terms(true), true, emphasis, ranges);
         }
         if (ranges.isEmpty()) {
-            p->drawText(area,
-                        (col == 2 ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter |
-                            Qt::TextSingleLine,
-                        shown);
+            p->drawText(area, Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine, shown);
         } else {
             p->save();
             p->setClipRect(area, Qt::IntersectClip);
-            QTextLayout lineLayout(shown, f);
+            QTextLayout lineLayout(shown, p->font());
             lineLayout.setFormats(ranges);
             lineLayout.beginLayout();
             const auto line = lineLayout.createLine();
@@ -111,14 +179,8 @@ class RowDelegate final : public QStyledItemDelegate {
                 lineLayout.draw(p, QPointF(area.x(), area.y() + (area.height() - line.height()) / 2));
             p->restore();
         }
-        if (!selected) {
-            p->setPen(o.palette.midlight().color());
-            p->drawLine(o.rect.bottomLeft(), o.rect.bottomRight());
-        }
-        p->restore();
     }
 
-  private:
     ResultView *view_;
     QFont fixed_;
 };

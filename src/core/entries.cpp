@@ -168,7 +168,8 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
         keys->links.resize(flat_.size());
     }
     QHash<const EntryNames *, QExplicitlySharedDataPointer<EntryNames>> parents;
-    QSet<EntryNames *> freshParents;
+    QVector<EntryNames *> blocks;
+    bool allNamed = true;
     for (int row = 0; row < flat_.size(); ++row) {
         if (!(row % NameColumn::slabSize)) {
             const int count = qMin(NameColumn::slabSize, flat_.size() - row);
@@ -187,13 +188,18 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
         }
         const auto key = e.nameKey();
         keys->append(row, key, e.hasRawSpelling() || !simpleSpelling(e.name()));
-        if (!e.names_)
+        if (!e.names_) {
+            allNamed = false;
             continue;
+        }
         if (freshScan) {
             // Only the unpublished initial enumeration owns these directory blocks.
             auto *parent = e.names_.data();
             Q_ASSERT(parent->scanText && !parent->column);
-            freshParents.insert(parent);
+            if (parent->parentSlot < 0) {
+                parent->parentSlot = blocks.size();
+                blocks.append(parent);
+            }
             if (e.lengthOrIndex_ < 0) {
                 auto &extra = parent->alternates[-1 - e.lengthOrIndex_];
                 if (extra.keyLength >= 0) {
@@ -207,6 +213,7 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
         auto &parent = parents[e.names_.constData()];
         if (!parent) {
             parent = new EntryNames;
+            blocks.append(parent.data());
             parent->column = keys;
             parent->device = e.names_->device;
             parent->modeHigh = e.names_->modeHigh;
@@ -231,9 +238,27 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
         e.textOffset_ = row;
         e.names_ = parent;
     }
-    for (auto *parent : qAsConst(freshParents)) {
-        parent->column = keys;
-        parent->scanText.reset();
+    if (freshScan) {
+        for (auto *parent : qAsConst(blocks)) {
+            parent->column = keys;
+            parent->scanText.reset();
+        }
+    }
+    // Rank a bounded number of directory blocks once, without a second per-file
+    // column. Duplicate blocks and escaped byte names can have the same label.
+    if (allNamed && blocks.size() <= 65536) {
+        if (cancel && cancel())
+            return false;
+        std::sort(blocks.begin(), blocks.end(), [](const EntryNames *a, const EntryNames *b) {
+            return a->displayDirectory < b->displayDirectory;
+        });
+        const EntryNames *prior = nullptr;
+        for (auto *block : qAsConst(blocks)) {
+            if (!prior || prior->displayDirectory != block->displayDirectory)
+                ++keys->parentCount;
+            block->parentSlot = keys->parentCount - 1;
+            prior = block;
+        }
     }
     keys_ = std::move(keys);
     return true;

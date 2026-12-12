@@ -2,21 +2,22 @@
 
 输入文件名的一部分，就能在本机找到文件和文件夹。遇到同名文件，看旁边的父目录，按 **Ctrl+Enter** 在文件管理器里定位。索引保存在本机，搜索历史默认关闭，不索引文件正文。
 
-**[下载 1.0 Beta 4 试用包](dist/slothfind_1.0.0~beta4_amd64.deb)**　面向统信桌面 UOS 20 **amd64**。本版加快按路径、通配符和多个条件查找。系统有 4 个及以上可用逻辑线程时，大索引会自动分段搜索。兆芯、目标 UOS 桌面与机械硬盘仍需实机验证。
+**[下载 1.0 Beta 5 试用包](dist/slothfind_1.0.0~beta5_amd64.deb)**　面向统信桌面 UOS 20 **amd64**。本版加快大列表排序，减少滚动时重复绘制文字的开销。兆芯、目标 UOS 桌面与机械硬盘仍需实机验证。
 
-[SHA-256 校验文件](dist/slothfind_1.0.0~beta4_amd64.deb.sha256) · [使用指南](docs/QUICKSTART.md) · [测试样本和记录表](dist/SlothFind-1.0-Beta4-tests.zip) · [更新与实测](docs/BETA4.md)
+[SHA-256 校验文件](dist/slothfind_1.0.0~beta5_amd64.deb.sha256) · [使用指南](docs/QUICKSTART.md) · [测试样本和记录表](dist/SlothFind-1.0-Beta5-tests.zip) · [更新与实测](docs/BETA5.md)
 
 ![查找报告时，父目录列能区分财务部和研发部的同名文件](docs/images/beta-main.png)
 
 ## 第一次查找
 
-1. **安装。** 已有旧版先按 **Ctrl+Q** 完全退出。把 DEB 和校验文件放在同一个文件夹，按[指南](docs/QUICKSTART.md)核对后双击 DEB 安装。启动后在「帮助 → 关于 SlothFind」确认版本为 `1.0.0-beta.4`。
+1. **安装。** 已有旧版先按 **Ctrl+Q** 完全退出。把 DEB 和校验文件放在同一个文件夹，按[指南](docs/QUICKSTART.md)核对后双击 DEB 安装。启动后在「帮助 → 关于 SlothFind」确认版本为 `1.0.0-beta.5`。
 2. **选择范围。** 想先试用时，解压测试包，取消勾选主目录，只添加其中的「样本」，点「开始查找」。已有配置可按 **Ctrl+P** 修改范围。
 3. **查找。** 等右下角显示「实时监听」，在「全部类型」下输入 `报告` 应有 **4 项**，改成 `报告 !草稿` 剩 **3 项**。上图使用另一组演示文件。
 4. **使用文件。** 按 ↓ 选择，按 **Enter** 打开，或按 **Ctrl+C** 后到文件管理器按 **Ctrl+V** 粘贴。关闭窗口默认在后台继续监听。
 
 | 想找什么 | 输入 |
 | --- | --- |
+| 名称中同时有“季度”和“报告”，顺序不限 | `季度 报告` |
 | 名称含“报告”的 PDF | `报告 ext:pdf` |
 | 财务部目录里的报告 | `path:财务部 报告` |
 | 名称里有连续的“年度 报告”，含空格 | `"年度 报告"` |
@@ -25,9 +26,9 @@
 
 ## 参与测试
 
-试用时可对比 `*报告*.txt` 和 `报告 ext:txt`，再试试按父目录排序。日常按 **Ctrl+W** 隐藏窗口即可继续监听。需要对照或回退时，可下载 [Beta 3](dist/slothfind_1.0.0~beta3_amd64.deb)、[Beta 2](docs/BETA-HDD.md)、[Beta 1 内存优化包](docs/BETA-MEMORY.md) 或 [原 Beta 1](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.1)。
+试用时可对比 `*报告*.txt` 和 `报告 ext:txt`，再试试按父目录排序。日常按 **Ctrl+W** 隐藏窗口即可继续监听。需要对照或回退时，可下载 [Beta 4](docs/BETA4.md)、[Beta 3](dist/slothfind_1.0.0~beta3_amd64.deb)、[Beta 2](docs/BETA-HDD.md)、[Beta 1 内存优化包](docs/BETA-MEMORY.md) 或 [原 Beta 1](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.1)。
 
-[20 项实机用例](docs/BETA-TESTS.md) · [界面与 Logo 审核](docs/BETA-UI.md) · [Beta 1 验证记录](docs/BETA-VERIFICATION.md) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[22 项实机用例](docs/BETA-TESTS.md) · [界面与 Logo 审核](docs/BETA-UI.md) · [Beta 1 验证记录](docs/BETA-VERIFICATION.md) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请使用样本截图，遮住个人路径。
 

@@ -30,6 +30,8 @@ struct EntryNames : QSharedData {
     };
     // Adjacent siblings normally have the same upper bits. Split the block if they differ.
     quint32 modeHigh = 0;
+    // Display order is local to a packed array. Never compare ranks across edited slices.
+    int parentSlot = -1;
     qint64 changeBase = 0;
     std::shared_ptr<const NameColumn> column;
     std::shared_ptr<QString> scanText;
@@ -59,6 +61,7 @@ struct Entry {
     bool samePath(const Entry &other) const;
     int compareRawName(const Entry &other) const;
     const QString &parent() const;
+    int parentSlot() const { return names_ ? names_->parentSlot : -1; }
     QByteArray rawName() const;
     QStringRef name() const {
         if (!names_)
@@ -142,6 +145,7 @@ class EntryList {
     // Each packed array owns a parent lookup shared by all surviving slices.
     struct PackedIndex : NameColumn {
         QVector<int> heads, links;
+        int parentCount = 0;
     };
     struct Slice {
         QVector<Entry> owner;
@@ -161,6 +165,11 @@ class EntryList {
         return s.owner.at(s.offset + row - start(i));
     }
     const Entry &first() const { return (*this)[0]; }
+    // A mixed view has no single packed index. Its entries retain their original keys.
+    int packedParentCount() const { return keys_ ? keys_->parentCount : 0; }
+    QStringRef nameKey(int row) const {
+        return keys_ ? keys_->key(row) : (*this)[row].nameKey();
+    }
     // Mutable storage is used only while building a fresh scan or a batch of changed entries.
     QVector<Entry> &building() {
         Q_ASSERT(slices_.isEmpty());

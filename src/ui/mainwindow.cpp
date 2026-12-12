@@ -38,6 +38,7 @@
 #include <QVBoxLayout>
 #include <QtConcurrent/QtConcurrentRun>
 #include <algorithm>
+#include <numeric>
 
 namespace sf {
 struct ScanGate {
@@ -712,6 +713,7 @@ void MainWindow::hideEvent(QHideEvent *event) {
     firstAction_ = FirstAction::None;
     // Keep the displayed order and selection, drop the spare permutation while in the tray.
     previousOrder_.reset();
+    visibleGroups_ = {};
     if (scanning()) {
         if (previewGuard_)
             clearIndexView();
@@ -750,6 +752,7 @@ void MainWindow::clearIndexView() {
     withheld_.clear();
     selectionChanges_ = {};
     previousOrder_.reset();
+    visibleGroups_ = {};
     refreshRows_ = sortOnly_ = false;
     firstAction_ = FirstAction::None;
     error_.clear();
@@ -1077,6 +1080,7 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
         queryStop_->store(true);
     if (!sortOnly_) {
         previousOrder_.reset();
+        visibleGroups_ = {};
         if (!refreshRows_)
             model_->replace({}, {});
     }
@@ -1118,11 +1122,13 @@ void MainWindow::launchQuery() {
     auto stop = queryStop_;
     const bool reorder = sortOnly_;
     const bool reverse = reorder && visibleField_ == spec.order;
+    const auto groups = reverse ? visibleGroups_ : SortGroups{};
     const auto previousView = refreshRows_ ? model_->snapshot() : Snapshot{};
     const auto changes = selectionChanges_;
     const auto withheld = withheld_;
     auto rows = reorder || previousView ? model_->rows() : QVector<int>{};
-    queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, rows, previousView, changes, withheld]() mutable {
+    queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, groups, rows,
+                                              previousView, changes, withheld]() mutable {
         const auto cancelled = [stop] { return stop->load(); };
         auto desktop = std::make_shared<DesktopResult>();
         auto &result = desktop->query;
@@ -1151,8 +1157,20 @@ void MainWindow::launchQuery() {
             return desktop;
         }
         result.rows.swap(rows);
-        result.cancelled = reverse ? !reverseRows(*data, spec.order, result.rows, cancelled)
-                                   : !sortRows(*data, spec.order, spec.descending, result.rows, cancelled);
+        if (reverse) {
+            result.cancelled = !reverseRows(*data, spec.order, result.rows, cancelled, groups);
+        } else {
+            // All rows of a complete result are a permutation of the catalog.
+            // Recover its name order without building a second table of counts.
+            if (data->nameOrdered && result.rows.size() == data->entries.size() &&
+                result.rows.size() >= 4096) {
+                QVector<int> ranks(result.rows.size());
+                std::iota(ranks.begin(), ranks.end(), 0);
+                result.rows.swap(ranks);
+            }
+            result.cancelled = !sortRows(*data, spec.order, spec.descending, result.rows, cancelled,
+                                         &desktop->groups);
+        }
         return desktop;
     }));
 }
@@ -1168,9 +1186,10 @@ void MainWindow::queryFinished() {
     }
     if (!snapshot_ || result.query.cancelled)
         return;
-    displayQuery(std::move(result.query), result.previousRows);
+    displayQuery(std::move(result.query), result.previousRows, std::move(result.groups));
 }
-void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRows) {
+void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRows, SortGroups groups) {
+    visibleGroups_ = std::move(groups);
     pending_ = false;
     error_ = result.error.isEmpty() ? QString() : errorMessage(result);
     if (sortOnly_) {

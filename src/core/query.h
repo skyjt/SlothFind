@@ -23,9 +23,17 @@ struct QueryResult {
 };
 QueryResult search(const Catalog &catalog, const Search &spec, const Cancel &cancel = {});
 bool resultBefore(const Entry &a, const Entry &b, const Search &order);
+// Optional boundaries of equal keys in this exact permutation. Unknown sizes stay
+// in the suffix after the last boundary. Empty means to compare rows on reversal.
+struct SortGroups {
+    QVector<int> ends;
+    QVector<int> source; // Shared Qt storage. A changed permutation must use the comparison path.
+    Order field = Order::Name;
+};
 bool sortRows(const Catalog &catalog, Order field, bool descending, QVector<int> &rows,
-              const Cancel &cancel = {});
+              const Cancel &cancel = {}, SortGroups *groups = nullptr);
 // Toggle an already sorted column, retaining ascending name ties and keeping unknown sizes last.
-bool reverseRows(const Catalog &catalog, Order field, QVector<int> &rows, const Cancel &cancel = {});
+bool reverseRows(const Catalog &catalog, Order field, QVector<int> &rows, const Cancel &cancel = {},
+                 const SortGroups &groups = {});
 QString errorMessage(const QueryResult &result);
 } // namespace sf
