@@ -82,12 +82,13 @@ class RowDelegate final : public QStyledItemDelegate {
                   : col == 0 ? o.palette.text().color()
                              : o.palette.color(QPalette::Dark));
         const auto shown = p->fontMetrics().elidedText(
-            idx.data().toString(), col == 1 ? Qt::ElideMiddle : Qt::ElideRight, qMax(0, area.width()));
+            idx.data().toString(), col == 1 ? (area.width() < 200 ? Qt::ElideLeft : Qt::ElideMiddle) : Qt::ElideRight, qMax(0, area.width()));
         QVector<QTextLayout::FormatRange> ranges;
         if (col == 0 && (!view_->terms(false).isEmpty() || !view_->terms(true).isEmpty())) {
             QTextCharFormat emphasis;
             emphasis.setFontWeight(QFont::Bold);
-            emphasis.setForeground(o.palette.link());
+            emphasis.setForeground(selected ? o.palette.highlightedText() : o.palette.link());
+            emphasis.setFontUnderline(selected);
             if (!selected)
                 emphasis.setBackground(QColor(dark ? "#313b60" : "#eef2ff"));
             markMatches(shown, view_->terms(false), false, emphasis, ranges);

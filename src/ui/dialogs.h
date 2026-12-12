@@ -6,6 +6,8 @@ class QVBoxLayout;
 class QLabel;
 class QPushButton;
 namespace sf {
+void fitDesktop(QWidget *window);
+void aboutDialog(QWidget *parent);
 QLabel *plainLabel(const QString &text, const char *name = nullptr);
 void dialogHeading(QVBoxLayout *layout, const QString &title, const QString &detail = {});
 std::optional<Scope> chooseScope(QWidget *parent, const Scope &current);

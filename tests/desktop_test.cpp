@@ -25,6 +25,7 @@
 #include <QProgressDialog>
 #include <QPointer>
 #include <QScrollBar>
+#include <QScreen>
 #include <QStandardPaths>
 #include <QTableView>
 #include <QTemporaryDir>
@@ -412,6 +413,32 @@ class DesktopTest : public QObject {
         QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
         QTRY_COMPARE(clipboard->mimeData()->urls(), expected);
         clipboard->clear();
+    }
+    void smallDesktopLayout() {
+        QTemporaryDir dir;
+        const sf::Scope scope{QFile::encodeName(dir.path()), {}};
+        sf::MainWindow win(scope);
+        win.resize(3000, 2000); // Simulate reopening on a smaller display.
+        win.show();
+        const auto screen = QGuiApplication::primaryScreen()->availableGeometry().size();
+        QVERIFY(win.width() <= screen.width() && win.height() <= screen.height());
+        for (int size : {16, 20, 24, 32, 48, 128})
+            QVERIFY(win.windowIcon().availableSizes().contains(QSize(size, size)));
+        win.resize(488, 328);
+        auto *view = win.findChild<QTableView *>("resultView");
+        QTRY_COMPARE(view->horizontalHeader()->length(), view->viewport()->width());
+        auto *status = win.findChild<QToolButton *>("scopeStatus");
+        auto *count = win.findChild<QLabel *>("resultCount");
+        QVERIFY(status && count && status->isVisible() && count->isVisible());
+        QVERIFY(!win.findChild<QWidget *>("keyHints")->isVisible());
+        sf::OptionsDialog dlg({}, scope, {}, {}, false, {}, sf::OptionsDialog::Index, &win);
+        dlg.resize(488, 328);
+        dlg.show();
+        QTRY_VERIFY(dlg.width() <= 488 && dlg.height() <= 328);
+        for (auto *button : dlg.findChild<QDialogButtonBox *>()->buttons()) {
+            QVERIFY(button->isVisible());
+            QVERIFY(dlg.rect().contains(QRect(button->mapTo(&dlg, {}), button->size())));
+        }
     }
     void themeTextContrast() {
         QTemporaryDir dir;

@@ -30,8 +30,8 @@ void MainWindow::setAppearance(const QString &mode) {
     p.setColor(QPalette::Mid, dark ? QColor("#484a57") : QColor("#d5d9e1"));
     p.setColor(QPalette::Link, accent);
     p.setColor(QPalette::Midlight, dark ? QColor("#32343f") : QColor("#eaecef"));
-    p.setColor(QPalette::Highlight, dark ? QColor("#2e3755") : QColor("#eaf0ff"));
-    p.setColor(QPalette::HighlightedText, dark ? QColor("#c7d1ff") : QColor("#233e9e"));
+    p.setColor(QPalette::Highlight, dark ? QColor("#38486f") : QColor("#d4e2ff"));
+    p.setColor(QPalette::HighlightedText, dark ? QColor("#edf1ff") : QColor("#172f77"));
     appliedPalette_ = p;
     if (qApp->palette() != p)
         qApp->setPalette(p);
@@ -42,7 +42,7 @@ void MainWindow::setAppearance(const QString &mode) {
             "QLabel,QMenuBar,QMenu,QToolButton#scopeStatus,QComboBox,QLineEdit {color:%6;} "
             "QMenu,QComboBox QAbstractItemView{background:%2;color:%6;selection-background-color:%7;"
             "selection-color:%8;} QMenu::item:selected{background:%7;color:%8;} "
-            "QLabel#keycap{font-family:monospace;font-size:11px;background:%2;color:%5;border:1px "
+            "QLabel#keycap{font-family:monospace;font-size:12px;background:%2;color:%5;border:1px "
             "solid %1;border-radius:3px;padding:0 3px;}"
             "QFrame#settingRule{background:palette(midlight);} QLabel#settingTitle{font-weight:bold;}"
             "QFrame#searchFrame{background:%2;border:1px solid %1;border-radius:6px;padding:1px;}"
@@ -61,7 +61,7 @@ void MainWindow::setAppearance(const QString &mode) {
             "QTableView{border:0;} QHeaderView::section{border:0;padding:2px 4px;}"
             "QScrollBar:vertical{width:8px;background:%4;} "
             "QScrollBar:horizontal{height:8px;background:%4;}"
-            "QScrollBar::handle{background:%1;border-radius:3px;min-height:18px;min-width:18px;}"
+            "QScrollBar::handle{background:%5;border-radius:3px;min-height:18px;min-width:18px;}"
             "QScrollBar::add-line,QScrollBar::sub-line{height:0;width:0;} "
             "QScrollBar::add-page,QScrollBar::sub-page{background:transparent;}"
             "QStatusBar{border-top:1px solid %1;} QStatusBar::item{border:0;} "

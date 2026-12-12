@@ -170,9 +170,12 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
       prefs_(Preferences::read(settings_)), scope_(std::move(initial)), clock_(std::move(clock)),
       systemPalette_(qApp->palette()) {
     setWindowTitle(QStringLiteral("SlothFind · 树懒查找"));
-    setWindowIcon(QIcon(":/slothfind.png"));
+    QIcon logo(":/slothfind.png");
+    for (int size : {16, 20, 24, 32, 48})
+        logo.addFile(QString(":/slothfind-%1.png").arg(size));
+    setWindowIcon(logo);
     resize(960, 485);
-    setMinimumSize(600, 300);
+    setMinimumSize(480, 300);
     spec_.caseSensitive = prefs_.matchCase;
     spec_.matchPath = prefs_.matchPath;
     spec_.order = Order(prefs_.order);
@@ -521,7 +524,7 @@ void MainWindow::makeMenus() {
     brandRow->setContentsMargins(8, 0, 9, 0);
     brandRow->setSpacing(5);
     auto *mark = new QLabel(brand);
-    mark->setPixmap(windowIcon().pixmap(18, 18));
+    mark->setPixmap(windowIcon().pixmap(20, 20));
     auto *name = new QLabel("SlothFind", brand);
     auto font = name->font();
     font.setBold(true);
@@ -622,8 +625,10 @@ void MainWindow::makeMenus() {
     tools->addAction("快捷键与后台…", this, &MainWindow::shortcutSettingsRequested);
     tools->addAction("重新校验目录", this, &MainWindow::beginScan, QKeySequence(Qt::Key_F5));
     tools->addAction("查看覆盖范围", this, &MainWindow::showCoverage);
-    menuBar()->addMenu("帮助")->addAction(
+    auto *help = menuBar()->addMenu("帮助");
+    help->addAction(
         "查询语法速查", this, [this] { syntaxDialog(this); }, QKeySequence(Qt::Key_F1));
+    help->addAction("关于 SlothFind", this, [this] { aboutDialog(this); });
 }
 void MainWindow::focusSearch() {
     edit_->setFocus();
@@ -663,6 +668,7 @@ void MainWindow::setShortcutNotice(const QString &reason) {
         shortcutNotice_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     }
     shortcutNotice_->setVisible(!reason.isEmpty());
+    status();
 }
 void MainWindow::sleepChanged(bool sleeping) {
     if (!sleeping)
@@ -682,6 +688,7 @@ void MainWindow::checkDay() {
     }
 }
 void MainWindow::showEvent(QShowEvent *event) {
+    fitDesktop(this);
     QMainWindow::showEvent(event);
     shown_ = true;
     checkDay();
@@ -1228,8 +1235,10 @@ void MainWindow::status() {
         coverage_->setIconSize(QSize(10, 10));
         coverage_->setProperty("dot", color);
     }
-    keyHints_->setVisible(width() >= 720);
-    copyHint_->setVisible(width() >= 860);
+    const int freeWidth = width() - count_->sizeHint().width() - coverage_->sizeHint().width()
+                        - (shortcutNotice_->isHidden() ? 0 : shortcutNotice_->sizeHint().width()) - 48;
+    copyHint_->setVisible(width() >= 860 && freeWidth >= 360);
+    keyHints_->setVisible(width() >= 720 && freeWidth >= keyHints_->sizeHint().width());
     scanLine_->setVisible(isVisible() && scanning() && !paused_);
     const bool empty = model_->rowCount() == 0 && (!pending_ || scanRunning_);
     emptyState_->setVisible(empty);

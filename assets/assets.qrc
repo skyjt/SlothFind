@@ -1,4 +1,9 @@
 <RCC><qresource prefix="/">
+    <file>slothfind-16.png</file>
+    <file>slothfind-20.png</file>
+    <file>slothfind-24.png</file>
+    <file>slothfind-32.png</file>
+    <file>slothfind-48.png</file>
     <file>slothfind.png</file>
     <file>glyphs-light.png</file>
     <file>glyphs-dark.png</file>

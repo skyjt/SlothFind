@@ -96,10 +96,10 @@ class Switch final : public QCheckBox {
         p.setRenderHint(QPainter::Antialiasing);
         const QRectF track(3, (height() - 16) / 2.0, 32, 16);
         p.setPen(Qt::NoPen);
-        p.setBrush(isChecked() ? palette().link() : palette().mid());
+        p.setBrush(isChecked() ? palette().link() : palette().dark());
         p.drawRoundedRect(track, 8, 8);
-        p.setBrush(isChecked() && palette().base().color().lightness() < 128 ? QBrush(QColor("#172552"))
-                                                                             : QBrush(Qt::white));
+        p.setBrush(palette().base().color().lightness() < 128 ? QBrush(QColor("#172552"))
+                                                              : QBrush(Qt::white));
         p.drawEllipse(QRectF(track.x() + (isChecked() ? 17 : 3), track.y() + 2, 12, 12));
         if (hasFocus()) {
             p.setBrush(Qt::NoBrush);
@@ -215,6 +215,7 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     setObjectName("optionsDialog");
     setWindowTitle("SlothFind 选项");
     resize(760, 485);
+    fitDesktop(this);
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
     outer->setSpacing(0);
@@ -224,7 +225,7 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     nav_ = new QListWidget;
     nav_->setObjectName("optionsNav");
     nav_->setAccessibleName("设置分类");
-    nav_->setFixedWidth(150);
+    nav_->setFixedWidth(qMax(136, nav_->fontMetrics().horizontalAdvance("快捷键与后台") + 54));
     nav_->addItems({"常规", "索引范围", "搜索", "快捷键与后台"});
     body->addWidget(nav_);
     const bool dark = parent->palette().base().color().lightness() < 128;
@@ -259,9 +260,11 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     summary_ = plainLabel("", "note");
     index->addWidget(summary_);
     roots_ = directoryList(index, "包含目录", scope.paths(), true, this);
-    roots_->setMaximumHeight(114);
+    roots_->setMaximumHeight(height() < 470 ? 82 : 114);
     setSnapshot(snap);
     excludes_ = directoryList(index, "排除目录", scope.excludes, false, this);
+    if (height() < 470)
+        excludes_->setMaximumHeight(56);
     auto *scanButtons = new QHBoxLayout;
     index->addLayout(scanButtons);
     auto *refresh = new QPushButton("重新校验当前范围");
