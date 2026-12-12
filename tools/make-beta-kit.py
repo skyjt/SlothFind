@@ -1,6 +1,7 @@
 """Build a synthetic field-test ZIP and check the published queries against a packaged CLI."""
 import argparse
 import csv
+import hashlib
 import io
 import os
 import re
@@ -29,11 +30,16 @@ CASES = ["离线安装与版本", "中文查询", "同名定位", "复制粘贴"
          "多线程搜索和大列表", "多词搜索与排序选中项", "大列表反向与滚动显示"]
 
 
-def validate(kit, cli, folder):
+def validate(kit, cli, folder, deb=None):
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(kit) as archive:
             archive.extractall(tmp)
-        root = Path(tmp) / folder / "样本"
+        base = Path(tmp) / folder
+        root = base / "样本"
+        if deb:
+            if (base / deb.name).read_bytes() != deb.read_bytes():
+                raise ValueError("Bundled installer differs from the release asset")
+            subprocess.run(["sha256sum", "-c", deb.name + ".sha256"], cwd=base, check=True)
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, LC_ALL="C.UTF-8")
         reports = []
         quarters = []
@@ -71,6 +77,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path)
     parser.add_argument("output", type=Path)
+    parser.add_argument("--deb", type=Path, help="include the checked installer in an offline kit")
     args = parser.parse_args()
     cli = args.cli.resolve()
     version = subprocess.check_output([cli, "--version"]).decode().strip().split()[-1]
@@ -93,7 +100,12 @@ def main():
         add("使用指南.md", (ROOT / "docs/QUICKSTART.md").read_bytes())
         add("实机测试.md", (ROOT / "docs/BETA-TESTS.md").read_bytes())
         add("测试记录.csv", records.getvalue().encode("utf-8-sig"))
-    validate(args.output, cli, folder)
+        if args.deb:
+            data = args.deb.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            add(args.deb.name, data)
+            add(args.deb.name + ".sha256", f"{digest}  {args.deb.name}\n".encode())
+    validate(args.output, cli, folder, args.deb)
     print("Validated 22 queries, exclusions and both same-name files in", args.output)
 
 

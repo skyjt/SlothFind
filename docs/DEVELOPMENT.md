@@ -2,6 +2,29 @@
 
 [返回首页](../README.md) · [开发约定](../AGENTS.md) · [产品规格与历次验证](SlothFind-UOS20-产品与技术设计规格书.md) · [Beta 验证记录](BETA-VERIFICATION.md) · [dev11 对照记录](UOS20-amd64-dev11-验证.md)
 
+## 发布 Beta 版
+
+安装包、校验文件、实机样本和完整试用 ZIP 由 [GitHub Actions](../.github/workflows/beta-release.yml) 构建，作为 [GitHub 预发布版](https://github.com/skyjt/SlothFind/releases)的附件提供。请勿把本地构建产物提交到 `dist/` 或源码分支。
+
+1. 在 [CMakeLists.txt](../CMakeLists.txt) 确认项目版本和 `SLOTHFIND_BETA_REV`，同步使用指南、实机用例和版本说明。把已验证的源码推到 `main`。
+2. 如需试跑，在 [Beta release](https://github.com/skyjt/SlothFind/actions/workflows/beta-release.yml) 选 `main` 手动运行。分支试跑只保留 7 天的临时产物。
+3. 在已核对的提交上创建带说明的标签，只推这一个标签。例如程序版本 `1.0.0-beta.5` 对应标签 `v1.0.0-beta.5` 和 DEB 内部版本 `1.0.0~beta5`。注释用作发布说明。下面的命令只用于尚未发布的新版本。
+
+```sh
+git tag -a v1.0.0-beta.5 -m "加快大列表排序，改进滚动显示。面向 UOS 20 amd64 实机试用。"
+git push origin refs/tags/v1.0.0-beta.5
+```
+
+4. 检查工作流状态、预发布标记和 3 份附件各自的 SHA-256。下载完整 ZIP 验证后，更新首页的版本入口。依赖下载等临时故障可在同一标签上重跑，已发布的标签和附件保持不变。
+
+[构建镜像](../packaging/release.Dockerfile)使用 Debian 10 amd64 参考环境。安装工具链后，普通用户在断网环境编译并运行全部 8 组 CTest。脚本检查 ABI、标签、DEB、GUI、CLI 和样本查询。只有标签对应的发布任务能写入 Release。可在仓库根目录用 Docker BuildKit 复测，产物只写入本地忽略目录。省略 `--build-arg` 可按当前源码版本试跑。
+
+```sh
+docker build --platform linux/amd64 -f packaging/release.Dockerfile \
+  --build-arg RELEASE_TAG=v1.0.0-beta.5 --output type=local,dest=build/packages .
+(cd build/packages && sha256sum -c ./*.sha256)
+```
+
 ## 在旧版 amd64 环境构建
 
 参考环境为 Debian 10、GCC 8.3、CMake 3.13 和 Qt 5.11.3。需要 C++17、pkg-config、Qt 5 开发包（含 Qt Test）、GLib、SQLite 3、XCB 和 xcb-keysyms 的头文件与库。使用系统运行库和通用 x86-64 指令集。构建新包前核对目标系统能提供的 ABI。
