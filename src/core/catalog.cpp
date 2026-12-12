@@ -101,7 +101,7 @@ bool excluded(const Scope &s, const QByteArray &p) {
             return true;
     return false;
 }
-int openRoot(const QByteArray &path, IndexWatcher *watcher = nullptr) {
+int openRoot(const QByteArray &path, IndexWatcher *watcher = nullptr, bool *readableAncestors = nullptr) {
     // O_PATH permits ancestors with search permission but without directory-list permission.
     Fd parent(::open("/", O_PATH | O_DIRECTORY | O_CLOEXEC));
     QByteArray base = "/";
@@ -111,8 +111,15 @@ int openRoot(const QByteArray &path, IndexWatcher *watcher = nullptr) {
             continue;
         if (part == "." || part == ".." || parent.get() < 0)
             return -1;
+        // An explicit root may be searchable through a parent we cannot list or watch.
+        // Keep this gap local to the root. Preview verification still requires every guard.
+        const bool denied = readableAncestors && ::faccessat(parent.get(), ".", R_OK, 0) &&
+                            (errno == EACCES || errno == EPERM);
+        if (denied)
+            *readableAncestors = false;
         if (watcher) {
-            watcher->observe(parent.get(), base, part);
+            if (!denied)
+                watcher->observe(parent.get(), base, part);
             base = (base == "/" ? base : base + '/') + part;
         }
         parent.replace(
@@ -315,7 +322,8 @@ void scanRoot(Catalog &c, const QByteArray &root, const Mounts &mounts,
         problem(c, root, QStringLiteral("请选择可核验的本地文件系统目录"));
         return;
     }
-    const int fd = openRoot(root, watcher);
+    bool readableAncestors = true;
+    const int fd = openRoot(root, watcher, &readableAncestors);
     struct stat st {};
     if (fd < 0 || ::fstat(fd, &st) != 0 || ::faccessat(fd, ".", R_OK | X_OK, 0) != 0) {
         if (fd >= 0)
@@ -323,6 +331,8 @@ void scanRoot(Catalog &c, const QByteArray &root, const Mounts &mounts,
         problem(c, root, QStringLiteral("目录不可访问或经过符号链接"));
         return;
     }
+    if (!readableAncestors)
+        problem(c, root, QStringLiteral("上级目录缺少读取权限，无法完整监听路径变化"));
     c.rootIds.insert(root, identity(st));
     c.available = true;
     enumerate(c, fd, root, quint64(st.st_dev), mounts, cancel, watcher, scanText, progress);
@@ -490,7 +500,18 @@ void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &can
         if (excluded(view.scope, path))
             continue;
         // A still-denied directory needs neither a new snapshot nor an index/cache merge.
-        Fd dir(openRoot(path));
+        bool readableAncestors = true;
+        Fd dir(openRoot(path, nullptr, &readableAncestors));
+        const auto known = view.rootIds.constFind(path);
+        if (known != view.rootIds.cend()) {
+            // A missing ancestor watch can hide an intervening rename or revocation.
+            struct stat st {};
+            if (!readableAncestors && dir.get() >= 0 && !::fstat(dir.get(), &st) &&
+                sameObject(identity(st), known.value()) && !::faccessat(dir.get(), ".", R_OK | X_OK, 0))
+                continue;
+            batch.add(path, true);
+            continue;
+        }
         if (dir.get() < 0 && (errno == EACCES || errno == EPERM))
             continue;
         if (dir.get() >= 0 && ::faccessat(dir.get(), ".", R_OK | X_OK, 0))

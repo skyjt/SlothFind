@@ -217,6 +217,48 @@ class LiveIndexTest : public QObject {
         QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
         QCOMPARE(errno, EAGAIN);
     }
+    void unwatchableAncestorStaysLocal() {
+        if (!::geteuid())
+            QSKIP("Requires an unprivileged process");
+        QTemporaryDir tmp;
+        const auto base = QFile::encodeName(tmp.path());
+        const auto good = base + "/healthy", parent = base + "/private", root = parent + "/root";
+        QVERIFY(!::mkdir(good, 0700) && put(good + "/doc"));
+        QVERIFY(!::mkdir(parent, 0700) && !::mkdir(root, 0700) && put(root + "/report"));
+        sf::Scope scope{good, {}, {root}};
+        sf::LiveIndex index(scope);
+        QVERIFY(!::chmod(parent, 0100));
+        auto view = index.refresh();
+        QVERIFY(view->watchError.isEmpty());
+        QCOMPARE(view->skipped, 1);
+        QCOMPARE(view->entries.size(), 2);
+        QFile observations;
+        QVERIFY(observations.open(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC), QIODevice::ReadOnly,
+                                  QFileDevice::AutoCloseHandle));
+        QVERIFY(::inotify_add_watch(observations.handle(), good, IN_OPEN) >= 0);
+        sf::FileChanges retry;
+        retry.retry = true;
+        QCOMPARE(index.update(retry).get(), view.get());
+        auto change = [&](mode_t mode, int errors, int entries) {
+            QVERIFY(!::chmod(parent, mode));
+            sf::FileChanges changes;
+            index.drain(changes);
+            QVERIFY(!changes.empty());
+            view = index.update(changes);
+            QVERIFY(!index.lastWasFull());
+            QVERIFY(view->watchError.isEmpty());
+            QCOMPARE(view->skipped, errors);
+            QCOMPARE(view->entries.size(), entries);
+            QCOMPARE(index.update(retry).get(), view.get());
+        };
+        change(0000, 1, 1);
+        change(0100, 1, 2);
+        change(0700, 0, 2);
+        char event[1024];
+        QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
+        QCOMPARE(errno, EAGAIN);
+        compareToDisk(view, scope);
+    }
     void partialCoverageIsLocal() {
         if (!::geteuid())
             QSKIP("Requires an unprivileged process");
