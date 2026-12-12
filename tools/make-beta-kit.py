@@ -50,12 +50,14 @@ def main():
     parser.add_argument("cli", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
+    cli = args.cli.resolve()
+    version = subprocess.check_output([cli, "--version"]).decode().strip().split()[-1]
     records = io.StringIO()
     writer = csv.writer(records)
     writer.writerow(["编号", "项目", "版本", "镜像构建号", "桌面会话", "分辨率与缩放",
                      "结论（通过/失败/降级/未测）", "实际结果与复现步骤", "证据位置"])
     for number, case in enumerate(CASES, 1):
-        writer.writerow([number, case, "1.0.0-beta.1", "", "", "", "未测", "", ""])
+        writer.writerow([number, case, version, "", "", "", "未测", "", ""])
     with zipfile.ZipFile(args.output, "w") as archive:
         def add(name, data):
             item = zipfile.ZipInfo("SlothFind-Beta1/" + name, (2026, 12, 12, 0, 0, 0))
@@ -67,7 +69,7 @@ def main():
         add("使用指南.md", (ROOT / "docs/QUICKSTART.md").read_bytes())
         add("实机测试.md", (ROOT / "docs/BETA-TESTS.md").read_bytes())
         add("测试记录.csv", records.getvalue().encode("utf-8-sig"))
-    validate(args.output, args.cli.resolve())
+    validate(args.output, cli)
     print("Validated 14 queries, exclusions and both same-name files in", args.output)
 
 

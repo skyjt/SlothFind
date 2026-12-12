@@ -27,6 +27,9 @@ struct EntryNames : QSharedData {
     struct Alternate {
         int displayLength, keyLength, rawOffset, displayOffset = 0;
     };
+    // Adjacent siblings normally have the same upper bits. Split the block if they differ.
+    quint32 modeHigh = 0;
+    qint64 changeBase = 0;
     std::shared_ptr<const NameColumn> column;
     std::shared_ptr<QString> scanText;
     QString &unpackedText() { return scanText ? *scanText : text; }
@@ -43,7 +46,10 @@ struct Entry {
     bool directory() const { return S_ISDIR(mode_); }
     bool link() const { return S_ISLNK(mode_); }
     Identity identity() const {
-        return {names_ ? names_->device : 0, inode_, mode_, changeNs_, changeSec_};
+        if (!names_)
+            return {};
+        return {names_->device, inode_, names_->modeHigh | mode_, changeNs_,
+                names_->changeBase + changeOffset_};
     }
     QByteArray path() const;
     const QByteArray &rawParent() const;
@@ -88,12 +94,12 @@ struct Entry {
     }
     QExplicitlySharedDataPointer<EntryNames> names_;
     quint64 inode_ = 0;
-    qint64 changeSec_ = 0;
-    quint32 mode_ = 0;
+    quint32 changeOffset_ = 0;
     qint32 changeNs_ = 0;
     int textOffset_ = 0;
-    // Common names only need their length. A negative value indexes the block's alternate spellings.
-    int lengthOrIndex_ = 0;
+    quint16 mode_ = 0;
+    // Negative values index the block's alternate spellings, including unusually long names.
+    qint16 lengthOrIndex_ = 0;
 };
 
 // Initial enumeration accumulates spelling data separately from long-lived directory/watch metadata.

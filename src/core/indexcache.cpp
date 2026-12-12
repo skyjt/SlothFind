@@ -146,10 +146,8 @@ void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove,
         checkpoint(cancel);
         old.insert(list.bytes(0), {list.number(1), quint64(list.number(2)), quint64(list.number(3))});
     }
-    auto dirs = c.directories;
-    for (auto it = c.rootIds.cbegin(); it != c.rootIds.cend(); ++it)
-        dirs.insert(it.key(), it.value());
     QHash<QByteArray, QVector<int>> members;
+    members.reserve(c.directories.size() + c.rootIds.size());
     int index = 0;
     for (const auto &entry : c.entries) {
         if (!(index % 512))
@@ -159,31 +157,31 @@ void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove,
     Statement addDir(db, "INSERT INTO dirs(path,dev,ino) VALUES(?,?,?)");
     Statement updateDir(db, "UPDATE dirs SET dev=?,ino=? WHERE id=?");
     Statement entries(db, "SELECT name,dev,ino,mode,ctime,ns,size,mtime FROM entries WHERE parent=?");
-    for (auto it = dirs.cbegin(); it != dirs.cend(); ++it) {
+    const auto storeDirectory = [&](const QByteArray &path, const Identity &id) {
         checkpoint(cancel);
-        auto previous = old.take(it.key());
+        const auto previous = old.take(path);
         qint64 dir = previous.id;
         if (!dir) {
-            addDir.blob(1, it.key());
-            addDir.number(2, it->device);
-            addDir.number(3, it->inode);
+            addDir.blob(1, path);
+            addDir.number(2, id.device);
+            addDir.number(3, id.inode);
             addDir.run();
             dir = sqlite3_last_insert_rowid(db);
-        } else if (previous.dev != it->device || previous.ino != it->inode) {
-            updateDir.number(1, it->device);
-            updateDir.number(2, it->inode);
+        } else if (previous.dev != id.device || previous.ino != id.inode) {
+            updateDir.number(1, id.device);
+            updateDir.number(2, id.inode);
             updateDir.number(3, dir);
             updateDir.run();
         }
         // Compare a single directory at a time. Unchanged rows cause no SQLite writes.
-        const auto rows = members.take(it.key());
+        const auto rows = members.take(path);
         if (!previous.id) {
             for (int row : rows) {
                 checkpoint(cancel);
                 const auto &e = c.entries[row];
                 writeEntry(put, dir, e.rawName(), e);
             }
-            continue;
+            return;
         }
         QHash<QByteArray, int> remaining;
         remaining.reserve(rows.size());
@@ -213,7 +211,13 @@ void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove,
             checkpoint(cancel);
             writeEntry(put, dir, e.key(), c.entries[*e]);
         }
-    }
+    };
+    // Do not detach the entire directory hash just to insert the roots.
+    for (auto it = c.rootIds.cbegin(); it != c.rootIds.cend(); ++it)
+        storeDirectory(it.key(), it.value());
+    for (auto it = c.directories.cbegin(); it != c.directories.cend(); ++it)
+        if (!c.rootIds.contains(it.key()))
+            storeDirectory(it.key(), it.value());
     Statement removeDir(db, "DELETE FROM dirs WHERE id=?");
     for (const auto &obsolete : old) {
         checkpoint(cancel);
@@ -382,8 +386,11 @@ bool IndexCache::store(const Catalog &c, const FileChanges &changes, const Cance
         checkpoint(cancel);
         sql(db_, "COMMIT");
         generation_ += changed;
-        if (full)
+        if (full) {
+            // Only trim the writer after a full commit. Live edits can reuse their hot pages.
+            sqlite3_db_release_memory(db_);
             releaseIndexScratch(c.entries.size());
+        }
         error_.clear();
         return true;
     } catch (const Failure &f) {

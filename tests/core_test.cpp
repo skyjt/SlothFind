@@ -6,6 +6,7 @@
 #include <QtTest>
 #include <algorithm>
 #include <fcntl.h>
+#include <limits>
 #include <unistd.h>
 
 class CoreTest : public QObject {
@@ -225,6 +226,48 @@ class CoreTest : public QObject {
         QVERIFY(a.identity() == first && b.identity() == other && c.identity() == first);
         QCOMPARE(a.size, qint64(5000000000LL));
         QCOMPARE(a.modified, qint64(-17));
+    }
+    void compactEntryRoundTrip() {
+        const QVector<qint64> seconds = {
+            std::numeric_limits<qint64>::min(), -4294967297LL, -1, 0, 2147483648LL,
+            4294967295LL, 4294967296LL, std::numeric_limits<qint64>::max()};
+        sf::EntryList entries;
+        QVector<sf::Identity> ids;
+        QVector<QByteArray> names;
+        {
+            sf::ScanText text;
+            sf::DirectoryEntries dir("/test", &text);
+            for (int i = 0; i < 4096; ++i) {
+                const quint32 mode = (i % 3 ? S_IFREG : S_IFLNK) | 0777;
+                const sf::Identity id{1ULL << 45, (1ULL << 59) + i,
+                                      mode | (i % 513 == 0 ? 0x80000000U : 0U),
+                                      i % 2 ? 999999999 : 0, seconds.at((i / 514) % seconds.size())};
+                // Stress both the short-length boundary and a full block of alternate spellings.
+                auto name = i < 2 ? QByteArray(32767 + i, 'a') : "Straße-" + QByteArray::number(i);
+                ids.append(id);
+                names.append(name);
+                entries.building().append(dir.make(name, id, (1LL << 50) + i, -1LL - i));
+            }
+        }
+        const auto verify = [&](const sf::EntryList &list) {
+            for (int i = 0; i < list.size(); ++i) {
+                const auto &entry = list[i];
+                QVERIFY(entry.identity() == ids.at(i));
+                QCOMPARE(entry.link(), i % 3 == 0);
+                QCOMPARE(entry.size, qint64((1LL << 50) + i));
+                QCOMPARE(entry.modified, qint64(-1LL - i));
+                QCOMPARE(entry.rawName(), names.at(i));
+                QCOMPARE(entry.nameKey().toString(), sf::folded(sf::displayPath(names.at(i))));
+            }
+        };
+        verify(entries);
+        QVERIFY(entries.packNames({}, true));
+        verify(entries);
+        const auto saved = entries;
+        QVERIFY(entries.packNames());
+        verify(entries);
+        verify(saved);
+        QVERIFY2(sizeof(sf::Entry) <= 48, "Entry exceeds the per-row memory budget");
     }
     void errorsAndDates() {
         for (auto t : QList<QPair<QString, QString>>{{"\"报", "E_QUOTE"},

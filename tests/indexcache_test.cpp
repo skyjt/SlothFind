@@ -36,6 +36,37 @@ struct Tree {
 class CacheTest : public QObject {
     Q_OBJECT
   private slots:
+    void fullStoreKeepsRootsAndEmptyDirectories() {
+        Tree tree;
+        const auto other = tree.base + "/other";
+        const auto nested = tree.root + "/nested";
+        const auto empty = other + "/empty";
+        tree.scope.extraRoots = {other, nested};
+        QVERIFY(!::mkdir(other, 0700) && !::mkdir(nested, 0700) && !::mkdir(empty, 0700));
+        for (const auto &root : tree.scope.paths())
+            QVERIFY(put(root + "/report"));
+
+        sf::IndexCache cache(tree.dir);
+        QVERIFY(cache.open(tree.scope));
+        const auto view = sf::scan(tree.scope);
+        QVERIFY(cache.store(*view, all()));
+        QVERIFY(cache.store(*view, all()));
+        QCOMPARE(cache.generation(), qint64(1));
+        const auto names = tree.hints("report").names;
+        for (const auto &root : tree.scope.paths())
+            QCOMPARE(names.value(root), QVector<QByteArray>{"report"});
+
+        // An empty directory still needs an ID for its first incremental insert.
+        const auto file = empty + "/report";
+        QVERIFY(put(file));
+        sf::FileChanges delta;
+        delta.add(file, false);
+        QVERIFY(cache.store(*sf::scan(tree.scope), delta));
+        QCOMPARE(tree.hints("report").names.value(empty), QVector<QByteArray>{"report"});
+        QVERIFY(!::unlink(file));
+        QVERIFY(cache.store(*sf::scan(tree.scope), all()));
+        QCOMPARE(tree.hints("report").names, names);
+    }
     void rawNamesDeltasAndScope() {
         Tree tree;
         const auto sub = tree.root + "/子目录";

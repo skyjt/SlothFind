@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.13)
 project(SlothFind VERSION 1.0.0 LANGUAGES CXX)
-set(SLOTHFIND_BETA_REV 1)
+set(SLOTHFIND_BETA_REV 1+mem1)
 add_compile_definitions(SLOTHFIND_VERSION="${PROJECT_VERSION}-beta.${SLOTHFIND_BETA_REV}")
 file(WRITE "${CMAKE_BINARY_DIR}/slothfind-deb-version" "${PROJECT_VERSION}~beta${SLOTHFIND_BETA_REV}\n")
 

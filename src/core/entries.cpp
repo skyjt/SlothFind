@@ -1,6 +1,7 @@
 #include "core/catalog.h"
 #include <QMap>
 #include <algorithm>
+#include <limits>
 
 namespace sf {
 const QByteArray &Entry::rawParent() const {
@@ -52,12 +53,17 @@ Entry DirectoryEntries::make(const QByteArray &rawName, const Identity &id, qint
     const bool storeKey = shown != key;
     const auto *pool =
         scanText_ ? &scanText_->reserve(shown.size() + (storeKey ? key.size() : 0)) : nullptr;
-    if (!block_ || count_ == 256 || block_->device != id.device || (pool && *pool != block_->scanText)) {
+    const quint32 modeHigh = id.mode & 0xffff0000U;
+    const qint64 changeBase = id.changeSec & ~qint64(0xffffffffU);
+    if (!block_ || count_ == 256 || block_->device != id.device || block_->modeHigh != modeHigh ||
+        block_->changeBase != changeBase || (pool && *pool != block_->scanText)) {
         finishBlock();
         block_ = new EntryNames;
         if (pool)
             block_->scanText = *pool;
         block_->device = id.device;
+        block_->modeHigh = modeHigh;
+        block_->changeBase = changeBase;
         block_->directory = parent_;
         block_->displayDirectory = shownParent_;
         count_ = 0;
@@ -66,18 +72,17 @@ Entry DirectoryEntries::make(const QByteArray &rawName, const Identity &id, qint
     auto &text = block_->unpackedText();
     Entry e;
     e.inode_ = id.inode;
-    e.mode_ = id.mode;
-    e.changeSec_ = id.changeSec;
+    e.mode_ = quint16(id.mode);
+    e.changeOffset_ = quint32(id.changeSec);
     e.changeNs_ = id.changeNs;
     e.size = size;
     e.modified = modified;
     e.names_ = block_;
     e.textOffset_ = text.size();
-    e.lengthOrIndex_ = shown.size();
     text.append(shown);
     // Qt also consumes a leading UTF-8 BOM. Compare bytes before reusing the display spelling.
     const bool storeBytes = shown.toUtf8() != rawName;
-    if (storeBytes || storeKey) {
+    if (storeBytes || storeKey || shown.size() > std::numeric_limits<qint16>::max()) {
         e.lengthOrIndex_ = -1 - block_->alternates.size();
         block_->alternates.append(
             {shown.size(), storeKey ? key.size() : -1, storeBytes ? block_->originalBytes.size() : -1});
@@ -85,6 +90,8 @@ Entry DirectoryEntries::make(const QByteArray &rawName, const Identity &id, qint
             block_->originalBytes.append(rawName).append(char(0));
         if (storeKey)
             text.append(key);
+    } else {
+        e.lengthOrIndex_ = qint16(shown.size());
     }
     return e;
 }
@@ -188,6 +195,8 @@ bool EntryList::packNames(const Cancel &cancel, bool freshScan) {
             parent = new EntryNames;
             parent->column = keys;
             parent->device = e.names_->device;
+            parent->modeHigh = e.names_->modeHigh;
+            parent->changeBase = e.names_->changeBase;
             parent->directory = e.rawParent();
             parent->displayDirectory = e.parent();
         }

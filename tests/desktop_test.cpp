@@ -601,6 +601,11 @@ class DesktopTest : public QObject {
         QTRY_COMPARE(names(), bySize);
         QCOMPARE(head->sortIndicatorOrder(), Qt::DescendingOrder);
         QCOMPARE(view->model()->headerData(2, Qt::Horizontal).toString(), QString("大小 ↓"));
+        win.hide();
+        win.presentSearch();
+        QCOMPARE(names(), bySize);
+        QCOMPARE(view->selectionModel()->selectedRows().size(), 1);
+        QCOMPARE(view->selectionModel()->selectedRows().first().data().toString(), QString("m.txt"));
         click(2);
         QTRY_COMPARE(names(), QString("a.txt z.txt m.txt"));
         click(3);

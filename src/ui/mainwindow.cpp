@@ -702,6 +702,8 @@ void MainWindow::showEvent(QShowEvent *event) {
 void MainWindow::hideEvent(QHideEvent *event) {
     midnight_.stop();
     firstAction_ = FirstAction::None;
+    // Keep the displayed order and selection, drop the spare permutation while in the tray.
+    previousOrder_.reset();
     if (scanning()) {
         if (previewGuard_)
             clearIndexView();

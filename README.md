@@ -25,6 +25,8 @@
 
 ## 参与测试
 
+想对比内存占用，可试用 [Beta 1 内存优化包](docs/BETA-MEMORY.md)。百万项样本上，窗口隐藏后约少用 8.5 MiB。上方的 Beta 1 下载仍保留，便于回退。
+
 [12 项实机用例](docs/BETA-TESTS.md) · [界面与 Logo 审核](docs/BETA-UI.md) · [已测和未测项目](docs/BETA-VERIFICATION.md) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请使用样本截图，遮住个人路径。
