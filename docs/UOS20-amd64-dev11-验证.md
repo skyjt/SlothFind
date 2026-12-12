@@ -61,7 +61,7 @@
 
 ## 开发包与原场景对比
 
-[下载 0.1.0~dev11 amd64](../dist/slothfind_0.1.0~dev11_amd64.deb) · [校验文件](../dist/slothfind_0.1.0~dev11_amd64.deb.sha256) · [原始记录和复跑脚本](../dist/slothfind-dev11-benchmark.tar.gz)
+[下载 0.1.0~dev11 amd64](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev11_amd64.deb) · [校验文件](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev11_amd64.deb.sha256) · [原始记录和复跑脚本](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-dev11-benchmark.tar.gz)
 
 安装包 SHA-256 为 `5acbf04ef54646ef6c94b783b407207369d413290e1cb506485564b3af55b78b`。
 
@@ -116,10 +116,12 @@ Release 通用 x86-64 构建使用 Qt 5.11.3、GLib、XCB 和 SQLite 的系统�
 
 在项目根目录运行以下命令。解包后的 README.md 还列出离线安装、跨日、查询、列表及 30 分钟对照的复跑方法。
 
+请先将上文的开发包、校验文件和原始数据归档下载到仓库根目录。
+
 ~~~sh
-(cd dist && sha256sum -c slothfind_0.1.0~dev11_amd64.deb.sha256)
+sha256sum -c slothfind_0.1.0~dev11_amd64.deb.sha256
 results=$(mktemp -d)
-tar -xzf dist/slothfind-dev11-benchmark.tar.gz -C "$results"
+tar -xzf slothfind-dev11-benchmark.tar.gz -C "$results"
 (cd "$results" && sha256sum --quiet -c SHA256SUMS)
 python3 tools/check-results.py "$results/manifest.json" "$results/engine.jsonl" --enforce
 python3 tools/check-results.py "$results/manifest.json" "$results/desktop.jsonl" --enforce

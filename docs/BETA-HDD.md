@@ -1,6 +1,6 @@
 # SlothFind 1.0 Beta 2 磁盘访问优化
 
-[amd64 安装包](../dist/slothfind_1.0.0~beta2_amd64.deb) · [SHA-256](../dist/slothfind_1.0.0~beta2_amd64.deb.sha256) · [样本与记录表](../dist/SlothFind-1.0-Beta2-tests.zip) · [使用指南](QUICKSTART.md) · [回退到 Beta 1 + mem1](BETA-MEMORY.md)
+[amd64 安装包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta2_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta2_amd64.deb.sha256) · [样本与记录表](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/SlothFind-1.0-Beta2-tests.zip) · [使用指南](QUICKSTART.md) · [回退到 Beta 1 + mem1](BETA-MEMORY.md)
 
 **目录改名和频繁保存时，后台缓存需要的读写明显减少。** 更新后无需重新设置搜索范围，也无需清空缓存。关闭窗口后保持后台运行，可以避免每次查找都重新遍历目录。
 
@@ -52,4 +52,4 @@
 
 在目标 UOS 20 amd64 和 DDE 会话上，按[实机测试第 13–15 项](BETA-TESTS.md)分别测试纯机械盘、SSD 系统盘搭配机械数据盘。记录首次建库、完全退出后重启、后台唤起、同盘同时打开办公文档和大量解压时的等待。旋转介质识别与输入合并效果、冷盘启动、30 分钟空闲、长时间稳定性和掉电恢复待测。
 
-[原始记录](../dist/slothfind-beta2-benchmark.tar.gz) · [复测命令](DEVELOPMENT.md) · [缓存读写脚本](../tools/bench-cache-io.py)
+[原始记录](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-beta2-benchmark.tar.gz) · [复测命令](DEVELOPMENT.md) · [缓存读写脚本](../tools/bench-cache-io.py)

@@ -27,7 +27,7 @@ dev5 的桌面索引基于 Linux 已有的 inotify。旧版 amd64 工具链可�
 
 在 Debian 10 amd64 的 GCC 8.3、Qt 5.11.3、glibc 2.28 环境，以通用 x86-64 指令集构建。七组 CTest 全部通过。普通用户的 X11 桌面套件和独立接收进程也验证了原有列宽、Win+空格、复制和跨窗口拖放。桌面程序与 CLI 的最高直接 ABI 引用均为 `GLIBC_2.14`、`GLIBCXX_3.4.14`、`CXXABI_1.3.9` 和 `Qt_5.11`。
 
-在全新断网参考容器中用本地依赖安装 dev4，保留旧范围、主题、快捷键和自定义列宽配置，再升级至 dev5。普通用户能用 CLI 搜到中文样本，后台启动后可以从第二个进程唤起。升级和启动后旧配置与用户样本的 SHA-256 一致，`dpkg --audit` 通过。[amd64 开发包](../dist/slothfind_0.1.0~dev5_amd64.deb) · [校验文件](../dist/slothfind_0.1.0~dev5_amd64.deb.sha256)
+在全新断网参考容器中用本地依赖安装 dev4，保留旧范围、主题、快捷键和自定义列宽配置，再升级至 dev5。普通用户能用 CLI 搜到中文样本，后台启动后可以从第二个进程唤起。升级和启动后旧配置与用户样本的 SHA-256 一致，`dpkg --audit` 通过。[amd64 开发包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev5_amd64.deb) · [校验文件](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev5_amd64.deb.sha256)
 
 ## 复测实时更新
 

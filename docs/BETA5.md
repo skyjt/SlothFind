@@ -1,6 +1,6 @@
 # SlothFind 1.0 Beta 5 · 大列表排序与滚动
 
-[amd64 安装包](../dist/slothfind_1.0.0~beta5_amd64.deb) · [SHA-256](../dist/slothfind_1.0.0~beta5_amd64.deb.sha256) · [样本与记录表](../dist/SlothFind-1.0-Beta5-tests.zip) · [使用指南](QUICKSTART.md) · [回退到 Beta 4](BETA4.md)
+[下载 Beta 5 预发布版](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.5) · [使用指南](QUICKSTART.md) · [实机测试](BETA-TESTS.md) · [回退到 Beta 4](BETA4.md)
 
 **这版主要缩短点击表头后等待结果重排的时间。** 日常照旧用空格隔开多个词，顺序不限。只想找名称带“报告”的 PDF 文件时用 `报告 ext:pdf`。升级前按 **Ctrl+Q** 完全退出，保留原配置、索引和旧安装包。升级后在「帮助 → 关于 SlothFind」确认版本为 `1.0.0-beta.5`。如需回退，同样先退出，再按单位的安装规则安装上一版。
 
@@ -48,4 +48,6 @@
 
 2026-12-12，Debian 10.13 amd64，GCC 8.3，Qt 5.11.3，SQLite 3.27.2，普通用户，Xvfb 1366×768、24 位色。KVM 虚拟机报告 AMD EPYC 9V74，16 GiB，5 个虚拟处理器共享 4 个 CPU 配额。限速只模拟运行时间受限，无法复现兆芯的微架构和同核线程竞争。目标办公机还需完成 5 轮验收及 30 分钟空闲检查。
 
-[原始记录与复算脚本](../dist/slothfind-beta5-benchmark.tar.gz) · [开发与复测](DEVELOPMENT.md)。解压到单独的目录后运行 `python3 validate.py` 可重新生成 `summary.json`。
+[原始记录与复算脚本](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-beta5-benchmark.tar.gz) · [开发与复测](DEVELOPMENT.md)。解压到单独的目录后运行 `python3 validate.py` 可重新生成 `summary.json`。
+
+测量记录中的 DEB 校验值对应迁移前的参考构建。GitHub Actions 从标签重新打包，下载时请使用同一预发布版附带的校验文件。

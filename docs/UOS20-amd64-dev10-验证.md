@@ -56,14 +56,16 @@
 
 目标平台是 **UOS 20 amd64**。云端参考环境为 Debian 10 amd64、GCC 8.3、CMake 3.13.4、glibc 2.28、Qt 5.11.3、SQLite 3.27.2，采用通用 x86-64 Release 构建。两个隔离网络的干净容器分别完成 dev10 全新安装及从 dev9 升级。已核对原用户文件、配置、离线改名后的恢复、CLI 和后台实例唤起。GUI 与 CLI 引用的最高 ABI 符号均为 GLIBC_2.14、GLIBCXX_3.4.14、CXXABI_1.3.9 和 Qt_5.11。
 
-本轮桌面在 X11/Openbox 上使用了真实的 Thunar、Mousepad 和 IBus。目标 UOS 构建号及 DDE 的安装、文件管理器和快捷键按项目约定留到功能完成后实测。[桌面逐项验收与截图](dev10-桌面逐项验收.md) · [amd64 开发包](../dist/slothfind_0.1.0~dev10_amd64.deb) · [安装包 SHA-256](../dist/slothfind_0.1.0~dev10_amd64.deb.sha256)
+本轮桌面在 X11/Openbox 上使用了真实的 Thunar、Mousepad 和 IBus。目标 UOS 构建号及 DDE 的安装、文件管理器和快捷键按项目约定留到功能完成后实测。[桌面逐项验收与截图](dev10-桌面逐项验收.md) · [amd64 开发包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev10_amd64.deb) · [安装包 SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev10_amd64.deb.sha256)
 
 ## 原始记录与复核
 
-归档包含两组完整的 30 分钟常驻采样、持续写入和三方逐项核对日志、逐项桌面断言、实际窗口截图、离线安装日志和复跑脚本。解包后的 README 提供重建真实样本与运行测试的命令。归档内的 SHA256SUMS 可验证每个文件。[下载 dev10 原始验收记录](../dist/slothfind-dev10-benchmark.tar.gz)
+归档包含两组完整的 30 分钟常驻采样、持续写入和三方逐项核对日志、逐项桌面断言、实际窗口截图、离线安装日志和复跑脚本。解包后的 README 提供重建真实样本与运行测试的命令。归档内的 SHA256SUMS 可验证每个文件。[下载 dev10 原始验收记录](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-dev10-benchmark.tar.gz)
+
+请先将上文的原始数据归档下载到仓库根目录。
 
 ~~~sh
 results_dir=$(mktemp -d)
-tar -xzf dist/slothfind-dev10-benchmark.tar.gz -C "$results_dir"
+tar -xzf slothfind-dev10-benchmark.tar.gz -C "$results_dir"
 (cd "$results_dir" && sha256sum --quiet -c SHA256SUMS)
 ~~~

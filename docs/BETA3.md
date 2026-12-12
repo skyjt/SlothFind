@@ -1,6 +1,6 @@
 # SlothFind 1.0 Beta 3 · 后台扫描与目录更新
 
-[amd64 安装包](../dist/slothfind_1.0.0~beta3_amd64.deb) · [SHA-256](../dist/slothfind_1.0.0~beta3_amd64.deb.sha256) · [样本与记录表](../dist/SlothFind-1.0-Beta3-tests.zip) · [使用指南](QUICKSTART.md) · [回退到 Beta 2](BETA-HDD.md)
+[amd64 安装包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta3_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta3_amd64.deb.sha256) · [样本与记录表](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/SlothFind-1.0-Beta3-tests.zip) · [使用指南](QUICKSTART.md) · [回退到 Beta 2](BETA-HDD.md)
 
 **改名大目录后，搜索结果能更快更新。** 窗口隐藏或连续输入时，程序会放慢建库和启动校验。希望尽快完成校验时，让窗口保持打开，暂停输入即可。日常按 Ctrl+W 隐藏，仍可继续监听变化。
 
@@ -52,4 +52,4 @@ CPU 占用按所有线程的 CPU 时间除以实际经过时间计算。隐藏�
 
 请按[第 15–17 项](BETA-TESTS.md)测试启动、批量改名和扫描期间操作。分别记录机械盘单盘、SSD 系统盘配机械数据盘的结果。重点观察同盘打开办公文件、中文输入、暂停与继续、完全退出后重开。机械盘冷启动、调度器优先级效果、DDE 文件定位和粘贴、真实屏幕显示、长时间稳定性与掉电恢复均需在目标机验证。
 
-[原始记录](../dist/slothfind-beta3-benchmark.tar.gz) · [复测命令](DEVELOPMENT.md) · [目录基准](../tools/bench-directory.cpp) · [扫描基准](../tools/bench-scan.cpp)
+[原始记录](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-beta3-benchmark.tar.gz) · [复测命令](DEVELOPMENT.md) · [目录基准](../tools/bench-directory.cpp) · [扫描基准](../tools/bench-scan.cpp)

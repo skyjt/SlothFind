@@ -1,6 +1,6 @@
 # SlothFind 0.1.0~dev2 · 紧凑列表与快捷唤起
 
-本版面向 **UOS 20 amd64**。截至 2026-12-11，已完成 Debian 10 amd64 旧工具链构建、普通用户 X11 桌面验证和断网升级。目标 UOS 办公镜像的构建号、DDE 快捷键策略与托盘仍待实机验收。本包为未签名开发包。[amd64 安装包](../dist/slothfind_0.1.0~dev2_amd64.deb) · [SHA-256](../dist/slothfind_0.1.0~dev2_amd64.deb.sha256)
+本版面向 **UOS 20 amd64**。截至 2026-12-11，已完成 Debian 10 amd64 旧工具链构建、普通用户 X11 桌面验证和断网升级。目标 UOS 办公镜像的构建号、DDE 快捷键策略与托盘仍待实机验收。本包为未签名开发包。[amd64 安装包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev2_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev2_amd64.deb.sha256)
 
 ## 使用
 
@@ -16,7 +16,7 @@
 
 ## 显示与排序
 
-默认行高从 36 降至 22 个逻辑像素，较大的系统字体可以撑高行。文件图标为 16 个逻辑像素。在本次 960 × 485 窗口中可见 16 行完整结果，600 像素宽度也保留四列表头。长路径在列内省略，悬停可看完整路径。[浅色实测](../dist/SlothFind-dev2-紧凑列表.png) · [深色 150% 缩放实测](../dist/SlothFind-dev2-深色紧凑列表.png)
+默认行高从 36 降至 22 个逻辑像素，较大的系统字体可以撑高行。文件图标为 16 个逻辑像素。在本次 960 × 485 窗口中可见 16 行完整结果，600 像素宽度也保留四列表头。长路径在列内省略，悬停可看完整路径。[浅色实测](images/SlothFind-dev2-紧凑列表.png) · [深色 150% 缩放实测](images/SlothFind-dev2-深色紧凑列表.png)
 
 排序按文件字节数和修改时间戳比较，目录的未知大小在两个方向都排在已知值之后。新排序在后台准备，列表继续展示旧顺序。切换时按目录项身份保留选择和当前行，已向下滚动时保留顶部文件。最多保留一个先前的排序结果，反复切换时可直接复用。新查询或新快照会使这份缓存失效。文件增删仍用 F5 刷新。[共享排序实现](../src/core/query.cpp) · [结果模型](../src/ui/resultmodel.cpp)
 

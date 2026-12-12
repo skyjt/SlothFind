@@ -1,6 +1,6 @@
 # SlothFind dev7 云端验证记录
 
-**两棵百万项真实文件树的稳态内存均低于 200 MiB。** 在目录较多的样本中，显示所有结果、排序并滚到底部后，dev7 窗口与隐藏后台均为 192.2 MiB。云端使用 Debian 10 amd64、GCC 8.3、glibc 2.28、Qt 5.11.3 和 SQLite 3.27.2，以普通用户运行。UOS 20 amd64 指定构建号和 DDE 实机验收安排在功能完善之后。[amd64 开发包](../dist/slothfind_0.1.0~dev7_amd64.deb) · [SHA-256](../dist/slothfind_0.1.0~dev7_amd64.deb.sha256)
+**两棵百万项真实文件树的稳态内存均低于 200 MiB。** 在目录较多的样本中，显示所有结果、排序并滚到底部后，dev7 窗口与隐藏后台均为 192.2 MiB。云端使用 Debian 10 amd64、GCC 8.3、glibc 2.28、Qt 5.11.3 和 SQLite 3.27.2，以普通用户运行。UOS 20 amd64 指定构建号和 DDE 实机验收安排在功能完善之后。[amd64 开发包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev7_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev7_amd64.deb.sha256)
 
 ## 窗口与后台的内存
 

@@ -59,11 +59,13 @@ build/slothfind-frame-bench burst "$tree" "$manifest" d0000/远端季度报告-�
 
 在第二棵树上另测隐藏、唤起和 F5 全量重查，1,001,000 项重新就绪。从进程启动到重查完成，每 50 毫秒采样的峰值为 221.5 MiB，低于 320 MiB 的峰值目标。
 
-归档收录了独立真值摘要、dev7 的一轮基线、dev8 的五轮引擎与桌面逐次记录，以及内存、实时更新和快速按键结果。在仓库根目录运行以下命令，即可用归档数据复算每轮的百分位数并检查门槛。[原始测量数据](../dist/slothfind-dev8-benchmark.tar.gz)
+归档收录了独立真值摘要、dev7 的一轮基线、dev8 的五轮引擎与桌面逐次记录，以及内存、实时更新和快速按键结果。在仓库根目录运行以下命令，即可用归档数据复算每轮的百分位数并检查门槛。[原始测量数据](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-dev8-benchmark.tar.gz)
+
+请先将上文的原始数据归档下载到仓库根目录。
 
 ~~~sh
 results_dir=$(mktemp -d)
-tar -xzf dist/slothfind-dev8-benchmark.tar.gz -C "$results_dir"
+tar -xzf slothfind-dev8-benchmark.tar.gz -C "$results_dir"
 python3 tools/check-results.py "$results_dir/manifest.json" "$results_dir/dev8-engine.jsonl" --enforce
 python3 tools/check-results.py "$results_dir/manifest.json" "$results_dir/dev8-desktop.jsonl" --enforce
 ~~~
@@ -74,4 +76,4 @@ python3 tools/check-results.py "$results_dir/manifest.json" "$results_dir/dev8-d
 
 云端使用 AMD EPYC 9V74、通用 x86-64 Release 构建、GCC 8.3、Qt 5.11.3、glibc 2.28 和系统 SQLite 3.27.2。8 组 CTest 全部通过。单独的 X11 窗口也复测了手调列宽、连续输入及文件 URL 交付。Qt 处理器记录了送交桌面的文件，UOS 20 amd64 的真实 DDE 关联应用、输入法候选窗和办公磁盘的成绩留到功能完善后验收。
 
-在两个禁网的干净 Debian 10 amd64 容器中，分别从本地介质新装 dev8 和由 dev7 升级。升级前后索引范围、深色主题、自定义快捷键、四列宽度配置和样本文件的 SHA-256 一致。用户未改动样本时原 SQLite 库的 SHA-256 也一致。退出期间改名，再启动后桌面缓存和 CLI 都使用新名称，第二进程成功唤起原实例。GUI 与 CLI 的最高 ELF 版本符号为 GLIBC_2.14、GLIBCXX_3.4.14、CXXABI_1.3.9 和 Qt_5.11。[amd64 开发包](../dist/slothfind_0.1.0~dev8_amd64.deb) · [SHA-256](../dist/slothfind_0.1.0~dev8_amd64.deb.sha256)
+在两个禁网的干净 Debian 10 amd64 容器中，分别从本地介质新装 dev8 和由 dev7 升级。升级前后索引范围、深色主题、自定义快捷键、四列宽度配置和样本文件的 SHA-256 一致。用户未改动样本时原 SQLite 库的 SHA-256 也一致。退出期间改名，再启动后桌面缓存和 CLI 都使用新名称，第二进程成功唤起原实例。GUI 与 CLI 的最高 ELF 版本符号为 GLIBC_2.14、GLIBCXX_3.4.14、CXXABI_1.3.9 和 Qt_5.11。[amd64 开发包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev8_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev8_amd64.deb.sha256)

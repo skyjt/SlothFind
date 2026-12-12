@@ -43,7 +43,7 @@ X11 窗口中连续输入两次不同的查询，再用键盘选行复制。启�
 
 ## 安装、升级与复测
 
-在两个全新且禁用网络的 Debian 10 amd64 容器中，分别验证直接安装 dev6、先安装 dev5 再升级到 dev6。仅从本地介质提供运行库。升级前后的范围、主题、快捷键、四列宽度配置和用户样本 SHA-256 相同。两种安装均以普通用户启动桌面和 CLI，实际建立缓存、从第二进程唤起，退出后改名再启动，数据库只保留新名。两套环境的 dpkg --audit 均通过。[amd64 开发包](../dist/slothfind_0.1.0~dev6_amd64.deb) · [SHA-256](../dist/slothfind_0.1.0~dev6_amd64.deb.sha256)
+在两个全新且禁用网络的 Debian 10 amd64 容器中，分别验证直接安装 dev6、先安装 dev5 再升级到 dev6。仅从本地介质提供运行库。升级前后的范围、主题、快捷键、四列宽度配置和用户样本 SHA-256 相同。两种安装均以普通用户启动桌面和 CLI，实际建立缓存、从第二进程唤起，退出后改名再启动，数据库只保留新名。两套环境的 dpkg --audit 均通过。[amd64 开发包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev6_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev6_amd64.deb.sha256)
 
 GUI 链接系统 libsqlite3-0，包声明 SQLite ≥ 3.8.2 以支持 WITHOUT ROWID。GUI 与 CLI 都按通用 x86-64 构建。ELF 审核得到的最高版本符号为 GLIBC_2.14、GLIBCXX_3.4.14、CXXABI_1.3.9、Qt_5.11。云端 Debian 10 上 8 组 CTest 全部通过。UOS 20 amd64 指定构建号、实际 DDE 会话和办公磁盘的表现留到功能完善后的实机验收。
 
@@ -52,7 +52,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -j 4
 (cd build && ctest --output-on-failure)
 cmake --build build --target slothfind-restart-bench -j 4
-tools/package-dev.sh build dist
+tools/package-dev.sh build build/packages
 ~~~
 
 性能复测时给测试用户单独设置 XDG_CONFIG_HOME 和 XDG_CACHE_HOME。使用同一测试树，先以 full 模式生成缓存，之后每次单独启动 first 或 full。最后用 full 模式导出清单。下列变量指向合成测试树、其中唯一的查询和预期文件名，以及树外的临时清单。

@@ -1,6 +1,6 @@
 # SlothFind 0.1.0~dev4 · 桌面界面与兼容验证
 
-dev4 依据 Cobalt Compact v2 的 12 屏设计更新了原生 Qt 5 桌面，包括查找、选择文件、管理多个目录和设置后台唤起。发布目标是 **UOS 20 amd64**。2026-12-11 已在 Debian 10 amd64 参考环境完成构建、桌面操作与离线升级。目标办公机的具体 UOS 构建号和 DDE 会话仍待实测。[设计规格与 12 屏对照](../design/DESIGN.md) · [amd64 开发包](../dist/slothfind_0.1.0~dev4_amd64.deb) · [SHA-256 校验文件](../dist/slothfind_0.1.0~dev4_amd64.deb.sha256)
+dev4 依据 Cobalt Compact v2 的 12 屏设计更新了原生 Qt 5 桌面，包括查找、选择文件、管理多个目录和设置后台唤起。发布目标是 **UOS 20 amd64**。2026-12-11 已在 Debian 10 amd64 参考环境完成构建、桌面操作与离线升级。目标办公机的具体 UOS 构建号和 DDE 会话仍待实测。[设计规格与 12 屏对照](../design/DESIGN.md) · [amd64 开发包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev4_amd64.deb) · [SHA-256 校验文件](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev4_amd64.deb.sha256)
 
 ## 实际使用
 
@@ -10,7 +10,7 @@ dev4 依据 Cobalt Compact v2 的 12 屏设计更新了原生 Qt 5 桌面，包�
 | 05–09 首次范围与选项 | 首次可勾选多个本地目录，也可添加自选目录。Ctrl+P 打开「常规」「索引范围」「搜索」「快捷键与后台」。可增减包含和排除目录、暂停或继续当前扫描、设定主题与默认排序、设置全局唤起键。移出目录后，原有结果随即失效。查询历史默认关闭，开启后仅存于当前用户可读写的本地文件。 |
 | 10–12 属性、覆盖、托盘与辅助窗口 | 点击右下角查看目录、已收录数量、校验时间及跳过原因。通过结果菜单可查属性、复制路径和定位文件。托盘可唤起、刷新或暂停扫描。语法参考和批量打开确认可从实际操作进入，弹窗跟随主题。 |
 
-主窗口截图使用合成办公目录。搜索“报告”后按大小降序，第三行保留选中，焦点在搜索框。选项截图展示登录启动、关闭行为和窗口位置的设置。[浅色主窗口](../dist/SlothFind-dev4-主窗口.png) · [深色主窗口](../dist/SlothFind-dev4-深色主窗口.png) · [常规选项](../dist/SlothFind-dev4-选项.png)
+主窗口截图使用合成办公目录。搜索“报告”后按大小降序，第三行保留选中，焦点在搜索框。选项截图展示登录启动、关闭行为和窗口位置的设置。[浅色主窗口](images/SlothFind-dev4-主窗口.png) · [深色主窗口](images/SlothFind-dev4-深色主窗口.png) · [常规选项](images/SlothFind-dev4-选项.png)
 
 ## 已执行的验证
 

@@ -1,6 +1,6 @@
 # SlothFind 0.1.0~dev3 · 记住手动列宽
 
-拖动名称、父目录、大小或修改时间表头的右边界，松手就会保存当前布局。下次打开时用回上次的列宽。首次使用或从 dev2 升级时，名称与父目录会随窗口宽度分配空间，直到第一次手动调宽。窗口比用户设定的总宽度窄时，可用底部的水平滚动条查看其余列。[amd64 开发包](../dist/slothfind_0.1.0~dev3_amd64.deb) · [SHA-256](../dist/slothfind_0.1.0~dev3_amd64.deb.sha256)
+拖动名称、父目录、大小或修改时间表头的右边界，松手就会保存当前布局。下次打开时用回上次的列宽。首次使用或从 dev2 升级时，名称与父目录会随窗口宽度分配空间，直到第一次手动调宽。窗口比用户设定的总宽度窄时，可用底部的水平滚动条查看其余列。[amd64 开发包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev3_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev3_amd64.deb.sha256)
 
 ## 2026-12-11 参考环境实测
 

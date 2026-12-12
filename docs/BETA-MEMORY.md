@@ -1,6 +1,6 @@
 # Beta 1 内存优化试用包
 
-[amd64 安装包](../dist/slothfind_1.0.0~beta1+mem1_amd64.deb) · [校验文件](../dist/slothfind_1.0.0~beta1+mem1_amd64.deb.sha256) · [样本和测试记录表](../dist/SlothFind-1.0-Beta1-mem1-tests.zip) · [原 Beta 1](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.1)
+[amd64 安装包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta1+mem1_amd64.deb) · [校验文件](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta1+mem1_amd64.deb.sha256) · [样本和测试记录表](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/SlothFind-1.0-Beta1-mem1-tests.zip) · [原 Beta 1](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.1)
 
 **百万项参考测试中，使用窗口后隐藏到后台，内存从 191.4 MiB 降到 182.9 MiB，减少约 8.5 MiB。** 文件数、目录比例、名称长度和桌面环境都会影响结果。目标 UOS 20 amd64 和 DDE 实机仍待验证。
 
@@ -60,6 +60,6 @@ done
 - 写整库时分别处理根和子目录，避免复制整张目录表。提交后释放 SQLite 写入连接的闲置页，增量写入继续复用热页。
 - 隐藏窗口时释放上一次排序的备用行号表，保留当前顺序和选中项。重新唤起后，切回以前的排序可能需要再计算一次。
 
-[原始结果和复测脚本](../dist/slothfind-beta1-mem1-benchmark.tar.gz) · [构建步骤](DEVELOPMENT.md) · [实机测试](BETA-TESTS.md)
+[原始结果和复测脚本](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-beta1-mem1-benchmark.tar.gz) · [构建步骤](DEVELOPMENT.md) · [实机测试](BETA-TESTS.md)
 
 本次短测尚未覆盖 30 分钟空闲、72 小时稳定性、百轮排序及大批量归并峰值。

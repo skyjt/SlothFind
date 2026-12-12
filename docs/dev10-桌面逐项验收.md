@@ -1,6 +1,6 @@
 # dev10 桌面逐项验收
 
-验收使用开发包里的 SlothFind。普通用户在 Debian 10 amd64 的 X11/Openbox 会话中操作，Xvfb 提供可截图的显示器。鼠标、键盘和全局快捷键通过 X11 投递。核对结果时读取窗口控件、剪贴板、独立进程和磁盘文件。桌面应用包括 Thunar 1.8.4、Mousepad 0.4.1 和 IBus 智能拼音 1.11.0。所有文件均为测试样本。[主窗口实测截图](../dist/SlothFind-dev10-实测主窗口.png) · [索引设置实测截图](../dist/SlothFind-dev10-实测索引设置.png)
+验收使用开发包里的 SlothFind。普通用户在 Debian 10 amd64 的 X11/Openbox 会话中操作，Xvfb 提供可截图的显示器。鼠标、键盘和全局快捷键通过 X11 投递。核对结果时读取窗口控件、剪贴板、独立进程和磁盘文件。桌面应用包括 Thunar 1.8.4、Mousepad 0.4.1 和 IBus 智能拼音 1.11.0。所有文件均为测试样本。[主窗口实测截图](images/SlothFind-dev10-实测主窗口.png) · [索引设置实测截图](images/SlothFind-dev10-实测索引设置.png)
 
 ## 主窗口与搜索
 
@@ -46,4 +46,4 @@
 | 权限与缓存异常 | 普通用户收回子目录权限后出现部分覆盖，目录不可用后原结果撤下。恢复权限或根路径后恢复监听。缓存目录不可写时进入仅内存运行，仍能搜索。恢复目录后 F5 重新启用缓存。 |
 | 监听配额 | 仅对一个测试进程模拟 inotify 返回 ENOSPC，界面显示定期校验和配额原因。解除故障后自动校验，收录期间新建的文件并恢复实时监听。 |
 
-桌面操作脚本留下 81 条逐项断言记录。CTest 的 8 组测试均通过。完整 Qt 桌面套件另在 X11 上运行，21 条 QtTest 记录全部通过，含初始化和清理，跳过数为零。命令行、原始路径、索引与数据库回归使用仓库已有测试。目标 UOS 20 amd64 的实际 DDE 会话按项目计划在功能完善后验收。[索引与压力验证](UOS20-amd64-dev10-验证.md) · [桌面自动回归](../tests/desktop_test.cpp) · [命令行样本](../tests/cli_fixture.py) · [逐项日志与实际窗口截图](../dist/slothfind-dev10-benchmark.tar.gz)
+桌面操作脚本留下 81 条逐项断言记录。CTest 的 8 组测试均通过。完整 Qt 桌面套件另在 X11 上运行，21 条 QtTest 记录全部通过，含初始化和清理，跳过数为零。命令行、原始路径、索引与数据库回归使用仓库已有测试。目标 UOS 20 amd64 的实际 DDE 会话按项目计划在功能完善后验收。[索引与压力验证](UOS20-amd64-dev10-验证.md) · [桌面自动回归](../tests/desktop_test.cpp) · [命令行样本](../tests/cli_fixture.py) · [逐项日志与实际窗口截图](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-dev10-benchmark.tar.gz)

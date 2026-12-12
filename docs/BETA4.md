@@ -1,6 +1,6 @@
 # SlothFind 1.0 Beta 4 · 多线程搜索
 
-[amd64 安装包](../dist/slothfind_1.0.0~beta4_amd64.deb) · [SHA-256](../dist/slothfind_1.0.0~beta4_amd64.deb.sha256) · [样本与记录表](../dist/SlothFind-1.0-Beta4-tests.zip) · [使用指南](QUICKSTART.md) · [回退到 Beta 3](BETA3.md)
+[amd64 安装包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta4_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta4_amd64.deb.sha256) · [样本与记录表](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/SlothFind-1.0-Beta4-tests.zip) · [使用指南](QUICKSTART.md) · [回退到 Beta 3](BETA3.md)
 
 **这版主要缩短按路径、通配符和多个条件查找的等待时间。** 在 4 核 8 线程电脑上，如果程序能使用全部 8 个逻辑处理器，30 万项的文件名匹配会用 2 个线程，百万项最多用 4 个。无需更改设置。旧版升级前按 **Ctrl+Q** 完全退出，安装后在「帮助 → 关于 SlothFind」确认版本为 `1.0.0-beta.4`。保留原设置与缓存即可。
 
@@ -59,4 +59,4 @@
 
 2026-12-12，Debian 10.13 amd64，GCC 8.3、Qt 5.11.3、SQLite 3.27.2，普通用户，Xvfb 1366×768、24 位色，Qt xcb。KVM 虚拟机报告 AMD EPYC 9V74，16 GiB，5 个虚拟处理器，CPU 配额为 4。应用固定在 CPU 1–4，限速控制程序固定在 CPU 0。额外对照只在基准中改变查询器读到的线程数，执行仍在 4 个虚拟处理器上。限速只能模拟运行时间受限，无法还原兆芯微架构与同核双线程竞争。
 
-本次是开发对照，完整发布验收仍需按规格在目标办公机完成 5 轮测试和 30 分钟空闲检查。可下载[原始记录与复算脚本](../dist/slothfind-beta4-benchmark.tar.gz)，解压后运行 `python3 validate.py --final`。更多方法见[开发与复测](DEVELOPMENT.md)。
+本次是开发对照，完整发布验收仍需按规格在目标办公机完成 5 轮测试和 30 分钟空闲检查。可下载[原始记录与复算脚本](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-beta4-benchmark.tar.gz)，解压后运行 `python3 validate.py --final`。更多方法见[开发与复测](DEVELOPMENT.md)。

@@ -1,41 +1,66 @@
-# <img src="assets/slothfind-48.png" width="36" alt=""> SlothFind 树懒查找
+<div align="center">
 
-输入文件名的一部分，就能在本机找到文件和文件夹。遇到同名文件，看旁边的父目录，按 **Ctrl+Enter** 在文件管理器里定位。索引保存在本机，搜索历史默认关闭，不索引文件正文。
+<img src="assets/slothfind.png" width="80" height="80" alt="">
 
-**[下载 1.0 Beta 5 试用包](dist/slothfind_1.0.0~beta5_amd64.deb)**　面向统信桌面 UOS 20 **amd64**。本版加快大列表排序，减少滚动时重复绘制文字的开销。兆芯、目标 UOS 桌面与机械硬盘仍需实机验证。
+# SlothFind · 树懒查找
 
-[SHA-256 校验文件](dist/slothfind_1.0.0~beta5_amd64.deb.sha256) · [使用指南](docs/QUICKSTART.md) · [测试样本和记录表](dist/SlothFind-1.0-Beta5-tests.zip) · [更新与实测](docs/BETA5.md)
+在统信 UOS 上搜索本地文件和文件夹。输入几个关键词，按 **Ctrl+Enter** 定位到原目录。
 
-![查找报告时，父目录列能区分财务部和研发部的同名文件](docs/images/beta-main.png)
+**[下载 1.0 Beta 5 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.5/SlothFind-1.0.0-beta.5-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.5) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA5.md)
+
+</div>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta-dark.png">
+  <img src="docs/images/beta-main.png" alt="搜索报告，父目录列显示两份同名的季度报告分别在研发部和财务部">
+</picture>
+
+遇到同名文件，看「父目录」就能分清。点击表头可以排序，再点一次反向。Beta 5 加快了大列表排序，减少了滚动时的重复绘制。
+
+搜索按文件名匹配。索引只保存在本机，搜索历史默认关闭，文件正文不进入索引。
+
+> [!NOTE]
+> 这个试用版面向 **统信桌面 UOS 20 amd64**。已在 Debian 10 参考环境验证，目标 DDE 桌面、兆芯处理器和机械硬盘仍待实机测试。
 
 ## 第一次查找
 
-1. **安装。** 已有旧版先按 **Ctrl+Q** 完全退出。把 DEB 和校验文件放在同一个文件夹，按[指南](docs/QUICKSTART.md)核对后双击 DEB 安装。启动后在「帮助 → 关于 SlothFind」确认版本为 `1.0.0-beta.5`。
-2. **选择范围。** 想先试用时，解压测试包，取消勾选主目录，只添加其中的「样本」，点「开始查找」。已有配置可按 **Ctrl+P** 修改范围。
-3. **查找。** 等右下角显示「实时监听」，在「全部类型」下输入 `报告` 应有 **4 项**，改成 `报告 !草稿` 剩 **3 项**。上图使用另一组演示文件。
-4. **使用文件。** 按 ↓ 选择，按 **Enter** 打开，或按 **Ctrl+C** 后到文件管理器按 **Ctrl+V** 粘贴。关闭窗口默认在后台继续监听。
+1. **安装。** 解压完整试用包，按[安装指南](docs/QUICKSTART.md)核对架构和 SHA-256，再双击 DEB。升级前先按 **Ctrl+Q** 退出旧版。
+2. **选择范围。** 第一次试用可取消勾选主目录，只添加解压后的「样本」，点「开始查找」。以后按 **Ctrl+P** 调整范围。
+3. **找一份报告。** 等右下角显示「实时监听」，在「全部类型」下搜 `季度 报告`，样本中有 3 项。改成 `季度 报告 !草稿` 后剩 2 份同名文件。
+4. **定位或打开。** 按 ↓ 选中父目录含「财务部」的那一行。按 **Ctrl+Enter** 在文件管理器中定位，或按 **Enter** 打开，文件里的编号应为 **CW-031**。
 
-| 想找什么 | 输入 |
+## 常用搜法
+
+空格表示几个词都要出现，顺序不限。比如 `报告 pdf` 也会找到「PDF 转换报告.docx」。只要 PDF 文件时，用 `报告 ext:pdf`。
+
+| 想找什么 | 在搜索框输入 |
 | --- | --- |
-| 名称中同时有“季度”和“报告”，顺序不限 | `季度 报告` |
-| 名称含“报告”的 PDF | `报告 ext:pdf` |
-| 财务部目录里的报告 | `path:财务部 报告` |
-| 名称里有连续的“年度 报告”，含空格 | `"年度 报告"` |
+| 同时有「季度」和「报告」，排除草稿 | `季度 报告 !草稿` |
+| 财务部目录下的报告 | `path:财务部 报告` |
+| 名称含「报告」，以 `.pdf` 结尾 | `*报告*.pdf` |
+| 连续的「年度 报告」，保留中间的空格 | `"年度 报告"` |
+| 今天修改过的文件和文件夹 | `dm:today` |
 
-按 **F1** 查看更多搜法。看到「部分覆盖」或「监听受限」时，结果可能不全。先查看右下角的原因，恢复权限或缩小范围后按 **F5** 重新校验。
+按 **F1** 查看更多搜法。按 **Ctrl+C** 复制选中的文件，再到目标文件夹按 **Ctrl+V** 粘贴。按 **Ctrl+W** 隐藏窗口，后台会继续监听文件变化。
 
-## 参与测试
+## 结果不全时
 
-试用时可对比 `*报告*.txt` 和 `报告 ext:txt`，再试试按父目录排序。日常按 **Ctrl+W** 隐藏窗口即可继续监听。需要对照或回退时，可下载 [Beta 4](docs/BETA4.md)、[Beta 3](dist/slothfind_1.0.0~beta3_amd64.deb)、[Beta 2](docs/BETA-HDD.md)、[Beta 1 内存优化包](docs/BETA-MEMORY.md) 或 [原 Beta 1](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.1)。
+先检查类型筛选和索引范围。看到「部分覆盖」或「监听受限」时，点右下角查看原因，恢复权限或缩小范围后按 **F5** 重新校验。
 
-[22 项实机用例](docs/BETA-TESTS.md) · [界面与 Logo 审核](docs/BETA-UI.md) · [Beta 1 验证记录](docs/BETA-VERIFICATION.md) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 4](docs/BETA4.md) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
-反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请使用样本截图，遮住个人路径。
+反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请用样本截图，遮住个人路径。
 
 <details>
 <summary>项目准则、开源选型与开发文档</summary>
 
-[构建和开源选型](docs/DEVELOPMENT.md) · [产品规格与版本记录](docs/SlothFind-UOS20-产品与技术设计规格书.md) · [UI 设计](design/DESIGN.md) · [开发约定](AGENTS.md)
+[构建、发布与开源选型](docs/DEVELOPMENT.md) · [产品规格与版本记录](docs/SlothFind-UOS20-产品与技术设计规格书.md) · [UI 设计](design/DESIGN.md) · [开发约定](AGENTS.md)
+
+在解压后的试用包目录打开终端，可以用命令行核对同一组样本。
+
+```sh
+slothfind-cli --root ./样本 '季度 报告 !草稿'
+```
 
 1. **结果和操作都要正确。** 验收同时核对完整命中集合、排序和用户实际操作的文件。同名替换后，旧选择立即失效。覆盖不全时，零结果显示“已收录范围内无匹配”。
 2. **优先复用已有索引。** 先测办公镜像已有的索引和成熟成品。能满足要求的层直接复用，记录可以省掉的模块及仍需在本项目验收的行为。每个受支持组合只维护一种主索引来源。

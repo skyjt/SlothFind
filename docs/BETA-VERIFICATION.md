@@ -5,8 +5,8 @@
 目标是统信桌面 UOS 20 amd64 的普通用户。当前发布为 GitHub 预发布版，供目标机验证。下列结果限于参考环境。
 
 - Git 标签为 `v1.0.0-beta.1`。GUI 和 CLI 均报告 `1.0.0-beta.1`。
-- [安装包](../dist/slothfind_1.0.0~beta1_amd64.deb)使用 Debian 版本 `1.0.0~beta1`，高于 `0.1.0~dev11`，低于 `1.0.0`。[SHA-256 校验文件](../dist/slothfind_1.0.0~beta1_amd64.deb.sha256)与 DEB 一起下载。
-- [测试包](../dist/SlothFind-1.0-Beta1-tests.zip)内含 10 个样本文件、空的粘贴区、使用指南、实机步骤和 CSV 记录表。另附 [A4 单页清单](../dist/SlothFind-1.0-Beta1-checklist.pdf)。
+- [安装包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta1_amd64.deb)使用 Debian 版本 `1.0.0~beta1`，高于 `0.1.0~dev11`，低于 `1.0.0`。[SHA-256 校验文件](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_1.0.0~beta1_amd64.deb.sha256)与 DEB 一起下载。
+- [测试包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/SlothFind-1.0-Beta1-tests.zip)内含 10 个样本文件、空的粘贴区、使用指南、实机步骤和 CSV 记录表。另附 [A4 单页清单](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/SlothFind-1.0-Beta1-checklist.pdf)。
 
 ## 已通过的参考验证
 

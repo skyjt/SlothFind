@@ -47,15 +47,17 @@ python3 tools/check-list-results.py "$list_dir/manifest.json" "$list_dir/list.js
 
 8 组 CTest 全部通过，包含 X11 全局快捷键与托盘、实时索引和跨应用拖动复制。另在 X11 窗口复测了四列的手调宽度，排序、窗口缩放、隐藏唤起和重启后保持原值。150% 缩放下复测通过。两个禁网的干净 Debian 10 amd64 容器分别完成 dev9 新装、dev8 升级，核对了既有快捷键、主题、索引范围、四列宽度、原样本和未变化的 SQLite 库。退出期间改名后再次启动也能得到新名称。开发包的运行依赖与 dev8 一致。GUI 与 CLI 的最高 ABI 版本符号为 GLIBC_2.14、GLIBCXX_3.4.14、CXXABI_1.3.9 和 Qt_5.11。UOS 20 amd64 和实际 DDE 会话按计划留到功能完善后验收。
 
-[amd64 开发包](../dist/slothfind_0.1.0~dev9_amd64.deb) · [安装包 SHA-256](../dist/slothfind_0.1.0~dev9_amd64.deb.sha256)
+[amd64 开发包](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev9_amd64.deb) · [安装包 SHA-256](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind_0.1.0~dev9_amd64.deb.sha256)
 
 ## 复核归档数据
 
-归档含固定语料真值、dev8 对照和 dev9 逐次测量、各轮摘要、构建信息、桌面回归与离线升级日志。下面的命令从归档重新核对所有排序和查询，无需生成百万个文件。[下载原始数据](../dist/slothfind-dev9-benchmark.tar.gz)
+归档含固定语料真值、dev8 对照和 dev9 逐次测量、各轮摘要、构建信息、桌面回归与离线升级日志。下面的命令从归档重新核对所有排序和查询，无需生成百万个文件。[下载原始数据](https://github.com/skyjt/SlothFind/raw/07403d01f57c0fd77f42fb7cf319fc5a3473d10becd4b348cdeaa9c186375199/dist/slothfind-dev9-benchmark.tar.gz)
+
+请先将上文的原始数据归档下载到仓库根目录。
 
 ~~~sh
 results_dir=$(mktemp -d)
-tar -xzf dist/slothfind-dev9-benchmark.tar.gz -C "$results_dir"
+tar -xzf slothfind-dev9-benchmark.tar.gz -C "$results_dir"
 python3 tools/check-list-results.py "$results_dir/manifest.json" "$results_dir/dev8-list.jsonl" --baseline --rounds 2
 python3 tools/check-list-results.py "$results_dir/manifest.json" "$results_dir/dev9-list.jsonl"
 python3 tools/check-results.py "$results_dir/manifest.json" "$results_dir/dev9-engine.jsonl" --enforce
