@@ -133,7 +133,8 @@ class MainWindow : public QMainWindow {
     FileChanges changes_, scanBatch_, selectionChanges_;
     QSocketNotifier *notifier_ = nullptr;
     QTimer changeTimer_, retryTimer_;
-    bool liveUpdate_ = false, refreshRows_ = false, retryDue_ = false;
+    bool liveUpdate_ = false, refreshRows_ = false;
+    int retryDelay_ = 15000;
     std::shared_ptr<std::atomic_bool> queryStop_;
     std::shared_ptr<std::atomic_bool> actionStop_;
     QVector<QByteArray> actionPaths_;

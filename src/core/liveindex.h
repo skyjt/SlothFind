@@ -8,6 +8,7 @@ namespace sf {
 struct FileChanges {
     QSet<QByteArray> paths, subtrees, changedNames;
     bool rebuild = false;
+    bool retry = false;
     bool empty() const { return !rebuild && paths.isEmpty(); }
     void add(const QByteArray &path, bool subtree, bool changedName = false);
     void merge(const FileChanges &next);

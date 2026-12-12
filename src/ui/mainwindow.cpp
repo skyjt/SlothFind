@@ -384,12 +384,21 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
         if (!changes_.empty() && index_ && !scanRunning_)
             launchScan(true);
     });
-    retryTimer_.setInterval(15000);
+    retryTimer_.setParent(this);
+    retryTimer_.setObjectName("coverageRetry");
+    retryTimer_.setSingleShot(true);
     connect(&retryTimer_, &QTimer::timeout, this, [this] {
-        if (scanRunning_)
-            retryDue_ = true;
-        else
+        if (scanRunning_ || !snapshot_ || !index_)
+            return; // listenForChanges will re-arm after the outstanding batch.
+        if (!snapshot_->watchError.isEmpty()) {
             beginScan();
+            return;
+        }
+        if (snapshot_->skipped) {
+            retryDelay_ = qMin(300000, retryDelay_ * 2);
+            changes_.retry = true;
+            launchScan(true);
+        }
     });
     queryTimer_.setInterval(prefs_.delay);
     queryTimer_.setSingleShot(true);
@@ -666,7 +675,7 @@ void MainWindow::startFullScan(bool lostEvents) {
     disconnectWatcher();
     changeTimer_.stop();
     retryTimer_.stop();
-    retryDue_ = false;
+    retryDelay_ = 15000;
     changes_ = {};
     index_.reset();
     clearIndexView();
@@ -700,9 +709,12 @@ void MainWindow::listenForChanges() {
         connect(notifier_, &QSocketNotifier::activated, this, &MainWindow::readChanges);
     }
     if (!snapshot_->watchError.isEmpty() || snapshot_->skipped) {
-        if (!retryTimer_.isActive())
-            retryTimer_.start();
+        if (!snapshot_->watchError.isEmpty())
+            retryDelay_ = 15000;
+        if (!retryTimer_.isActive() || retryTimer_.remainingTime() > retryDelay_)
+            retryTimer_.start(retryDelay_);
     } else {
+        retryDelay_ = 15000;
         retryTimer_.stop();
     }
 }
@@ -759,8 +771,9 @@ void MainWindow::scanFinished() {
         emit snapshotChanged();
         return;
     }
-    if (retryDue_) {
-        beginScan();
+    if (scanBatch_.retry && view == snapshot_) {
+        listenForChanges();
+        readChanges();
         return;
     }
     if (view->cancelled)
@@ -773,7 +786,7 @@ void MainWindow::scanFinished() {
         startFullScan(true);
         return;
     }
-    if (index_->lastWasFull() || view->skipped || !view->available)
+    if (index_->lastWasFull() || !view->available)
         invalidateAction();
     else if (!changes_.empty())
         invalidateChangedAction(changes_);
@@ -791,14 +804,14 @@ void MainWindow::scanFinished() {
     }
     if (!changes_.empty())
         changeTimer_.start();
-    const bool keepRows = (liveUpdate_ || hadPreview) && snapshot_ && view->available && !view->skipped;
+    const bool keepRows = (liveUpdate_ || hadPreview) && snapshot_ && view->available;
     if (keepRows) {
         selectionChanges_.merge(scanBatch_);
         for (const auto &path : changes_.changedNames)
             selectionChanges_.add(path, false, true);
         selectionChanges_.rebuild |= index_->lastWasFull();
     }
-    scanBatch_.rebuild |= index_->lastWasFull() || cacheNeedsFull_;
+    scanBatch_.rebuild |= index_->lastWasFull() || cacheNeedsFull_ || scanBatch_.retry;
     cacheWriter_.submit(view, scanBatch_);
     cacheNeedsFull_ = false;
     snapshot_ = std::move(view);

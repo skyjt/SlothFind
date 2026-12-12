@@ -159,6 +159,50 @@ class LiveIndexTest : public QObject {
         QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
         QCOMPARE(errno, EAGAIN);
     }
+    void partialCoverageIsLocal() {
+        if (!::geteuid())
+            QSKIP("Requires an unprivileged process");
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path());
+        const auto stable = root + "/healthy", denied = root + "/blocked";
+        QVERIFY(!::mkdir(stable, 0700) && put(stable + "/doc"));
+        QVERIFY(!::mkdir(denied, 0700) && put(denied + "/report"));
+        QVERIFY(!::chmod(denied, 0000));
+        sf::Scope scope{root, {}};
+        sf::LiveIndex index(scope);
+        QCOMPARE(index.refresh()->skipped, 1);
+        QFile observations;
+        QVERIFY(observations.open(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC), QIODevice::ReadOnly,
+                                  QFileDevice::AutoCloseHandle));
+        QVERIFY(::inotify_add_watch(observations.handle(), stable, IN_OPEN) >= 0);
+        auto update = [&](int skipped, int count) {
+            sf::FileChanges changes;
+            index.drain(changes);
+            QVERIFY(!changes.empty());
+            auto view = index.update(changes);
+            QCOMPARE(view->skipped, skipped);
+            QCOMPARE(view->entries.size(), count);
+            char event[1024];
+            QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
+            QCOMPARE(errno, EAGAIN);
+            QVERIFY(!index.lastWasFull());
+        };
+        sf::FileChanges retry;
+        retry.retry = true;
+        auto deniedView = index.update({});
+        QCOMPARE(index.update(retry).get(), deniedView.get());
+        QVERIFY(put(root + "/new"));
+        update(1, 4);
+        QVERIFY(!::chmod(denied, 0700));
+        update(0, 5);
+        QVERIFY(!::chmod(denied, 0000));
+        update(1, 4);
+        QVERIFY(!::chmod(denied, 0700));
+        update(0, 5);
+        sf::FileChanges changes;
+        index.drain(changes);
+        compareToDisk(index.update(changes), scope);
+    }
     void burstAgainstExpectedPaths() {
         QTemporaryDir tmp;
         const auto root = QFile::encodeName(tmp.path());

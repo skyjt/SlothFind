@@ -121,9 +121,13 @@ int openRoot(const QByteArray &path, IndexWatcher *watcher = nullptr) {
     return parent.get() < 0 ? -1 : ::openat(parent.get(), ".", directoryFlags);
 }
 void problem(Catalog &c, const QByteArray &path, const QString &why) {
-    ++c.skipped;
-    if (c.issues.size() < 8)
-        c.issues.append(displayPath(path) + QStringLiteral(" — ") + why);
+    c.failures.insert(path, why);
+}
+void summarize(Catalog &c) {
+    c.skipped = c.failures.size();
+    c.issues.clear();
+    for (auto it = c.failures.cbegin(); it != c.failures.cend() && c.issues.size() < 8; ++it)
+        c.issues.append(displayPath(it.key()) + QStringLiteral(" — ") + it.value());
 }
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
                const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText);
@@ -329,6 +333,7 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
         c->watchCount = watcher->count();
         c->watchError = watcher->error();
     }
+    summarize(*c);
     c->checked = QDateTime::currentDateTime();
     sortEntries(*c, cancel, NameStorage::FreshScan);
     releaseIndexScratch(c->entries.size());
@@ -455,11 +460,30 @@ Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &
     if (!changed.empty() || !guard.error().isEmpty() || c->entries.isEmpty())
         return {};
     c->available = true;
+    summarize(*c);
     c->checked = QDateTime::currentDateTime();
     sortEntries(*c, cancel);
     return c->cancelled ? Snapshot{} : c;
 }
 
+void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &cancel) {
+    for (auto it = view.failures.cbegin(); it != view.failures.cend(); ++it) {
+        if (cancel && cancel())
+            return;
+        const auto &path = it.key();
+        if (excluded(view.scope, path))
+            continue;
+        // A still-denied directory needs neither a new snapshot nor an index/cache merge.
+        Fd dir(openRoot(path));
+        if (dir.get() < 0 && (errno == EACCES || errno == EPERM))
+            continue;
+        if (dir.get() >= 0 && ::faccessat(dir.get(), ".", R_OK | X_OK, 0))
+            continue;
+        if (dir.get() < 0 && view.scope.paths().contains(path))
+            continue;
+        batch.add(path, true);
+    }
+}
 Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher &watcher,
                    const Cancel &cancel) {
     // A null result asks the caller to rebuild both the catalog and its watch set.
@@ -520,9 +544,20 @@ Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher 
                 return std::make_shared<Catalog>(std::move(delta));
         }
     }
-    if (delta.skipped || !delta.hardLinks.isEmpty())
+    if (!delta.hardLinks.isEmpty())
         return {};
     auto next = std::make_shared<Catalog>(old);
+    if (!next->failures.isEmpty() || !delta.failures.isEmpty()) {
+        for (auto it = next->failures.begin(); it != next->failures.end();) {
+            if (replaced.contains(it.key()) || underChangedTree(it.key(), branches))
+                it = next->failures.erase(it);
+            else
+                ++it;
+        }
+        for (auto it = delta.failures.cbegin(); it != delta.failures.cend(); ++it)
+            next->failures.insert(it.key(), it.value());
+        summarize(*next);
+    }
     if (!branches.isEmpty()) {
         for (auto it = next->directories.begin(); it != next->directories.end();)
             if (underChangedTree(it.key(), branches))

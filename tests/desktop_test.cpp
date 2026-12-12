@@ -80,6 +80,48 @@ class DesktopTest : public QObject {
         QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir);
         QApplication::clipboard()->clear();
     }
+    void permissionRetryKeepsSelection() {
+        if (!::geteuid())
+            QSKIP("Requires an unprivileged process");
+        QTemporaryDir dir;
+        const auto root = QFile::encodeName(dir.path()), denied = root + "/blocked";
+        QVERIFY(!::mkdir(denied, 0700));
+        for (const auto &path : {"report", "blocked/report"}) {
+            QFile file(dir.filePath(path));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        QVERIFY(!::chmod(denied, 0000));
+        sf::MainWindow win({root, {}});
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        win.findChild<QLineEdit *>("searchEdit")->setText("report");
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        QCOMPARE(win.coverageStatus(), QString("部分覆盖"));
+        table->selectRow(0);
+        const auto before = win.snapshot();
+        auto *retry = win.findChild<QTimer *>("coverageRetry");
+        QVERIFY(retry && retry->isActive());
+        retry->start(1);
+        QTRY_COMPARE(retry->interval(), 30000);
+        QCOMPARE(win.snapshot().get(), before.get());
+        QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+        QFile file(dir.filePath("another-report"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QTRY_COMPARE(table->model()->rowCount(), 2);
+        QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+        QVERIFY(!::chmod(denied, 0700));
+        QTRY_COMPARE(table->model()->rowCount(), 3);
+        QCOMPARE(win.coverageStatus(), QString("实时监听"));
+        QVERIFY(!retry->isActive());
+        QVERIFY(!::chmod(denied, 0000));
+        QTRY_COMPARE(table->model()->rowCount(), 2);
+        QTRY_COMPARE(win.coverageStatus(), QString("部分覆盖"));
+        QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+        QCOMPARE(table->selectionModel()->selectedRows().first().data(Qt::ToolTipRole).toString(),
+                 dir.filePath("report"));
+        QVERIFY(!::chmod(denied, 0700));
+    }
     void cancelledFirstScope() {
         sf::MainWindow win;
         bool dismissed = false;

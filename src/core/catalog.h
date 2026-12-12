@@ -5,6 +5,7 @@
 #include <QDateTime>
 #include <QStringList>
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <QVector>
 #include <functional>
@@ -28,6 +29,8 @@ struct Catalog {
     EntryList entries;
     QHash<QByteArray, Identity> directories;
     QSet<QByteArray> hardLinks;
+    // Raw names remain unambiguous even when two escaped display paths coincide.
+    QMap<QByteArray, QString> failures;
     QStringList issues;
     int skipped = 0;
     int watchCount = 0;
@@ -54,6 +57,7 @@ bool localIndexLocation(const QByteArray &path);
 Scope effectiveScope(Scope scope);
 Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel = {}, int siblingBudget = 0);
 Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr);
+void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &cancel);
 Snapshot reconcile(const Catalog &previous, const FileChanges &changes, IndexWatcher &watcher,
                    const Cancel &cancel = {});
 // Reopens the recorded root and parent chain. The returned path still belongs to the recorded entry.

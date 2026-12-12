@@ -154,13 +154,18 @@ Snapshot LiveIndex::refresh(const Cancel &cancel) {
     return snapshot_;
 }
 Snapshot LiveIndex::update(const FileChanges &changes, const Cancel &cancel) {
-    if (!snapshot_ || changes.rebuild || snapshot_->skipped)
+    if (!snapshot_ || changes.rebuild)
         return refresh(cancel);
     lastFull_ = false;
-    if (changes.empty())
+    FileChanges batch = changes;
+    if (changes.retry)
+        retryFailedPaths(*snapshot_, batch, cancel);
+    if (batch.rebuild)
+        return refresh(cancel);
+    if (batch.empty())
         return snapshot_;
-    watcher_->forget(changes.subtrees);
-    auto next = reconcile(*snapshot_, changes, *watcher_, cancel);
+    watcher_->forget(batch.subtrees);
+    auto next = reconcile(*snapshot_, batch, *watcher_, cancel);
     if (!next)
         return refresh(cancel);
     snapshot_ = std::move(next);
