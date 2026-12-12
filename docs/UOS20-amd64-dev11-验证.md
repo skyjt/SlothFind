@@ -61,7 +61,7 @@
 
 ## 开发包与原场景对比
 
-[下载 0.1.0~dev11 amd64](../dist/slothfind_0.1.0~dev11_amd64.deb) · [校验文件](../dist/slothfind_0.1.0~dev11_amd64.deb.sha256)
+[下载 0.1.0~dev11 amd64](../dist/slothfind_0.1.0~dev11_amd64.deb) · [校验文件](../dist/slothfind_0.1.0~dev11_amd64.deb.sha256) · [原始记录和复跑脚本](../dist/slothfind-dev11-benchmark.tar.gz)
 
 安装包 SHA-256 为 `5acbf04ef54646ef6c94b783b407207369d413290e1cb506485564b3af55b78b`。
 
@@ -75,6 +75,19 @@
 | dev11 一个目录不可读 | 0 次 | 0 次 | 0.00 秒 |
 
 两次定时打开分别发生在 dev10 启动后约 14.54 和 29.56 秒。CPU 时间按系统时钟刻度计算，0.00 秒表示未观察到刻度增加。
+
+## 百万项正常和部分覆盖各静置 30 分钟
+
+用同一交付包在 Debian 10 中同时运行两个独立的后台进程，各自使用隔离配置、缓存与本地套接字，Qt 平台为 offscreen。共同的查找根下有 100 万项的正常子树、一个标记文件和一个含文件的失权目录。正常组显式排除该目录，部分覆盖组保留该目录。两组首次建库都观测到一次正常子树打开。只改标记文件，等两组都提交第 2 代缓存，再静置 1,800.009 秒。
+
+| 组别 | 单核平均 CPU | 进程 CPU 时间 | 采样最大 PSS | 进程写盘 | 主线程主动上下文切换增量 | inotify 监听 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 正常 | 0.0011% | 0.02 秒 | 142.21 MiB | 0 B | 6 | 50,004 |
+| 部分覆盖 | 0.0017% | 0.03 秒 | 142.16 MiB | 0 B | 24 | 50,004 |
+
+修改标记文件、静置全程以及恢复目录权限时，独立 inotify 观测到正常子树目录本身被打开 **0 次**。静置中每 30 秒取样，60 次样本的写盘计数均未增加，静置结束时两组缓存仍为第 2 代。PSS 按共享页分摊，主线程主动上下文切换不等同于全部唤醒次数。
+
+恢复权限后，部分覆盖组自动收录原本不可读的文件，正常组仍执行排除规则。SQLite quick_check 均为 ok。结束打开次数观测后，独立遍历磁盘并按原始路径逐条核对缓存。正常组 1,000,002 项，部分覆盖组 1,000,004 项，均为零差异。[复测程序](../tools/check-partial-idle.py)
 
 ## 百万项查找
 
@@ -98,3 +111,17 @@ Release 通用 x86-64 构建使用 Qt 5.11.3、GLib、XCB 和 SQLite 的系统�
 两个已具备运行依赖的干净容器分别断网执行全新安装和从 dev10 升级，验证 CLI、后台实例唤起、私有缓存权限、退出后改名恢复，以及回退到 dev10、卸载。原配置和样本文件的 SHA-256 一致，升级首次运行时未变更的旧缓存也保持原摘要。X11 额外实测中 stalonetray 在测试窗口退出时打印 BadWindow 清理告警，托盘、快捷键、单实例与拖放断言均通过。
 
 正式发行仍需指定 UOS 20 amd64 镜像上的索引选型、DDE 实际定位与粘贴、休眠和断电恢复、完整性能与 72 小时稳定性验证，以及单位分发许可和签名。此开发包未声明目标系统已获支持。
+
+## 复核记录
+
+在项目根目录运行以下命令。解包后的 README.md 还列出离线安装、跨日、查询、列表及 30 分钟对照的复跑方法。
+
+~~~sh
+(cd dist && sha256sum -c slothfind_0.1.0~dev11_amd64.deb.sha256)
+results=$(mktemp -d)
+tar -xzf dist/slothfind-dev11-benchmark.tar.gz -C "$results"
+(cd "$results" && sha256sum --quiet -c SHA256SUMS)
+python3 tools/check-results.py "$results/manifest.json" "$results/engine.jsonl" --enforce
+python3 tools/check-results.py "$results/manifest.json" "$results/desktop.jsonl" --enforce
+python3 tools/check-list-results.py "$results/manifest.json" "$results/list.jsonl" --rounds 3
+~~~

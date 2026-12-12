@@ -27,7 +27,7 @@ X11 会话中默认按 **Win+空格** 唤起窗口并选中搜索文本。关闭
 
 在「索引范围」可增减包含目录、添加排除目录或暂停本次扫描。在「搜索」可设置默认排序和匹配方式，查询历史默认关闭。窗口隐藏时继续监听，重新唤起会显示最新结果。右下角的「实时监听」可查看覆盖情况和监听数量。监听配额不足时会显示降级状态，每 15 秒自动重新校验。F5 可随时主动校验。
 
-[下载 dev11 amd64 开发包](dist/slothfind_0.1.0~dev11_amd64.deb) · [SHA-256](dist/slothfind_0.1.0~dev11_amd64.deb.sha256) · [dev11 测试报告](docs/UOS20-amd64-dev11-验证.md)
+[下载 dev11 amd64 开发包](dist/slothfind_0.1.0~dev11_amd64.deb) · [SHA-256](dist/slothfind_0.1.0~dev11_amd64.deb.sha256) · [dev11 测试报告](docs/UOS20-amd64-dev11-验证.md) · [原始测试记录](dist/slothfind-dev11-benchmark.tar.gz)
 
 这是 Debian 10 amd64、Qt 5.11.3 参考环境验证过的开发包。目标 UOS 20 办公镜像和 DDE 实机仍待验收。[dev10 版本记录](docs/UOS20-amd64-dev10-验证.md) · [dev10 桌面实测](docs/dev10-桌面逐项验收.md)
 
