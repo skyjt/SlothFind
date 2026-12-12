@@ -30,7 +30,8 @@ struct StartupPreview {
 class MainWindow : public QMainWindow {
     Q_OBJECT
   public:
-    explicit MainWindow(Scope initial = {}, QWidget *parent = nullptr);
+    explicit MainWindow(Scope initial = {}, QWidget *parent = nullptr,
+                        std::function<QDateTime()> clock = QDateTime::currentDateTime);
     ~MainWindow() override;
     void presentSearch();
     void useScope(Scope scope);
@@ -63,7 +64,11 @@ class MainWindow : public QMainWindow {
     void hideEvent(QHideEvent *event) override;
     bool eventFilter(QObject *obj, QEvent *event) override;
 
+  private slots:
+    void sleepChanged(bool sleeping);
+
   private:
+    void checkDay();
     void makeMenus();
     void chooseRoot();
     void setPersistentScope(Scope scope);
@@ -105,6 +110,9 @@ class MainWindow : public QMainWindow {
     Scope scope_;
     Snapshot snapshot_;
     Search spec_;
+    std::function<QDateTime()> clock_;
+    QTimer midnight_;
+    bool relativeDate_ = false;
     struct SortedRows {
         Order field;
         bool descending;

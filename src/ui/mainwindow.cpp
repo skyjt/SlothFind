@@ -16,6 +16,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDBusConnection>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDir>
@@ -163,10 +164,10 @@ QIcon statusDot(const QColor &color) {
     return QIcon(pix);
 }
 } // namespace
-MainWindow::MainWindow(Scope initial, QWidget *parent)
+MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()> clock)
     : QMainWindow(parent),
       settings_(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind"),
-      prefs_(Preferences::read(settings_)), scope_(std::move(initial)),
+      prefs_(Preferences::read(settings_)), scope_(std::move(initial)), clock_(std::move(clock)),
       systemPalette_(qApp->palette()) {
     setWindowTitle(QStringLiteral("SlothFind · 树懒查找"));
     setWindowIcon(QIcon(":/slothfind.png"));
@@ -388,6 +389,13 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     connect(edit_, &QLineEdit::textChanged, this, [this](const QString &text) {
         clearButton_->setVisible(!text.isEmpty());
         spec_.text = text;
+        relativeDate_ = false;
+        if (text.contains("today", Qt::CaseInsensitive)) {
+            const auto parsed = search(Catalog{}, spec_);
+            relativeDate_ = parsed.relativeDate && parsed.error.isEmpty();
+        }
+        spec_.today = clock_().date();
+        checkDay();
         requestQuery();
     });
     connect(type_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int i) {
@@ -457,6 +465,15 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
             launchScan(true);
         }
     });
+    midnight_.setSingleShot(true);
+    midnight_.setTimerType(Qt::PreciseTimer);
+    connect(&midnight_, &QTimer::timeout, this, &MainWindow::checkDay);
+    connect(qApp, &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive)
+            checkDay();
+    });
+    QDBusConnection::systemBus().connect("org.freedesktop.login1", "/org/freedesktop/login1",
+        "org.freedesktop.login1.Manager", "PrepareForSleep", this, SLOT(sleepChanged(bool)));
     queryTimer_.setInterval(prefs_.delay);
     queryTimer_.setSingleShot(true);
     connect(&queryTimer_, &QTimer::timeout, this, &MainWindow::launchQuery);
@@ -647,9 +664,27 @@ void MainWindow::setShortcutNotice(const QString &reason) {
     }
     shortcutNotice_->setVisible(!reason.isEmpty());
 }
+void MainWindow::sleepChanged(bool sleeping) {
+    if (!sleeping)
+        checkDay();
+}
+void MainWindow::checkDay() {
+    midnight_.stop();
+    if (!relativeDate_ || !isVisible())
+        return;
+    const auto now = clock_();
+    const QDateTime tomorrow(now.date().addDays(1), QTime(0, 0), Qt::LocalTime);
+    // Some local calendars skip midnight at the DST transition.
+    midnight_.start(tomorrow.isValid() ? qMax(1, int(now.msecsTo(tomorrow))) : 60000);
+    if (spec_.today != now.date()) {
+        spec_.today = now.date();
+        requestQuery();
+    }
+}
 void MainWindow::showEvent(QShowEvent *event) {
     QMainWindow::showEvent(event);
     shown_ = true;
+    checkDay();
     status();
     if (!askedRoot_ && scope_.root.isEmpty()) {
         askedRoot_ = true;
@@ -667,6 +702,7 @@ void MainWindow::showEvent(QShowEvent *event) {
     edit_->setFocus();
 }
 void MainWindow::hideEvent(QHideEvent *event) {
+    midnight_.stop();
     firstAction_ = FirstAction::None;
     if (scanning()) {
         if (previewGuard_)
@@ -922,7 +958,7 @@ void MainWindow::stopPreview() {
 void MainWindow::requestColdPreview() {
     if (scanGate_ && scanning() && !hasCache_ && isVisible() && !paused_) {
         auto spec = spec_;
-        spec.today = QDate::currentDate();
+        spec.today = clock_().date();
         scanGate_->request(spec, previewSeq_);
     }
 }
@@ -939,7 +975,7 @@ void MainWindow::launchPreview(CacheHints hints) {
     auto stop = previewStop_;
     const auto scope = scope_;
     auto spec = spec_;
-    spec.today = QDate::currentDate();
+    spec.today = clock_().date();
     previewWorker_.setFuture(QtConcurrent::run([scope, spec, stop, hints]() mutable {
         const auto cancel = [stop] { return stop->load(); };
         auto out = std::make_shared<StartupPreview>();
@@ -1055,7 +1091,7 @@ void MainWindow::launchQuery() {
     querying_ = querySeq_;
     auto data = snapshot_;
     auto spec = spec_;
-    spec.today = QDate::currentDate();
+    spec.today = clock_().date();
     queryStop_ = std::make_shared<std::atomic_bool>(false);
     auto stop = queryStop_;
     const bool reorder = sortOnly_;

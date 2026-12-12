@@ -19,6 +19,7 @@ struct QueryResult {
     QString error;
     int position = 0; // One-based Unicode code point.
     bool cancelled = false;
+    bool relativeDate = false;
 };
 QueryResult search(const Catalog &catalog, const Search &spec, const Cancel &cancel = {});
 bool resultBefore(const Entry &a, const Entry &b, const Search &order);

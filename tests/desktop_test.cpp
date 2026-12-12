@@ -218,6 +218,35 @@ class DesktopTest : public QObject {
         QVERIFY(!win.scanning() && !win.snapshot()->partial);
         QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
     }
+    void todayRefreshesWithoutFileEvents() {
+        QTemporaryDir dir;
+        QFile marker(dir.filePath("today.txt"));
+        QVERIFY(marker.open(QIODevice::WriteOnly));
+        marker.close();
+        const auto day = QFileInfo(marker).lastModified().date();
+        QDateTime now(day, QTime(23,59,59,800));
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}}, nullptr, [&] { return now; });
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        edit->setText("file: dm:ToDaY");
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        now = now.addSecs(1);
+        QTRY_COMPARE(table->model()->rowCount(), 0);
+        now = now.addDays(-1);
+        QVERIFY(QMetaObject::invokeMethod(&win, "sleepChanged", Q_ARG(bool, false)));
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        win.hide();
+        now = now.addDays(1);
+        win.show();
+        QTRY_COMPARE(table->model()->rowCount(), 0);
+        edit->setText("dm:" + day.toString(Qt::ISODate));
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        now = now.addDays(1);
+        QVERIFY(QMetaObject::invokeMethod(&win, "sleepChanged", Q_ARG(bool, false)));
+        QCOMPARE(table->model()->rowCount(), 1);
+    }
     void cancelledFirstScope() {
         sf::MainWindow win;
         bool dismissed = false;

@@ -251,9 +251,9 @@ class Parser {
             };
         }
         if (role == "dm") {
-            auto day = t.word.compare("today", Qt::CaseInsensitive) == 0
-                           ? spec.today
-                           : QDate::fromString(t.word, "yyyy-MM-dd");
+            const bool relative = t.word.compare("today", Qt::CaseInsensitive) == 0;
+            out.relativeDate |= relative;
+            auto day = relative ? spec.today : QDate::fromString(t.word, "yyyy-MM-dd");
             if (!day.isValid()) {
                 fail("E_DATE", t.pos);
                 return {};
