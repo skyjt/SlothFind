@@ -41,6 +41,58 @@ struct ScanGate {
     std::atomic_bool stop{false}, paused{false};
     QMutex mutex;
     QWaitCondition resume;
+    // Only owned path bytes and parent identities cross the worker boundary. The
+    // append-only spelling buffers are not safe to share until the scan finishes.
+    std::atomic<quint64> wanted{0};
+    Search query;
+    quint64 sampling = 0;
+    int offset = 0;
+    void request(const Search &spec, quint64 seq) {
+        QMutexLocker lock(&mutex);
+        query = spec;
+        wanted.store(seq);
+    }
+    CacheHints sample(const Catalog &scan, quint64 seq) {
+        if (sampling != seq) {
+            sampling = seq;
+            offset = 0;
+        }
+        Search spec;
+        {
+            QMutexLocker lock(&mutex);
+            spec = query;
+        }
+        const auto cancelled = [&] { return stop.load() || wanted.load() != seq; };
+        CacheHints hints;
+        // Bound work per checkpoint even for a late query on a large tree.
+        const int end = qMin(scan.entries.size(), offset + 8192);
+        Catalog chunk;
+        chunk.entries.building().reserve(end - offset);
+        while (offset < end)
+            chunk.entries.building().append(scan.entries[offset++]);
+        const auto result = search(chunk, spec, cancelled);
+        if (cancelled() || !result.error.isEmpty())
+            return {};
+        int count = 0;
+        for (int row : result.rows) {
+            const auto &entry = chunk.entries[row];
+            auto path = entry.rawParent();
+            hints.names[path].append(entry.rawName());
+            while (!hints.directories.contains(path)) {
+                if (scan.rootIds.contains(path)) {
+                    hints.directories.insert(path, scan.rootIds.value(path));
+                    break;
+                }
+                if (!scan.directories.contains(path) || path == "/")
+                    break;
+                hints.directories.insert(path, scan.directories.value(path));
+                path.truncate(qMax(1, path.lastIndexOf('/')));
+            }
+            if (++count == 256)
+                break;
+        }
+        return hints;
+    }
     bool checkpoint() {
         if (paused.load()) {
             QMutexLocker lock(&mutex);
@@ -364,12 +416,14 @@ MainWindow::MainWindow(Scope initial, QWidget *parent)
     connect(&queryWorker_, &QFutureWatcher<QueryResult>::finished, this, &MainWindow::queryFinished);
     previewTimer_.setSingleShot(true);
     previewTimer_.setInterval(35);
-    connect(&previewTimer_, &QTimer::timeout, this, &MainWindow::launchPreview);
+    connect(&previewTimer_, &QTimer::timeout, this, [this] { launchPreview(); });
     connect(&previewWorker_, &QFutureWatcher<std::shared_ptr<StartupPreview>>::finished, this, &MainWindow::previewFinished);
     connect(&cacheWriter_, &CacheWriter::opened, this, [this](quint64 epoch, bool usable, const QString &error) {
         if (epoch != scanSeq_)
             return;
         hasCache_ = usable;
+        if (usable && scanGate_)
+            scanGate_->wanted.store(0);
         cacheError_ = error;
         if (usable && scanning() && isVisible())
             previewTimer_.start();
@@ -606,7 +660,7 @@ void MainWindow::showEvent(QShowEvent *event) {
                 chooseRoot();
         });
     }
-    if (scanning() && hasCache_)
+    if (scanning())
         previewTimer_.start();
     else if (pending_ && snapshot_)
         queryTimer_.start();
@@ -701,11 +755,26 @@ void MainWindow::launchScan(bool live, bool changeScope) {
     scanGate_ = std::make_shared<ScanGate>();
     auto gate = scanGate_;
     const auto scope = scope_;
-    scanWorker_.setFuture(QtConcurrent::run([index, gate, batch, live, changeScope, scope] {
+    if (!live)
+        requestColdPreview();
+    scanWorker_.setFuture(QtConcurrent::run([this, index, gate, batch, live, changeScope, scope] {
         const auto cancel = [gate] { return gate->checkpoint(); };
         if (changeScope)
             return index->changeScope(scope, batch, cancel);
-        return live ? index->update(batch, cancel) : index->refresh(cancel);
+        if (live)
+            return index->update(batch, cancel);
+        return index->refresh(cancel, [this, gate](const Catalog &scan) {
+            auto seq = gate->wanted.load();
+            if (!seq)
+                return;
+            const auto hints = gate->sample(scan, seq);
+            if (hints.names.isEmpty() || !gate->wanted.compare_exchange_strong(seq, 0))
+                return;
+            QMetaObject::invokeMethod(this, [this, seq, hints] {
+                if (previewSeq_ == seq && !hasCache_ && scanning())
+                    launchPreview(hints);
+            }, Qt::QueuedConnection);
+        });
     }));
 }
 void MainWindow::listenForChanges() {
@@ -768,7 +837,7 @@ void MainWindow::toggleScanPause() {
         return;
     paused_ = !paused_;
     scanGate_->setPaused(paused_);
-    if (!paused_ && !previewGuard_ && hasCache_ && isVisible())
+    if (!paused_ && !previewGuard_ && isVisible())
         previewTimer_.start();
     status();
     emit snapshotChanged();
@@ -837,6 +906,8 @@ void MainWindow::scanFinished() {
     firstAction_ = first;
 }
 void MainWindow::stopPreview() {
+    if (scanGate_)
+        scanGate_->wanted.store(0);
     ++previewSeq_;
     if (previewStop_)
         previewStop_->store(true);
@@ -848,9 +919,20 @@ void MainWindow::stopPreview() {
     }
     previewGuard_.reset();
 }
-void MainWindow::launchPreview() {
-    if (previewRunning_ || previewGuard_ || !hasCache_ || !scanning() || !isVisible() || paused_)
+void MainWindow::requestColdPreview() {
+    if (scanGate_ && scanning() && !hasCache_ && isVisible() && !paused_) {
+        auto spec = spec_;
+        spec.today = QDate::currentDate();
+        scanGate_->request(spec, previewSeq_);
+    }
+}
+void MainWindow::launchPreview(CacheHints hints) {
+    if (previewRunning_ || previewGuard_ || !scanning() || !isVisible() || paused_)
         return;
+    if (hints.names.isEmpty() && !hasCache_) {
+        requestColdPreview();
+        return;
+    }
     previewRunning_ = true;
     previewRunningSeq_ = previewSeq_;
     previewStop_ = std::make_shared<std::atomic_bool>(false);
@@ -858,14 +940,16 @@ void MainWindow::launchPreview() {
     const auto scope = scope_;
     auto spec = spec_;
     spec.today = QDate::currentDate();
-    previewWorker_.setFuture(QtConcurrent::run([scope, spec, stop] {
+    previewWorker_.setFuture(QtConcurrent::run([scope, spec, stop, hints]() mutable {
         const auto cancel = [stop] { return stop->load(); };
         auto out = std::make_shared<StartupPreview>();
-        const auto hints = IndexCache::hints(cacheDirectory(), scope, spec, cancel);
+        const bool cached = hints.names.isEmpty();
+        if (cached)
+            hints = IndexCache::hints(cacheDirectory(), scope, spec, cancel);
         if (hints.names.isEmpty() || cancel())
             return out;
         out->guard = std::make_shared<IndexWatcher>();
-        out->view = verifyHints(scope, hints, *out->guard, cancel, spec.text.isEmpty() ? 0 : 512);
+        out->view = verifyHints(scope, hints, *out->guard, cancel, cached && !spec.text.isEmpty() ? 512 : 0);
         if (out->view)
             out->result = search(*out->view, spec, cancel);
         return out;
@@ -917,8 +1001,12 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
         stopPreview();
         if (hadPreview)
             clearIndexView();
-        if (hasCache_ && isVisible())
-            previewTimer_.start();
+        if (isVisible()) {
+            if (hasCache_)
+                previewTimer_.start();
+            else
+                requestColdPreview();
+        }
     }
     sortOnly_ = sortOnly && withheld_.isEmpty() && error_.isEmpty() && model_->shows(snapshot_);
     refreshRows_ = (indexChanged || (sortOnly && !sortOnly_)) && isVisible() && bool(model_->snapshot());
@@ -1153,7 +1241,7 @@ void MainWindow::status() {
 QString MainWindow::coverageStatus() const {
     if (paused_)
         return "扫描已暂停";
-    if (lostEvents_ || !withheld_.isEmpty())
+    if (lostEvents_ || !withheld_.isEmpty() || previewGuard_)
         return "校验中";
     if (scanning())
         return hasCache_ ? "校验中" : "正在读取";
@@ -1256,7 +1344,7 @@ void MainWindow::showCoverage() {
         chooseRoot();
         return;
     }
-    switch (coverageDialog(this, scope_, snapshot_, lostEvents_ || !withheld_.isEmpty() || (scanning() && hasCache_), cacheError_)) {
+    switch (coverageDialog(this, scope_, snapshot_, lostEvents_ || !withheld_.isEmpty() || (scanning() && (hasCache_ || previewGuard_)), cacheError_)) {
     case CoverageChoice::Settings:
         emit optionsRequested(OptionsDialog::Index);
         break;

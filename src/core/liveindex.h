@@ -53,7 +53,7 @@ class IndexWatcher {
 class LiveIndex {
   public:
     explicit LiveIndex(Scope scope) : scope_(std::move(scope)) {}
-    Snapshot refresh(const Cancel &cancel = {});
+    Snapshot refresh(const Cancel &cancel = {}, const ScanProgress &progress = {});
     Snapshot update(const FileChanges &changes, const Cancel &cancel = {});
     Snapshot changeScope(const Scope &scope, FileChanges batch = {}, const Cancel &cancel = {});
     void drain(FileChanges &changes) {

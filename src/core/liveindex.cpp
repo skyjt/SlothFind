@@ -208,11 +208,11 @@ void IndexWatcher::forget(const QSet<QByteArray> &subtrees, const Scope *newScop
         it = watches_.erase(it);
     }
 }
-Snapshot LiveIndex::refresh(const Cancel &cancel) {
+Snapshot LiveIndex::refresh(const Cancel &cancel, const ScanProgress &progress) {
     lastFull_ = true;
     watcher_.reset();
     watcher_ = std::make_unique<IndexWatcher>();
-    snapshot_ = scan(scope_, cancel, watcher_.get());
+    snapshot_ = scan(scope_, cancel, watcher_.get(), progress);
     return snapshot_;
 }
 Snapshot LiveIndex::update(const FileChanges &changes, const Cancel &cancel) {

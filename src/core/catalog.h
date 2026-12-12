@@ -62,7 +62,10 @@ void releaseIndexScratch(int entries);
 bool localIndexLocation(const QByteArray &path);
 Scope effectiveScope(Scope scope);
 Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel = {}, int siblingBudget = 0);
-Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr);
+// The callback runs synchronously on the scanner. Never retain the mutable catalog or its entries.
+using ScanProgress = std::function<void(const Catalog &)>;
+Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr,
+              const ScanProgress &progress = {});
 void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &cancel);
 Snapshot reconcile(const Catalog &previous, const Scope &scope, const FileChanges &changes, IndexWatcher &watcher,
                    const Cancel &cancel = {});

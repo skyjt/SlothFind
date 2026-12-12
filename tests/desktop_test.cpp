@@ -190,6 +190,34 @@ class DesktopTest : public QObject {
         QVERIFY(QDir(dir.path()).rename("z", "0"));
         QTRY_COMPARE(table->selectionModel()->selectedRows().value(0).data().toString(), QString("0"));
     }
+    void searchableDuringFirstScan() {
+        QTemporaryDir dir;
+        const auto root = QFile::encodeName(dir.path());
+        for (int i = 0; i < 20000; ++i) {
+            QFile file(dir.filePath(QString("报表-%1.txt").arg(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        sf::MainWindow win({root, {}});
+        auto *table = win.findChild<QTableView *>("resultView");
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        edit->setText("报表 ext:txt");
+        bool sawPreview = false;
+        connect(&win, &sf::MainWindow::snapshotChanged, &win, [&] {
+            auto view = win.snapshot();
+            if (!view || !view->partial || !win.scanning() || sawPreview)
+                return;
+            sawPreview = true;
+            QVERIFY(table->model()->rowCount() > 0 && table->model()->rowCount() <= 256);
+            QVERIFY(win.findChild<QLabel *>("resultCount")->text().contains("继续校验中"));
+            QVERIFY(sf::currentEntry(*view, view->entries.first()));
+            table->selectRow(0);
+        });
+        win.show();
+        QTRY_COMPARE(table->model()->rowCount(), 20000);
+        QVERIFY(sawPreview);
+        QVERIFY(!win.scanning() && !win.snapshot()->partial);
+        QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+    }
     void cancelledFirstScope() {
         sf::MainWindow win;
         bool dismissed = false;

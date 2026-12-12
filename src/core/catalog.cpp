@@ -130,9 +130,10 @@ void summarize(Catalog &c) {
         c.issues.append(displayPath(it.key()) + QStringLiteral(" — ") + it.value());
 }
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
-               const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText);
+               const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText, const ScanProgress &progress);
 void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray &name, quint64 device,
-               const Mounts &mounts, const Cancel &cancel, IndexWatcher *watcher, bool descend) {
+               const Mounts &mounts, const Cancel &cancel, IndexWatcher *watcher, bool descend,
+               const ScanProgress &progress = {}) {
     if (name.startsWith('.'))
         return;
     const auto &base = siblings.parentPath();
@@ -151,6 +152,8 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
         c.hardLinks.insert(path);
     c.entries.building().append(siblings.make(
         name, identity(st), S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec));
+    if (progress && !(c.entries.size() % 2048))
+        progress(c);
     if (!descend || !S_ISDIR(st.st_mode) || path == c.scope.root || c.scope.extraRoots.contains(path))
         return;
     const int child = ::openat(fd, name.constData(), directoryFlags);
@@ -165,10 +168,11 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
         return;
     }
     c.directories.insert(path, identity(opened));
-    enumerate(c, child, path, device, mounts, cancel, watcher, siblings.scanText());
+    enumerate(c, child, path, device, mounts, cancel, watcher, siblings.scanText(), progress);
 }
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
-               const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText) {
+               const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText,
+               const ScanProgress &progress) {
     DIR *dir = ::fdopendir(owned);
     if (!dir) {
         ::close(owned);
@@ -198,7 +202,7 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
             return;
         }
         const QByteArray name(d->d_name);
-        readChild(c, fd, siblings, name, device, mounts, cancel, watcher, true);
+        readChild(c, fd, siblings, name, device, mounts, cancel, watcher, true, progress);
         if (c.cancelled)
             return;
     }
@@ -304,7 +308,8 @@ Scope effectiveScope(Scope s) {
 }
 namespace {
 void scanRoot(Catalog &c, const QByteArray &root, const Mounts &mounts,
-              const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText) {
+              const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText,
+               const ScanProgress &progress) {
     const auto &s = c.scope;
     if (excluded(s, root) || !allowedRoot(root, mounts)) {
         problem(c, root, QStringLiteral("请选择可核验的本地文件系统目录"));
@@ -320,10 +325,10 @@ void scanRoot(Catalog &c, const QByteArray &root, const Mounts &mounts,
     }
     c.rootIds.insert(root, identity(st));
     c.available = true;
-    enumerate(c, fd, root, quint64(st.st_dev), mounts, cancel, watcher, scanText);
+    enumerate(c, fd, root, quint64(st.st_dev), mounts, cancel, watcher, scanText, progress);
 }
 } // namespace
-Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
+Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher, const ScanProgress &progress) {
     auto c = std::make_shared<Catalog>();
     ScanText scanText;
     c->scope = effectiveScope(std::move(scope));
@@ -332,7 +337,7 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
     if (watcher)
         watcher->setExcludes(s.excludes);
     for (const auto &root : s.paths()) {
-        scanRoot(*c, root, mounts, cancel, watcher, &scanText);
+        scanRoot(*c, root, mounts, cancel, watcher, &scanText, progress);
         if (c->cancelled)
             return c;
     }
@@ -340,6 +345,8 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher) {
         c->watchCount = watcher->count();
         c->watchError = watcher->error();
     }
+    if (progress && c->entries.size() >= 2048)
+        progress(*c);
     summarize(*c);
     c->checked = QDateTime::currentDateTime();
     if (watcher)
@@ -540,7 +547,7 @@ Snapshot reconcile(const Catalog &old, const Scope &scope, const FileChanges &ch
     const auto mounts = mountTable();
     for (const auto &root : scope.paths()) {
         if (underChangedTree(root, branches))
-            scanRoot(delta, root, mounts, cancel, &watcher, nullptr);
+            scanRoot(delta, root, mounts, cancel, &watcher, nullptr, {});
         if (delta.cancelled)
             return std::make_shared<Catalog>(std::move(delta));
     }

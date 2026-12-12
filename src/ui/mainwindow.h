@@ -77,7 +77,8 @@ class MainWindow : public QMainWindow {
     void startFullScan(bool lostEvents);
     void requestQuery(bool sortOnly = false, bool indexChanged = false);
     void launchQuery();
-    void launchPreview();
+    void launchPreview(CacheHints hints = {});
+    void requestColdPreview();
     void stopPreview();
     void previewFinished();
     void invalidatePreview();
