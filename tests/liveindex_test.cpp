@@ -396,6 +396,40 @@ class LiveIndexTest : public QObject {
         QCOMPARE(saved[101].path(), base[100].path());
         QCOMPARE(saved[101].size, qint64(22));
     }
+    void movePairAcrossDrainCalls() {
+        QFile limit("/proc/sys/fs/inotify/max_queued_events");
+        QVERIFY(limit.open(QIODevice::ReadOnly));
+        // Eight 32 KiB reads, with 32 bytes per short-name event. Force MOVED_FROM
+        // to be the final event in the first drain and MOVED_TO the first in the next.
+        constexpr int perDrain = 8 * 32768 / 32;
+        if (limit.readAll().trimmed().toInt() <= perDrain)
+            QSKIP("Kernel queue too small to split a move without overflowing");
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path());
+        const auto a = root + "/a", b = root + "/b";
+        const auto source = root + "/report", dest = root + "/renamed";
+        QVERIFY(put(a) && put(b) && put(source));
+        sf::IndexWatcher watcher;
+        const int fd = ::open(root, O_DIRECTORY | O_RDONLY | O_CLOEXEC);
+        QVERIFY(fd >= 0);
+        watcher.observe(fd, root);
+        ::close(fd);
+        QVERIFY(watcher.error().isEmpty());
+        // Alternate names so the kernel cannot coalesce consecutive ATTRIB events.
+        for (int i = 0; i < perDrain - 1; ++i)
+            QVERIFY(!::chmod(i % 2 ? a : b, (i / 2) % 2 ? 0600 : 0640));
+        QVERIFY(!::rename(source, dest));
+        sf::FileChanges pending;
+        watcher.drain(pending);
+        QVERIFY(!pending.rebuild && pending.moves.isEmpty());
+        QCOMPARE(pending.departures.size(), 1);
+        QCOMPARE(pending.departures.cbegin().value(), source);
+        watcher.drain(pending);
+        QVERIFY(!pending.rebuild && pending.departures.isEmpty());
+        QCOMPARE(pending.moves.value(source), dest);
+        QCOMPARE(pending.changedNames, (QSet<QByteArray>{source, dest}));
+        QVERIFY(pending.ambiguous.isEmpty());
+    }
     void kernelQueueOverflow() {
         QFile limit("/proc/sys/fs/inotify/max_queued_events");
         QVERIFY(limit.open(QIODevice::ReadOnly));
