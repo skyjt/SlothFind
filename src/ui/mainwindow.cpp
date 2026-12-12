@@ -421,7 +421,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     });
     connect(QApplication::clipboard(), &QClipboard::dataChanged, this, [this] { ++clipboardSeq_; });
     connect(&scanWorker_, &QFutureWatcher<Snapshot>::finished, this, &MainWindow::scanFinished);
-    connect(&queryWorker_, &QFutureWatcher<QueryResult>::finished, this, &MainWindow::queryFinished);
+    connect(&queryWorker_, &QFutureWatcherBase::finished, this, &MainWindow::queryFinished);
     previewTimer_.setSingleShot(true);
     previewTimer_.setInterval(35);
     connect(&previewTimer_, &QTimer::timeout, this, [this] { launchPreview(); });
@@ -1102,8 +1102,8 @@ void MainWindow::launchQuery() {
     auto rows = reorder || previousView ? model_->rows() : QVector<int>{};
     queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, rows, previousView, changes, withheld]() mutable {
         const auto cancelled = [stop] { return stop->load(); };
-        DesktopResult desktop;
-        auto &result = desktop.query;
+        auto desktop = std::make_shared<DesktopResult>();
+        auto &result = desktop->query;
         if (!reorder) {
             result = search(*data, spec, cancelled);
             if (!withheld.isEmpty() && !result.cancelled) {
@@ -1120,10 +1120,10 @@ void MainWindow::launchQuery() {
                 result.rows.resize(kept);
             }
             if (previousView && !result.cancelled) {
-                desktop.previousRows = ResultView::previousRows(*previousView, rows, *data,
+                desktop->previousRows = ResultView::previousRows(*previousView, rows, *data,
                                                                 result.rows, changes, cancelled);
-                if (!desktop.previousRows.isEmpty())
-                    releaseIndexScratch(desktop.previousRows.size());
+                if (!desktop->previousRows.isEmpty())
+                    releaseIndexScratch(desktop->previousRows.size());
             }
             result.cancelled |= cancelled();
             return desktop;
@@ -1136,7 +1136,9 @@ void MainWindow::launchQuery() {
 }
 void MainWindow::queryFinished() {
     queryRunning_ = false;
-    auto result = queryWorker_.result();
+    // The watcher keeps its last future. Take the contents so the dense
+    // selection map can be released immediately after the model update.
+    auto result = std::move(*queryWorker_.result());
     if (querying_ != querySeq_) {
         if (snapshot_ && isVisible())
             queryTimer_.start();

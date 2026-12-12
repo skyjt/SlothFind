@@ -1,5 +1,5 @@
 #include "ui/mainwindow.h"
-#include <QApplication>
+#include "ui/application.h"
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
@@ -32,7 +32,7 @@ int main(int argc, char **argv) {
         return 1;
     qputenv("XDG_CACHE_HOME", QFile::encodeName(config.filePath("cache")));
     qputenv("XDG_CONFIG_HOME", QFile::encodeName(config.path()));
-    QApplication app(argc, argv);
+    sf::WidgetApplication app(argc, argv);
     const auto args = app.arguments();
     const bool existing = args.size() == 4 && args.at(1) == "--tree";
     const int count = (existing ? args.at(3) : args.value(1)).toInt();

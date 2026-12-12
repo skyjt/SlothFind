@@ -1,7 +1,7 @@
 #include "bench-pss.h"
 #include "desktop/resident.h"
 #include "ui/mainwindow.h"
-#include <QApplication>
+#include "ui/application.h"
 #include <QElapsedTimer>
 #include <QEventLoop>
 #include <QFile>
@@ -30,7 +30,7 @@ void idleSample(const char *state, int seconds) {
 }
 } // namespace
 int main(int argc, char **argv) {
-    QApplication app(argc, argv);
+    sf::WidgetApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
     const bool recheck = argc == 5 && QByteArray(argv[4]) == "--recheck";
     if ((argc != 4 && !recheck) || QByteArray(argv[1]).isEmpty()) {

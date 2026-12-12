@@ -1,6 +1,6 @@
 #include "bench-manifest.h"
 #include "ui/mainwindow.h"
-#include <QApplication>
+#include "ui/application.h"
 #include <QElapsedTimer>
 #include <QFile>
 #include <QLabel>
@@ -14,7 +14,7 @@
 int main(int argc, char **argv) {
     QElapsedTimer clock;
     clock.start();
-    QApplication app(argc, argv);
+    sf::WidgetApplication app(argc, argv);
     if (argc < 5) {
         std::fprintf(stderr,
                      "Usage: slothfind-restart-bench ROOT QUERY EXPECTED_NAME first|full [MANIFEST]\n");

@@ -126,7 +126,7 @@ class MainWindow : public QMainWindow {
         QueryResult query;
         QVector<int> previousRows;
     };
-    QFutureWatcher<DesktopResult> queryWorker_;
+    QFutureWatcher<std::shared_ptr<DesktopResult>> queryWorker_;
     std::shared_ptr<ScanGate> scanGate_;
     std::shared_ptr<LiveIndex> index_;
     CacheWriter cacheWriter_;

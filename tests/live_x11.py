@@ -33,6 +33,28 @@ def main(app):
         runtime.mkdir(mode=0o700)
         os.environ.update(XDG_CACHE_HOME=str(base / "cache"), XDG_RUNTIME_DIR=str(runtime), XDG_CONFIG_HOME=str(base / "config"),
                           XDG_SESSION_TYPE="x11", QT_QPA_PLATFORM="xcb", LC_ALL="C.UTF-8")
+        database = base / "cache" / "slothfind" / "index.db"
+
+        def committed(path):
+            if not database.is_file():
+                return False
+            try:
+                with contextlib.closing(sqlite3.connect(str(database), timeout=0.05)) as db:
+                    return bool(db.execute(
+                        "SELECT 1 FROM entries e JOIN dirs d ON d.id=e.parent WHERE d.path=? AND e.name=?",
+                        (os.fsencode(path.parent), os.fsencode(path.name))).fetchone())
+            except sqlite3.OperationalError:
+                return False
+
+        def expect_selection(path):
+            # Do not refocus the search or press Down. Use the original selection after it moves.
+            wait_for(lambda: committed(path), "renamed entry committed")
+            key("ctrl+shift+c")
+            wait_for(lambda: clipboard_text() == str(path), "selection did not follow " + str(path))
+
+        # The destination must already be watched for the kernel to report both move events.
+        archive = root / "archive"
+        archive.mkdir()
         anchor = root / "z-report-基准.txt"
         anchor.write_text("anchor")
         stack.enter_context(child(["openbox"]))
@@ -46,9 +68,13 @@ def main(app):
         created = root / "a-report-新建.txt"
         created.write_text("new")
         expect_first(created)
-        renamed = root / "b-report-改名.txt"
+        renamed = archive / "zz-report-改名.txt"
         created.rename(renamed)
-        expect_first(renamed)
+        expect_selection(renamed)
+        saved = root / "saved"
+        archive.rename(saved)
+        renamed = saved / renamed.name
+        expect_selection(renamed)
         renamed.unlink()
         expect_first(anchor)
         key("ctrl+w")
@@ -62,18 +88,7 @@ def main(app):
         private.mkdir()
         secret = private / "private-report-个人.txt"
         secret.write_text("private")
-        database = base / "cache" / "slothfind" / "index.db"
-
-        def committed():
-            if not database.is_file():
-                return False
-            try:
-                with contextlib.closing(sqlite3.connect(str(database), timeout=0.05)) as db:
-                    return bool(db.execute("SELECT 1 FROM entries WHERE name=?", (os.fsencode(secret.name),)).fetchone())
-            except sqlite3.OperationalError:
-                return False
-
-        wait_for(committed, "live update committed to the index")
+        wait_for(lambda: committed(secret), "live update committed to the index")
         key("ctrl+q")
         assert owner.wait(5) == 0
         renamed = root / "c-report-归档.txt"

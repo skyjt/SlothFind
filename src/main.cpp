@@ -1,6 +1,6 @@
 #include "desktop/instance.h"
 #include "desktop/resident.h"
-#include <QApplication>
+#include "ui/application.h"
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
@@ -9,7 +9,7 @@
 int main(int argc, char **argv) {
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
     QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
-    QApplication app(argc, argv);
+    sf::WidgetApplication app(argc, argv);
     app.setApplicationName("slothfind");
     app.setApplicationDisplayName("SlothFind");
     app.setDesktopFileName("slothfind");

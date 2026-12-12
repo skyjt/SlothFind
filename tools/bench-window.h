@@ -1,6 +1,6 @@
 #pragma once
 #include "core/catalog.h"
-#include <QApplication>
+#include "ui/application.h"
 #include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QEvent>
@@ -8,14 +8,14 @@
 #include <QUrl>
 
 namespace sfbench {
-class FrameApplication : public QApplication {
+class FrameApplication : public sf::WidgetApplication {
     Q_OBJECT
   public slots:
     void recordOpen(const QUrl &url) { opened.append(url); }
 
   public:
     QList<QUrl> opened;
-    using QApplication::QApplication;
+    using sf::WidgetApplication::WidgetApplication;
     QObject *window = nullptr, *surface = nullptr;
     std::function<void()> frameComplete;
     bool painted = false;
