@@ -247,6 +247,96 @@ class DesktopTest : public QObject {
         QVERIFY(QMetaObject::invokeMethod(&win, "sleepChanged", Q_ARG(bool, false)));
         QCOMPARE(table->model()->rowCount(), 1);
     }
+    void partialClipboardConfirmation() {
+        QTemporaryDir dir;
+        const auto root = QFile::encodeName(dir.path());
+        QVERIFY(!::symlink("missing", root + "/broken"));
+        QList<QUrl> expected;
+        for (const auto &name : {"a.txt", "z.txt"}) {
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            expected.append(QUrl::fromLocalFile(file.fileName()));
+        }
+        sf::MainWindow win({root, {}});
+        win.show();
+        auto *table = win.findChild<QTableView *>("resultView");
+        QTRY_COMPARE(table->model()->rowCount(), 3);
+        table->setFocus();
+        table->selectAll();
+        auto *clip = QApplication::clipboard();
+        clip->setText("original");
+        QTimer answer;
+        int prompts = 0;
+        bool correct = true;
+        connect(&answer, &QTimer::timeout, &win, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                correct &= dialog->windowTitle().contains("1 项无法复制，仅复制其余 2 项");
+                if (++prompts == 1)
+                    dialog->reject();
+                else {
+                    if (prompts == 2)
+                        clip->setText("external");
+                    dialog->accept();
+                }
+            }
+        });
+        answer.start(10);
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QTRY_COMPARE(prompts, 1);
+        QCOMPARE(clip->text(), QString("original"));
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QTRY_COMPARE(prompts, 2);
+        QCOMPARE(clip->text(), QString("external"));
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QTRY_COMPARE(prompts, 3);
+        QTRY_COMPARE(clip->mimeData()->urls(), expected);
+        QVERIFY(correct);
+    }
+    void clipboardByteLimit() {
+        QTemporaryDir dir;
+        QString folder = dir.path();
+        for (int i = 0; i < 4; ++i)
+            folder += "/" + QString(70, QChar(0x62a5));
+        QVERIFY(QDir().mkpath(folder));
+        const int count = 3500;
+        QList<QUrl> expected;
+        for (int i = 0; i < count; ++i) {
+            QFile file(folder + QString("/%1.txt").arg(i, 4, 10, QChar('0')));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            expected.append(QUrl::fromLocalFile(file.fileName()));
+        }
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        win.findChild<QLineEdit *>("searchEdit")->setText("file:");
+        auto *table = win.findChild<QTableView *>("resultView");
+        QTRY_COMPARE(table->model()->rowCount(), count);
+        table->setFocus();
+        table->selectAll();
+        auto *clip = QApplication::clipboard();
+        clip->setText("original");
+        int prompts = 0;
+        bool correct = true;
+        QTimer answer;
+        connect(&answer, &QTimer::timeout, &win, [&] {
+            if (auto *dialog = qobject_cast<QDialog *>(QApplication::activeModalWidget())) {
+                correct &= dialog->windowTitle().contains("8 MiB");
+                if (++prompts == 1)
+                    dialog->reject();
+                else
+                    dialog->accept();
+            }
+        });
+        answer.start(10);
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QTRY_COMPARE(prompts, 1);
+        QCOMPARE(clip->text(), QString("original"));
+        QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+        QTRY_COMPARE(prompts, 2);
+        QVERIFY(correct);
+        QTRY_VERIFY(clip->mimeData()->hasUrls());
+        QVERIFY(clip->mimeData()->data("text/uri-list").size() > 8 * 1024 * 1024);
+        QCOMPARE(clip->mimeData()->urls(), expected);
+    }
     void cancelledFirstScope() {
         sf::MainWindow win;
         bool dismissed = false;

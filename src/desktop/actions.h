@@ -10,6 +10,9 @@ struct Transfer {
     QList<QUrl> urls;
     QStringList text;
     QString error;
+    QVector<int> validIds;
+    int skipped = 0;
+    bool oversized = false;
     bool ambiguous = false;
     QByteArray uriList, desktopCopy;
     QString clipboardText;
@@ -21,7 +24,7 @@ struct SelectedRows {
 };
 Transfer prepare(const Snapshot &snapshot, const QVector<int> &items, Action action);
 Transfer prepareSelection(const Snapshot &snapshot, const SelectedRows &selection, Action action,
-                          const Cancel &cancel);
+                          const Cancel &cancel, bool sizeConfirmed = false);
 QMimeData *fileMime(const Transfer &transfer);
 using Notice = std::function<void(const QString &)>;
 void reveal(const QList<QUrl> &targets, QObject *owner, const Notice &notice,

@@ -92,7 +92,7 @@ class MainWindow : public QMainWindow {
     void displayQuery(QueryResult result, const QVector<int> &previousRows = {});
     void status();
     void showCoverage();
-    void execute(Action action, QVector<int> ids = {});
+    void execute(Action action, QVector<int> ids = {}, bool sizeConfirmed = false);
     void invalidateAction();
     void invalidateChangedAction(const FileChanges &changes);
     void notify(const QString &text, bool warning = false, bool retryReveal = false);

@@ -71,5 +71,5 @@ Snapshot reconcile(const Catalog &previous, const Scope &scope, const FileChange
                    const Cancel &cancel = {});
 // Reopens the recorded root and parent chain. The returned path still belongs to the recorded entry.
 bool currentEntry(const Catalog &catalog, const Entry &entry);
-bool currentEntries(const Catalog &catalog, const QVector<int> &indices);
+QVector<int> currentEntries(const Catalog &catalog, const QVector<int> &indices);
 } // namespace sf

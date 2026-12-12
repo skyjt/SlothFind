@@ -1410,7 +1410,7 @@ void MainWindow::invalidateChangedAction(const FileChanges &changes) {
     invalidateAction();
     notify("目录内容已变化，请重新执行文件操作。", true);
 }
-void MainWindow::execute(Action action, QVector<int> ids) {
+void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
     const auto data = model_->snapshot();
     if (!data || (!model_->shows(snapshot_) && !refreshRows_))
         return;
@@ -1435,7 +1435,7 @@ void MainWindow::execute(Action action, QVector<int> ids) {
     const auto revoked = model_->withheld() | withheld_;
     const auto clipSeq = clipboardSeq_;
     const bool large = count > 10000;
-    if (large || (action == Action::Open && count > 5)) {
+    if (!sizeConfirmed && (large || (action == Action::Open && count > 5))) {
         const auto previous = actionSeq_;
         const bool open = action == Action::Open;
         if (!confirmChange(this, QString(open ? "继续打开选中的 %1 项？" : "继续处理选中的 %1 项？").arg(count),
@@ -1462,7 +1462,7 @@ void MainWindow::execute(Action action, QVector<int> ids) {
     const auto stop = actionStop_;
     const auto cancelled = [stop] { return stop->load(); };
     QProgressDialog *progress = nullptr;
-    if (large && action != Action::Properties) {
+    if ((large || sizeConfirmed) && action != Action::Properties) {
         progress = new QProgressDialog(QString("正在准备选中的 %1 项…").arg(count), "取消", 0, 0, this);
         progress->setWindowTitle("准备文件操作");
         progress->setMinimumDuration(0);
@@ -1483,6 +1483,28 @@ void MainWindow::execute(Action action, QVector<int> ids) {
             }
             if (cancelled() || seq != actionSeq_)
                 return;
+            if (result.error.isEmpty() && (result.oversized || result.skipped)) {
+                const auto valid = result.validIds.size();
+                const auto title = result.skipped
+                    ? QString("%1 项无法复制，仅复制其余 %2 项？").arg(result.skipped).arg(valid)
+                    : QString("剪贴板数据超过 8 MiB，继续处理 %1 项？").arg(count);
+                const auto detail = result.oversized
+                    ? QString("编码后的数据超过 8 MiB。取消将保留原剪贴板。")
+                    : QString("部分文件已变化、不可读取或名称无法交给桌面。取消将保留原剪贴板。");
+                const bool approved = confirmChange(this, title, detail, result.skipped ? "仅复制有效项" : "继续");
+                if (cancelled() || seq != actionSeq_)
+                    return;
+                invalidateAction();
+                if (!approved || data != model_->snapshot() || clipSeq != clipboardSeq_)
+                    return;
+                // Re-check the exact subset after the modal event loop. Never include a
+                // formerly invalid file merely because it has become readable meanwhile.
+                if (action == Action::Drag)
+                    execute(action, {}, true);
+                else
+                    execute(action, result.validIds, true);
+                return;
+            }
             actionStop_.reset();
             actionPaths_.clear();
             if (!result.error.isEmpty()) {
@@ -1552,8 +1574,8 @@ void MainWindow::execute(Action action, QVector<int> ids) {
                 }
             }
         });
-    job->setFuture(QtConcurrent::run([data, selected, action, cancelled] {
-        return prepareSelection(data, selected, action, cancelled);
+    job->setFuture(QtConcurrent::run([data, selected, action, cancelled, large, sizeConfirmed] {
+        return prepareSelection(data, selected, action, cancelled, large || sizeConfirmed);
     }));
 }
 void MainWindow::contextMenu(const QPoint &p) {

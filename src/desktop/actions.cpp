@@ -44,20 +44,23 @@ QString blockedOpen(const Entry &e, const QByteArray &raw) {
         return QStringLiteral("请在文件管理器中确认脚本或程序后打开。");
     return {};
 }
-} // namespace
-Transfer prepare(const Snapshot &snap, const QVector<int> &items, Action action) {
+Transfer checkedBatch(const Snapshot &snap, const QVector<int> &items, Action action, bool partial) {
     Transfer transfer;
-    if (!snap || !currentEntries(*snap, items)) {
+    const auto valid = snap ? currentEntries(*snap, items) : QVector<int>{};
+    if (valid.size() != items.size()) {
         transfer.error = QStringLiteral("所选文件或目录权限已变化。请刷新后重新选择。");
-        return transfer;
+        if (!partial)
+            return transfer;
     }
-    for (int i : items) {
+    for (int i : valid) {
         const Entry &e = snap->entries[i];
         const QByteArray raw = e.path();
         const QString path = QFile::decodeName(raw);
         const QUrl url = QUrl::fromLocalFile(path);
         if (!url.isLocalFile() || QFile::encodeName(url.toLocalFile()) != raw || path.toUtf8() != raw) {
             transfer.error = QStringLiteral("名称无法无损交给桌面，可用命令行 --null 获取原始路径。");
+            if (partial)
+                continue;
             break;
         }
         if (action == Action::Open) {
@@ -68,8 +71,12 @@ Transfer prepare(const Snapshot &snap, const QVector<int> &items, Action action)
         if ((action == Action::Copy || action == Action::Drag) &&
             ::access(raw.constData(), e.directory() ? R_OK | X_OK : R_OK) != 0) {
             transfer.error = QStringLiteral("所选项无法读取或链接已失效。");
+            if (partial)
+                continue;
             break;
         }
+        if (partial)
+            transfer.validIds.append(i);
         transfer.urls.append(url);
         QString value = path;
         if (action == Action::CopyName)
@@ -81,15 +88,23 @@ Transfer prepare(const Snapshot &snap, const QVector<int> &items, Action action)
     }
     return transfer;
 }
+} // namespace
+Transfer prepare(const Snapshot &snap, const QVector<int> &items, Action action) {
+    return checkedBatch(snap, items, action, false);
+}
 Transfer prepareSelection(const Snapshot &snap, const SelectedRows &selection, Action action,
-                          const Cancel &cancel) {
+                          const Cancel &cancel, bool sizeConfirmed) {
     Transfer result;
     const bool files = action == Action::Copy || action == Action::Drag;
     const bool text = action == Action::CopyPath || action == Action::CopyParent || action == Action::CopyName;
     if (files)
         result.desktopCopy = "copy";
     QVector<int> items;
+    const bool partial = action == Action::Copy || text;
+    QString failure;
     constexpr int batchSize = 128;
+    constexpr qint64 limit = 8 * 1024 * 1024;
+    qint64 bytes = 0;
     for (const auto &range : selection.ranges) {
         for (int row = range.first; row <= range.second;) {
             if (cancel && cancel())
@@ -104,9 +119,17 @@ Transfer prepareSelection(const Snapshot &snap, const SelectedRows &selection, A
                         result.error = QStringLiteral("所选目录正在校验，请重新选择。");
                         return result;
                     }
-            auto part = prepare(snap, items, action);
-            if (!part.error.isEmpty())
-                return part;
+            auto part = checkedBatch(snap, items, action, partial);
+            if (!part.error.isEmpty()) {
+                if (!partial)
+                    return part;
+                failure = part.error;
+                result.skipped += items.size() - part.validIds.size();
+            }
+            if (partial)
+                result.validIds += part.validIds;
+            if (result.oversized || part.urls.isEmpty())
+                continue;
             if (files) {
                 for (const auto &url : part.urls) {
                     const auto encoded = url.toEncoded(QUrl::FullyEncoded);
@@ -118,11 +141,24 @@ Transfer prepareSelection(const Snapshot &snap, const SelectedRows &selection, A
                     result.clipboardText.append('\n');
                 result.clipboardText.append(part.text.join('\n'));
                 result.ambiguous |= part.ambiguous;
+                if (!sizeConfirmed)
+                    bytes += part.text.join('\n').toUtf8().size() + (bytes ? 1 : 0);
             } else {
                 result.urls.append(part.urls);
             }
+            if (files)
+                bytes = qint64(result.uriList.size()) + result.desktopCopy.size();
+            if (!sizeConfirmed && bytes > limit) {
+                // Never publish a truncated payload. Confirm, then rebuild from frozen IDs.
+                result.oversized = true;
+                result.uriList.clear();
+                result.desktopCopy.clear();
+                result.clipboardText.clear();
+            }
         }
     }
+    if (result.skipped && result.validIds.isEmpty())
+        result.error = failure;
     return result;
 }
 QMimeData *fileMime(const Transfer &transfer) {

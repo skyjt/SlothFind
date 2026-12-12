@@ -651,12 +651,13 @@ Snapshot reconcile(const Catalog &old, const Scope &scope, const FileChanges &ch
 bool currentEntry(const Catalog &c, const Entry &e) {
     return currentWithMounts(c, e, mountTable());
 }
-bool currentEntries(const Catalog &c, const QVector<int> &indices) {
+QVector<int> currentEntries(const Catalog &c, const QVector<int> &indices) {
     const auto mounts = mountTable();
-    for (int i : indices) {
-        if (i < 0 || i >= c.entries.size() || !currentWithMounts(c, c.entries[i], mounts))
-            return false;
-    }
-    return true;
+    QVector<int> valid;
+    valid.reserve(indices.size());
+    for (int i : indices)
+        if (i >= 0 && i < c.entries.size() && currentWithMounts(c, c.entries[i], mounts))
+            valid.append(i);
+    return valid;
 }
 } // namespace sf
