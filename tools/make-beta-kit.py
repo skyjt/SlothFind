@@ -3,6 +3,7 @@ import argparse
 import csv
 import io
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -22,14 +23,15 @@ SAMPLES = {
     "华南地区/项目资料/2026年/第三季度/需求评审与会议纪要/会议纪要（内部讨论与修订稿）.txt": "长路径示例\n",
 }
 CASES = ["离线安装与版本", "中文查询", "同名定位", "复制粘贴", "筛选与空结果", "排除与重启",
-         "增量更新", "同名替换", "撤权与恢复", "显示与缩放", "后台与唤起", "监听受限"]
+         "增量更新", "同名替换", "撤权与恢复", "显示与缩放", "后台与唤起", "监听受限",
+         "目录移动与重启", "连续保存与退出", "机械盘启动与后台占用"]
 
 
-def validate(kit, cli):
+def validate(kit, cli, folder):
     with tempfile.TemporaryDirectory() as tmp:
         with zipfile.ZipFile(kit) as archive:
             archive.extractall(tmp)
-        root = Path(tmp) / "SlothFind-Beta1" / "样本"
+        root = Path(tmp) / folder / "样本"
         env = dict(os.environ, XDG_CONFIG_HOME=tmp, LC_ALL="C.UTF-8")
         for query, expected in [("报告", 4), ("报告 !草稿", 3), ("季度报告.txt", 2),
                                 ("path:财务部 报告", 1), ('"年度 报告"', 1), ("ext:csv", 1),
@@ -52,6 +54,8 @@ def main():
     args = parser.parse_args()
     cli = args.cli.resolve()
     version = subprocess.check_output([cli, "--version"]).decode().strip().split()[-1]
+    beta = re.search(r"-beta\.(\d+)", version)
+    folder = "SlothFind-Beta" + beta.group(1) if beta else "SlothFind"
     records = io.StringIO()
     writer = csv.writer(records)
     writer.writerow(["编号", "项目", "版本", "镜像构建号", "桌面会话", "分辨率与缩放",
@@ -60,7 +64,7 @@ def main():
         writer.writerow([number, case, version, "", "", "", "未测", "", ""])
     with zipfile.ZipFile(args.output, "w") as archive:
         def add(name, data):
-            item = zipfile.ZipInfo("SlothFind-Beta1/" + name, (2026, 12, 12, 0, 0, 0))
+            item = zipfile.ZipInfo(folder + "/" + name, (2026, 12, 12, 0, 0, 0))
             item.external_attr = (0o40755 if name.endswith("/") else 0o100644) << 16
             archive.writestr(item, data, zipfile.ZIP_DEFLATED)
         for name, content in SAMPLES.items():
@@ -69,7 +73,7 @@ def main():
         add("使用指南.md", (ROOT / "docs/QUICKSTART.md").read_bytes())
         add("实机测试.md", (ROOT / "docs/BETA-TESTS.md").read_bytes())
         add("测试记录.csv", records.getvalue().encode("utf-8-sig"))
-    validate(args.output, cli)
+    validate(args.output, cli, folder)
     print("Validated 14 queries, exclusions and both same-name files in", args.output)
 
 

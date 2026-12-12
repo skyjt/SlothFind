@@ -16,6 +16,7 @@ struct FileChanges {
     void add(const QByteArray &path, bool subtree, bool changedName = false);
     void move(const QByteArray &path, quint32 cookie, bool from);
     void merge(const FileChanges &next);
+    void mergeForCache(const FileChanges &next);
 };
 
 class IndexWatcher {
@@ -27,7 +28,10 @@ class IndexWatcher {
     int descriptor() const { return fd_; }
     int count() const { return watches_.size(); }
     QString error() const { return error_; }
-    void setExcludes(const QVector<QByteArray> &paths) { excludes_ = paths; }
+    void setScope(const Scope &scope) {
+        roots_ = scope.paths();
+        excludes_ = scope.excludes;
+    }
     // An empty child watches these directory contents. A named child guards one root ancestor.
     void observe(int directoryFd, const QByteArray &base, const QByteArray &child = {});
     void drain(FileChanges &changes);
@@ -47,7 +51,7 @@ class IndexWatcher {
     QHash<int, Watch> watches_;
     QSet<int> retired_;
     QSet<QByteArray> failedWatches_;
-    QVector<QByteArray> excludes_;
+    QVector<QByteArray> roots_, excludes_;
 };
 
 // The caller serializes reads and updates. While the worker runs, new changes queue in the kernel.

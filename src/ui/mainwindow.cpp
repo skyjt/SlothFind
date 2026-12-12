@@ -424,15 +424,17 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     previewTimer_.setInterval(35);
     connect(&previewTimer_, &QTimer::timeout, this, [this] { launchPreview(); });
     connect(&previewWorker_, &QFutureWatcher<std::shared_ptr<StartupPreview>>::finished, this, &MainWindow::previewFinished);
-    connect(&cacheWriter_, &CacheWriter::opened, this, [this](quint64 epoch, bool usable, const QString &error) {
+    connect(&cacheWriter_, &CacheWriter::opened, this,
+            [this](quint64 epoch, bool usable, bool rotational, const QString &error) {
         if (epoch != scanSeq_)
             return;
         hasCache_ = usable;
+        rotationalCache_ = rotational;
         if (usable && scanGate_)
             scanGate_->wanted.store(0);
         cacheError_ = error;
         if (usable && scanning() && isVisible())
-            previewTimer_.start();
+            previewTimer_.start(35);
         status();
     });
     connect(&cacheWriter_, &CacheWriter::saved, this, [this](quint64 epoch, const QString &error) {
@@ -760,7 +762,7 @@ void MainWindow::startFullScan(bool lostEvents) {
     stopPreview();
     hasCache_ = false;
     cacheError_.clear();
-    cacheNeedsFull_ = true;
+    cacheChanges_ = {};
     cacheWriter_.setScope(scanSeq_, scope_);
     paused_ = false;
     if (scanGate_)
@@ -906,8 +908,11 @@ void MainWindow::scanFinished() {
         invalidateAction();
     else if (!changes_.empty())
         invalidateChangedAction(changes_);
+    // A queued directory change can force another pass before publication.
+    // Keep both batches for the eventual commit without persisting the stale view.
+    cacheChanges_.rebuild |= index_->lastWasFull();
+    cacheChanges_.mergeForCache(scanBatch_);
     if ((!liveUpdate_ && !changes_.empty()) || changedDirectory(changes_, view)) {
-        cacheNeedsFull_ = true;
         selectionChanges_.merge(scanBatch_);
         if (hadPreview)
             clearIndexView();
@@ -927,9 +932,8 @@ void MainWindow::scanFinished() {
             selectionChanges_.add(path, false, true);
         selectionChanges_.rebuild |= index_->lastWasFull();
     }
-    scanBatch_.rebuild |= index_->lastWasFull() || cacheNeedsFull_ || scanBatch_.retry;
-    cacheWriter_.submit(view, scanBatch_);
-    cacheNeedsFull_ = false;
+    cacheWriter_.submit(view, cacheChanges_);
+    cacheChanges_ = {};
     snapshot_ = std::move(view);
     withheld_.clear();
     lostEvents_ = false;
@@ -1036,8 +1040,10 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
         if (hadPreview)
             clearIndexView();
         if (isVisible()) {
+            // A rare or absent term can read the whole on-disk candidate table.
+            // Coalesce typing during startup only. Ready searches use queryTimer_.
             if (hasCache_)
-                previewTimer_.start();
+                previewTimer_.start(spec_.text.isEmpty() ? 35 : (rotationalCache_ ? 180 : 100));
             else
                 requestColdPreview();
         }
@@ -1376,7 +1382,7 @@ void MainWindow::rescope() {
     retryTimer_.stop();
     retryDelay_ = 15000;
     cacheWriter_.setScope(++scanSeq_, scope_);
-    cacheNeedsFull_ = true;
+    cacheChanges_ = {};
     cacheError_.clear();
     hasCache_ = false;
     clearIndexView();

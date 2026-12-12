@@ -13,12 +13,16 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -- -j4
 (cd build && ctest --output-on-failure)
 tools/package-dev.sh build build/packages
-python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-Beta1-tests.zip
+python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-Beta2-tests.zip
 ```
 
 核对 CTest 实际运行 8 项。缺少 X11 工具时，CMake 会跳过相应测试。测试包生成器会解压并核对样本查询及同名文件。发布前用最终 DEB 中的 CLI 再跑一次，核对 [实机用例](BETA-TESTS.md) 和 [界面实测](BETA-UI.md)。
 
 `slothfind --show` 唤回已运行的窗口。`slothfind-cli --root 范围 --null 报告` 输出以 NUL 分隔的路径。显式指定根目录时仍应用用户已保存的排除目录，`--exclude` 增加本次排除项。用独立的 XDG_CONFIG_HOME 和 XDG_CACHE_HOME 运行合成样本，避免读写个人设置和缓存。
+
+### 复测磁盘访问
+
+以普通用户运行 `python3 tools/bench-cache-io.py 旧版程序路径 build/slothfind`。测试需要 Linux、strace 与 Qt 5 离屏插件。默认在临时目录生成 10 万项树，为每个版本分别建库和重启，按顺序输出 JSONL。按文件名核对同一文件的最后一次写入，再独立遍历验证最终数据库内容。仅比较逻辑读写请求量，设备测试步骤见 [Beta 2 验证记录](BETA-HDD.md)。
 
 ## 设计资料
 
@@ -34,7 +38,7 @@ python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-
 | Qt 5 前端接 SlothFind 用户索引 | 复用系统库和桌面协议，自己负责目录项身份、事件对账及查询语义 | 系统接口缺失、读不到完整候选、无法识别覆盖缺口或实测超预算时采用。基线为 Linux inotify、单写者、紧凑只读内存视图、SQLite 事务缓存。 |
 | 以 FSearch 成品为基础适配 | 若成品已满足需求，可一并复用查询器、窗口、列表和索引 | 若项目愿意采用 GTK 3 及相应 GPL 分发方式，可凭实机对照和需要长期维护的补丁清单另作产品决定。现阶段沿用原规格的 Qt 5 路线。 |
 
-1.0 Beta 1 使用普通用户级 Linux inotify 和系统 SQLite 3。首次启动从所选目录建立索引。下次启动利用缓存定位候选项，按当前文件系统的身份与权限恢复结果。磁盘空间不足时显示“仅内存运行”，搜索和实时更新继续可用。UOS 办公镜像的系统索引复用评估和 DDE 验收需要目标机实测。
+1.0 Beta 2 使用普通用户级 Linux inotify 和系统 SQLite 3。首次启动从所选目录建立索引。下次启动利用缓存定位候选项，按当前文件系统的身份与权限恢复结果。磁盘空间不足时显示“仅内存运行”，搜索和实时更新继续可用。UOS 办公镜像的系统索引复用评估和 DDE 验收需要目标机实测。
 
 首个发行批次优先选出能覆盖指定办公组合的一种主后端。只有实测表明不同镜像需要不同做法，才评估新增适配器的长期成本。
 

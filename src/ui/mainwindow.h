@@ -136,11 +136,11 @@ class MainWindow : public QMainWindow {
     QSocketNotifier *previewNotifier_ = nullptr;
     QTimer previewTimer_;
     quint64 previewSeq_ = 0, previewRunningSeq_ = 0;
-    bool hasCache_ = false, previewRunning_ = false, cacheNeedsFull_ = true;
+    bool hasCache_ = false, rotationalCache_ = false, previewRunning_ = false;
     QString cacheError_;
     bool lostEvents_ = false, restoringSelection_ = false;
     QSet<QByteArray> withheld_;
-    FileChanges changes_, scanBatch_, selectionChanges_;
+    FileChanges changes_, scanBatch_, selectionChanges_, cacheChanges_;
     QSocketNotifier *notifier_ = nullptr;
     QTimer changeTimer_, retryTimer_;
     bool liveUpdate_ = false, refreshRows_ = false;

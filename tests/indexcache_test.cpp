@@ -5,6 +5,8 @@
 #include <QtTest>
 #include <fcntl.h>
 #include <signal.h>
+#include <sqlite3.h>
+#include <thread>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -66,6 +68,81 @@ class CacheTest : public QObject {
         QVERIFY(!::unlink(file));
         QVERIFY(cache.store(*sf::scan(tree.scope), all()));
         QCOMPARE(tree.hints("report").names, names);
+    }
+    void subtreeDeltaMovesDeletesAndKeepsSiblingPrefixes() {
+        Tree tree;
+        const auto src = tree.root + "/班组", dst = tree.root + "/新";
+        const auto old = src + "/a", neighbor = old + "0", next = dst + "/\xff";
+        QVERIFY(!::mkdir(src, 0700) && !::mkdir(dst, 0700));
+        QVERIFY(!::mkdir(old, 0700) && !::mkdir(neighbor, 0700));
+        QVERIFY(!::mkdir(old + "/deep", 0700) && !::mkdir(old + "/empty", 0700));
+        QVERIFY(put(old + "/deep/报告") && put(neighbor + "/原名"));
+        sf::IndexCache cache(tree.dir);
+        QVERIFY(cache.open(tree.scope) && cache.store(*sf::scan(tree.scope), all()));
+        QVERIFY(!::rename(old, next));
+        // An unreported sibling change must not leak through an over-broad prefix query.
+        QVERIFY(!::rename(neighbor + "/原名", neighbor + "/新名"));
+        sf::FileChanges move;
+        move.add(old, true);
+        move.add(next, true);
+        move.add(next + "/deep", true);
+        move.add(next + "/deep/报告", false);
+        const auto view = sf::scan(tree.scope);
+        QVERIFY(cache.store(*view, move));
+        QCOMPARE(tree.hints("报告").names.keys(), QList<QByteArray>{next + "/deep"});
+        QCOMPARE(tree.hints("原名").names.keys(), QList<QByteArray>{neighbor});
+        QVERIFY(tree.hints("新名").names.isEmpty());
+        QCOMPARE(cache.generation(), qint64(2));
+        QVERIFY(cache.store(*view, move));
+        QCOMPARE(cache.generation(), qint64(2));
+
+        sf::FileChanges sibling;
+        sibling.add(neighbor + "/原名", false);
+        sibling.add(neighbor + "/新名", false);
+        QVERIFY(cache.store(*view, sibling));
+        QCOMPARE(tree.hints("新名").names.keys(), QList<QByteArray>{neighbor});
+        QVERIFY(cache.store(*view, all()));
+        QCOMPARE(cache.generation(), qint64(3)); // No metadata left to repair.
+
+        const auto first = next + "/empty/first";
+        QVERIFY(put(first));
+        sf::FileChanges file;
+        file.add(first, false);
+        QVERIFY(cache.store(*sf::scan(tree.scope), file));
+        QCOMPARE(tree.hints("first").names.keys(), QList<QByteArray>{next + "/empty"});
+        QVERIFY(!::rename(next, tree.base + "/gone") && put(next));
+        sf::FileChanges removed;
+        removed.add(next, true);
+        const auto final = sf::scan(tree.scope);
+        QVERIFY(cache.store(*final, removed));
+        QVERIFY(tree.hints("first").names.isEmpty() && tree.hints("报告").names.isEmpty());
+        QCOMPARE(tree.hints("新名").names.keys(), QList<QByteArray>{neighbor});
+        const auto generation = cache.generation();
+        QVERIFY(cache.store(*final, all()));
+        QCOMPARE(cache.generation(), generation);
+    }
+    void subtreePermissionAndRootRecovery() {
+        if (!::getuid())
+            QSKIP("Run as an ordinary user for permission checks");
+        Tree tree;
+        const auto parent = tree.root + "/a", nested = parent + "/sub";
+        tree.scope.extraRoots = {nested};
+        QVERIFY(!::mkdir(parent, 0700) && !::mkdir(nested, 0700));
+        QVERIFY(put(nested + "/secret"));
+        sf::IndexCache cache(tree.dir);
+        QVERIFY(cache.open(tree.scope) && cache.store(*sf::scan(tree.scope), all()));
+        sf::FileChanges delta;
+        delta.add(parent, true);
+        QVERIFY(!::chmod(parent, 0000));
+        const auto denied = sf::scan(tree.scope);
+        QVERIFY(!::chmod(parent, 0700));
+        QVERIFY(cache.store(*denied, delta));
+        QVERIFY(tree.hints("secret").names.isEmpty());
+        const auto recovered = sf::scan(tree.scope);
+        QVERIFY(cache.store(*recovered, delta));
+        QCOMPARE(tree.hints("secret").names.keys(), QList<QByteArray>{nested});
+        QVERIFY(cache.store(*recovered, all()));
+        QCOMPARE(cache.generation(), qint64(3));
     }
     void rawNamesDeltasAndScope() {
         Tree tree;
@@ -185,6 +262,29 @@ class CacheTest : public QObject {
         QCOMPARE(rebuilt.generation(), qint64(0));
         QVERIFY(rebuilt.store(*next, all()));
         QVERIFY(tree.hints("新件").names.contains(tree.root));
+    }
+    void shortReaderAtCommitDoesNotLoseLastUpdate() {
+        Tree tree;
+        sf::IndexCache cache(tree.dir);
+        QVERIFY(cache.open(tree.scope) && cache.store(*sf::scan(tree.scope), all()));
+        const auto added = tree.root + "/last";
+        QVERIFY(put(added));
+        sf::FileChanges delta;
+        delta.add(added, false);
+        const auto view = sf::scan(tree.scope);
+        sqlite3 *reader = nullptr;
+        QCOMPARE(sqlite3_open_v2(tree.dir + "/index.db", &reader, SQLITE_OPEN_READONLY, nullptr), SQLITE_OK);
+        std::unique_ptr<sqlite3, decltype(&sqlite3_close)> close(reader, sqlite3_close);
+        QCOMPARE(sqlite3_exec(reader, "BEGIN; SELECT generation FROM meta", nullptr, nullptr, nullptr), SQLITE_OK);
+        std::thread release([reader] {
+            QThread::msleep(60);
+            sqlite3_exec(reader, "ROLLBACK", nullptr, nullptr, nullptr);
+        });
+        const bool saved = cache.store(*view, delta);
+        release.join();
+        QVERIFY2(saved, qPrintable(cache.error()));
+        QCOMPARE(cache.generation(), qint64(2));
+        QCOMPARE(tree.hints("last").names.value(tree.root), QVector<QByteArray>{"last"});
     }
     void failedWriteKeepsCommittedGeneration() {
         if (!::getuid())

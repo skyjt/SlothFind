@@ -1228,6 +1228,72 @@ class DesktopTest : public QObject {
         QVERIFY(put("归档/范围外报告", "x") && put("范围内报告", "yes"));
         QTRY_COMPARE(names(), QStringList{"范围内报告"});
     }
+    void cacheWriterCoalescesAndFlushesAtExit() {
+        QTemporaryDir dir;
+        const sf::Scope scope{QFile::encodeName(dir.path()), {}};
+        const auto folder = scope.root + "/新目录";
+        {
+            sf::CacheWriter writer;
+            QSignalSpy saved(&writer, &sf::CacheWriter::saved);
+            writer.setScope(1, scope);
+            writer.submit(sf::scan(scope), {});
+            QTRY_COMPARE(saved.count(), 1);
+            QVERIFY(!::mkdir(folder, 0700));
+            sf::FileChanges delta;
+            delta.add(folder, true);
+            writer.submit(sf::scan(scope), delta);
+            for (int i = 0; i < 4; ++i) {
+                QTest::qWait(60);
+                const auto path = folder + "/" + QByteArray::number(i);
+                QFile file(QFile::decodeName(path));
+                QVERIFY(file.open(QIODevice::WriteOnly));
+                file.close();
+                sf::FileChanges fileChange;
+                fileChange.add(path, false);
+                writer.submit(sf::scan(scope), fileChange);
+            }
+            QCOMPARE(saved.count(), 1);
+            QTRY_COMPARE(saved.count(), 2);
+            QCOMPARE(sf::IndexCache::hints(sf::cacheDirectory(), scope, {}).names.value(folder).size(), 4);
+            QVERIFY(!::rename(folder, scope.root + "/已归档"));
+            delta.add(scope.root + "/已归档", true);
+            writer.submit(sf::scan(scope), delta);
+        }
+        const auto hints = sf::IndexCache::hints(sf::cacheDirectory(), scope, {});
+        QVERIFY(!hints.names.contains(folder));
+        QCOMPARE(hints.names.value(scope.root + "/已归档").size(), 4);
+        sf::IndexCache cache;
+        QVERIFY(cache.open(scope));
+        QCOMPARE(cache.generation(), qint64(3));
+    }
+    void continuousCacheWritesHaveADeadlineAndRespectScope() {
+        QTemporaryDir first, second;
+        const sf::Scope a{QFile::encodeName(first.path()), {}}, b{QFile::encodeName(second.path()), {}};
+        sf::CacheWriter writer;
+        QSignalSpy saved(&writer, &sf::CacheWriter::saved);
+        writer.setScope(1, a);
+        writer.submit(sf::scan(a), {});
+        QTRY_COMPARE(saved.count(), 1);
+        sf::FileChanges change;
+        change.add(a.root + "/open", false);
+        QFile file(first.filePath("open"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        const auto view = sf::scan(a);
+        for (int i = 0; i < 24 && saved.count() == 1; ++i) {
+            writer.submit(view, change);
+            QTest::qWait(100);
+        }
+        QCOMPARE(saved.count(), 2);
+        QVERIFY(!sf::IndexCache::hints(sf::cacheDirectory(), a, {}).names.isEmpty());
+        writer.submit(view, change);
+        writer.setScope(2, b);
+        writer.submit(sf::scan(b), {});
+        QTRY_COMPARE(saved.count(), 3);
+        QCOMPARE(saved.last().at(0).toULongLong(), quint64(2));
+        QVERIFY(saved.last().at(1).toString().isEmpty());
+        QVERIFY(sf::IndexCache::hints(sf::cacheDirectory(), a, {}).names.isEmpty());
+    }
     void restartReconcilesOfflineChanges() {
         QTemporaryDir dir;
         const auto root = QFile::encodeName(dir.path());

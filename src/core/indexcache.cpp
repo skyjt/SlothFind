@@ -116,6 +116,7 @@ void discard(const QByteArray &file) {
 QByteArray parentOf(const QByteArray &path) { return path.left(qMax(1, path.lastIndexOf('/'))); }
 QByteArray nameOf(const QByteArray &path) { return path.mid(path.lastIndexOf('/') + 1); }
 struct Directory {
+    QByteArray path;
     qint64 id;
     quint64 dev, ino;
 };
@@ -139,27 +140,72 @@ bool sameRecord(const Statement &row, const Entry &e) {
            row.number(3) == id.mode && row.number(4) == id.changeSec && row.number(5) == id.changeNs &&
            row.number(6) == e.size && row.number(7) == e.modified;
 }
-void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove, const Cancel &cancel) {
-    QHash<QByteArray, Directory> old;
-    Statement list(db, "SELECT path,id,dev,ino FROM dirs");
-    while (list.next()) {
-        checkpoint(cancel);
-        old.insert(list.bytes(0), {list.number(1), quint64(list.number(2)), quint64(list.number(3))});
-    }
-    QHash<QByteArray, QVector<int>> members;
-    members.reserve(c.directories.size() + c.rootIds.size());
-    int index = 0;
-    for (const auto &entry : c.entries) {
-        if (!(index % 512))
+// A null filter means a complete reconciliation. Paths are BLOBs, so a range on
+// the unique path index handles arbitrary bytes and never matches a sibling prefix.
+QVector<Directory> storedDirectories(sqlite3 *db, const QSet<QByteArray> *trees, const Cancel &cancel) {
+    QVector<Directory> old;
+    const auto collect = [&](Statement &list) {
+        while (list.next()) {
             checkpoint(cancel);
-        members[entry.rawParent()].append(index++);
+            old.append({list.bytes(0), list.number(1), quint64(list.number(2)), quint64(list.number(3))});
+        }
+    };
+    if (!trees) {
+        Statement list(db, "SELECT path,id,dev,ino FROM dirs ORDER BY id");
+        collect(list);
+    } else {
+        Statement list(db, "SELECT path,id,dev,ino FROM dirs WHERE path=? "
+                           "UNION ALL SELECT path,id,dev,ino FROM dirs WHERE path>=? AND path<?");
+        for (const auto &root : *trees) {
+            checkpoint(cancel);
+            if (underChangedTree(parentOf(root), *trees))
+                continue;
+            list.blob(1, root);
+            list.blob(2, root + '/');
+            list.blob(3, root + '0'); // '/' + 1 is the exclusive end of the descendant prefix.
+            collect(list);
+            list.reset();
+        }
+        std::sort(old.begin(), old.end(), [](const Directory &a, const Directory &b) {
+            return a.id < b.id;
+        });
+    }
+    return old;
+}
+void storeDirectories(sqlite3 *db, const Catalog &c, const QSet<QByteArray> *trees,
+                      Statement &put, Statement &remove, const Cancel &cancel) {
+    const auto old = storedDirectories(db, trees, cancel);
+    QHash<QByteArray, QVector<int>> members;
+    if (!trees)
+        members.reserve(c.directories.size() + c.rootIds.size());
+    const auto include = [&](const QHash<QByteArray, Identity> &dirs) {
+        for (auto it = dirs.cbegin(); it != dirs.cend(); ++it) {
+            checkpoint(cancel);
+            if (!trees || underChangedTree(it.key(), *trees))
+                members.insert(it.key(), {}); // Keep empty directories for later file deltas.
+        }
+    };
+    include(c.rootIds);
+    include(c.directories);
+    if (!members.isEmpty()) {
+        int index = 0;
+        for (const auto &entry : c.entries) {
+            if (!(index % 512))
+                checkpoint(cancel);
+            const auto it = members.find(entry.rawParent());
+            if (it != members.end())
+                it->append(index);
+            ++index;
+        }
     }
     Statement addDir(db, "INSERT INTO dirs(path,dev,ino) VALUES(?,?,?)");
     Statement updateDir(db, "UPDATE dirs SET dev=?,ino=? WHERE id=?");
     Statement entries(db, "SELECT name,dev,ino,mode,ctime,ns,size,mtime FROM entries WHERE parent=?");
-    const auto storeDirectory = [&](const QByteArray &path, const Identity &id) {
+    const auto storeDirectory = [&](const Directory &previous, const QVector<int> &rows) {
         checkpoint(cancel);
-        const auto previous = old.take(path);
+        const auto &path = previous.path;
+        const auto root = c.rootIds.constFind(path);
+        const auto id = root != c.rootIds.cend() ? root.value() : c.directories.value(path);
         qint64 dir = previous.id;
         if (!dir) {
             addDir.blob(1, path);
@@ -174,7 +220,6 @@ void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove,
             updateDir.run();
         }
         // Compare a single directory at a time. Unchanged rows cause no SQLite writes.
-        const auto rows = members.take(path);
         if (!previous.id) {
             for (int row : rows) {
                 checkpoint(cancel);
@@ -212,25 +257,38 @@ void fullStore(sqlite3 *db, const Catalog &c, Statement &put, Statement &remove,
             writeEntry(put, dir, e.key(), c.entries[*e]);
         }
     };
-    // Do not detach the entire directory hash just to insert the roots.
-    for (auto it = c.rootIds.cbegin(); it != c.rootIds.cend(); ++it)
-        storeDirectory(it.key(), it.value());
-    for (auto it = c.directories.cbegin(); it != c.directories.cend(); ++it)
-        if (!c.rootIds.contains(it.key()))
-            storeDirectory(it.key(), it.value());
+    // entries is clustered by (parent, name). Visit existing parents in primary
+    // key order, then append new ones, regardless of the catalog hash seed.
     Statement removeDir(db, "DELETE FROM dirs WHERE id=?");
-    for (const auto &obsolete : old) {
+    for (const auto &dir : old) {
         checkpoint(cancel);
-        removeDir.number(1, obsolete.id);
-        removeDir.run();
+        auto it = members.find(dir.path);
+        if (it == members.end()) {
+            removeDir.number(1, dir.id);
+            removeDir.run(); // ON DELETE CASCADE removes this directory's entries.
+        } else {
+            storeDirectory(dir, it.value());
+            members.erase(it);
+        }
     }
+    for (auto it = members.cbegin(); it != members.cend(); ++it)
+        storeDirectory({it.key(), 0, 0, 0}, it.value());
 }
 void storePaths(sqlite3 *db, const Catalog &c, const FileChanges &changes, Statement &put,
                 Statement &remove, const Cancel &cancel) {
     Statement lookup(db, "SELECT id FROM dirs WHERE path=?");
-    auto paths = changes.paths;
-    for (const auto &p : changes.paths)
-        paths.insert(parentOf(p));
+    Statement existing(db, "SELECT name,dev,ino,mode,ctime,ns,size,mtime FROM entries "
+                           "WHERE parent=? AND name=?");
+    QSet<QByteArray> paths;
+    for (const auto &path : changes.paths) {
+        // Children of reconciled directories are already accounted for. The
+        // directory's own entry and its parent's metadata live outside that tree.
+        const auto parent = parentOf(path);
+        if (!underChangedTree(parent, changes.subtrees)) {
+            paths.insert(path);
+            paths.insert(parent);
+        }
+    }
     for (const auto &path : paths) {
         checkpoint(cancel);
         const auto parent = parentOf(path);
@@ -240,9 +298,14 @@ void storePaths(sqlite3 *db, const Catalog &c, const FileChanges &changes, State
         if (!dir)
             continue;
         const auto name = nameOf(path);
-        if (const auto *entry = c.entries.findPath(path))
-            writeEntry(put, dir, name, *entry);
-        else {
+        if (const auto *entry = c.entries.findPath(path)) {
+            existing.number(1, dir);
+            existing.blob(2, name);
+            const bool same = existing.next() && sameRecord(existing, *entry);
+            existing.reset();
+            if (!same)
+                writeEntry(put, dir, name, *entry);
+        } else {
             remove.number(1, dir);
             remove.blob(2, name);
             remove.run();
@@ -331,6 +394,9 @@ bool IndexCache::open(const Scope &scope) {
             createPrivateFile(file);
             check(nullptr, sqlite3_open_v2(file.constData(), &db_, SQLITE_OPEN_READWRITE, nullptr));
             try {
+                // A short-lived preview reader can still hold a shared lock at COMMIT.
+                // Wait on the writer thread only, never on the search or GUI thread.
+                check(db_, sqlite3_busy_timeout(db_, 250));
                 sql(db_, "PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON");
                 Statement v(db_, "PRAGMA user_version");
                 v.next();
@@ -375,10 +441,10 @@ bool IndexCache::store(const Catalog &c, const FileChanges &changes, const Cance
                       "INSERT OR REPLACE INTO entries(parent,name,key,dev,ino,mode,ctime,ns,size,mtime)"
                       " VALUES(?,?,?,?,?,?,?,?,?,?)");
         Statement remove(db_, "DELETE FROM entries WHERE parent=? AND name=?");
-        const bool full = !generation_ || changes.rebuild || !changes.subtrees.isEmpty();
-        if (full)
-            fullStore(db_, c, put, remove, cancel);
-        else
+        const bool full = !generation_ || changes.rebuild || changes.subtrees.contains("/");
+        if (full || !changes.subtrees.isEmpty())
+            storeDirectories(db_, c, full ? nullptr : &changes.subtrees, put, remove, cancel);
+        if (!full)
             storePaths(db_, c, changes, put, remove, cancel);
         const bool changed = !generation_ || sqlite3_total_changes(db_) != before;
         if (changed)

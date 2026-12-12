@@ -352,7 +352,7 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher, const Sc
     const auto &s = c->scope;
     const auto mounts = mountTable();
     if (watcher)
-        watcher->setExcludes(s.excludes);
+        watcher->setScope(s);
     for (const auto &root : s.paths()) {
         scanRoot(*c, root, mounts, cancel, watcher, &scanText, progress);
         if (c->cancelled)
@@ -450,7 +450,7 @@ Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &
     c->scope = effectiveScope(scope);
     c->partial = true;
     const auto mounts = mountTable();
-    guard.setExcludes(c->scope.excludes);
+    guard.setScope(c->scope);
     // Only configured roots may start a chain, even if a damaged cache points elsewhere.
     for (const auto &root : c->scope.paths())
         if (hints.directories.contains(root) && !excluded(c->scope, root))

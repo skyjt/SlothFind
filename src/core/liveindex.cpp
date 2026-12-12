@@ -8,6 +8,16 @@ namespace {
 constexpr uint32_t events = IN_CREATE | IN_CLOSE_WRITE | IN_MODIFY | IN_ATTRIB | IN_DELETE |
                             IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT;
 constexpr int maxChangedPaths = 4096;
+// A busy subdirectory can fill the path budget without losing kernel events.
+// Only collapse when one known branch covers every path, including both ends
+// of moves. Drop the individual move hints once we can no longer vouch for them.
+void collapseBranch(FileChanges &batch, const QByteArray &base) {
+    for (const auto &path : qAsConst(batch.paths))
+        if (!within(path, base))
+            return;
+    batch = {};
+    batch.add(base, true, true);
+}
 } // namespace
 void FileChanges::add(const QByteArray &path, bool subtree, bool changedName) {
     if (rebuild)
@@ -52,6 +62,24 @@ void FileChanges::merge(const FileChanges &next) {
         ambiguous.unite(next.ambiguous);
         for (auto it = next.moves.cbegin(); it != next.moves.cend(); ++it)
             moves.insert(it.key(), it.value());
+    }
+}
+void FileChanges::mergeForCache(const FileChanges &next) {
+    // Persistence needs the union of changed paths and the newest snapshot.
+    // Never retain move cookies, selection state or earlier snapshots.
+    if (rebuild)
+        return;
+    if (next.rebuild || next.retry) {
+        *this = {};
+        rebuild = true;
+        return;
+    }
+    for (const auto &path : next.paths) {
+        if (paths.size() == maxChangedPaths && !paths.contains(path))
+            collapseBranch(*this, path.left(qMax(1, path.lastIndexOf('/'))));
+        add(path, next.subtrees.contains(path));
+        if (rebuild)
+            return;
     }
 }
 IndexWatcher::IndexWatcher() : fd_(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) {
@@ -144,6 +172,9 @@ void IndexWatcher::drain(FileChanges &changes) {
                     break;
                 }
             if (!ignored) {
+                if (changes.paths.size() == maxChangedPaths && !changes.paths.contains(path) &&
+                    !roots_.contains(it->base))
+                    collapseBranch(changes, it->base);
                 changes.add(path, event.mask & IN_ISDIR,
                             event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO));
                 if (event.mask & (IN_MOVED_FROM | IN_MOVED_TO))
@@ -311,7 +342,7 @@ Snapshot LiveIndex::changeScope(const Scope &scope, FileChanges batch, const Can
     if (batch.rebuild)
         return refresh(cancel);
     lastFull_ = false;
-    watcher_->setExcludes(next.excludes);
+    watcher_->setScope(next);
     watcher_->forget(batch.subtrees, &next);
     auto updated = reconcile(*snapshot_, next, batch, *watcher_, cancel);
     if (!updated)

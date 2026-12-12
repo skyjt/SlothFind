@@ -197,6 +197,49 @@ class LiveIndexTest : public QObject {
         QVERIFY(put(root + "/继续监听"));
         apply();
     }
+    void localBurstOnlyRechecksItsBranch() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path()), busy = root + "/unpack", quiet = root + "/other";
+        QVERIFY(!::mkdir(busy, 0700) && !::mkdir(quiet, 0700) && put(quiet + "/保留"));
+        sf::Scope scope{root, {}};
+        sf::LiveIndex index(scope);
+        index.refresh();
+        QFile observations;
+        QVERIFY(observations.open(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC), QIODevice::ReadOnly,
+                                  QFileDevice::AutoCloseHandle));
+        QVERIFY(::inotify_add_watch(observations.handle(), quiet, IN_OPEN) >= 0);
+
+        // Drain along the way so this tests the application budget, not IN_Q_OVERFLOW.
+        sf::FileChanges batch, pending;
+        for (int i = 0; i < 4200; ++i) {
+            const auto name = busy + '/' + QByteArray::number(i);
+            QVERIFY(put(name));
+            if (i % 128 == 127)
+                index.drain(batch);
+            sf::FileChanges one;
+            one.add(name, false);
+            pending.mergeForCache(one);
+        }
+        index.drain(batch);
+        QVERIFY(!batch.rebuild && batch.subtrees.contains(busy));
+        QVERIFY(!pending.rebuild && pending.subtrees.contains(busy));
+        const auto view = index.update(batch);
+        QVERIFY(!index.lastWasFull());
+        QCOMPARE(view->entries.size(), 4203);
+        char event[1024];
+        QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
+        QCOMPARE(errno, EAGAIN);
+        compareToDisk(view, scope);
+
+        // A mixed backlog cannot be attributed to this one directory.
+        sf::FileChanges mixed;
+        mixed.add(quiet + "/保留", false);
+        for (int i = 0; i < 4095; ++i)
+            mixed.add(busy + '/' + QByteArray::number(i), false);
+        QVERIFY(put(busy + "/another"));
+        index.drain(mixed);
+        QVERIFY(mixed.rebuild);
+    }
     void unrelatedDirectoryStaysClosed() {
         QTemporaryDir tmp;
         const auto root = QFile::encodeName(tmp.path()), untouched = root + "/unchanged";
