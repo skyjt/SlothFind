@@ -260,10 +260,11 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     summary_ = plainLabel("", "note");
     index->addWidget(summary_);
     roots_ = directoryList(index, "包含目录", scope.paths(), true, this);
-    roots_->setMaximumHeight(height() < 470 ? 82 : 114);
+    const bool compact = height() < 470 || fontMetrics().height() > 17;
+    roots_->setMaximumHeight(compact ? 82 : 114);
     setSnapshot(snap);
     excludes_ = directoryList(index, "排除目录", scope.excludes, false, this);
-    if (height() < 470)
+    if (compact)
         excludes_->setMaximumHeight(56);
     auto *scanButtons = new QHBoxLayout;
     index->addLayout(scanButtons);

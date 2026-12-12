@@ -16,7 +16,7 @@ namespace sf {
 namespace {
 QString blockedOpen(const Entry &e, const QByteArray &raw) {
     if (e.link())
-        return QStringLiteral("此开发版支持定位链接。请在文件管理器中确认链接目标后打开。");
+        return QStringLiteral("可定位到此链接。请在文件管理器中确认链接目标后打开。");
     if (e.directory())
         return ::access(raw.constData(), R_OK | X_OK) == 0 ? QString()
                                                            : QStringLiteral("缺少目录读取权限。");

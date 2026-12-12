@@ -8,6 +8,7 @@
 #include <QDialogButtonBox>
 #include <QCheckBox>
 #include <QHeaderView>
+#include <QFontDatabase>
 #include <QListWidget>
 #include <QComboBox>
 #include <QToolButton>
@@ -509,6 +510,9 @@ class DesktopTest : public QObject {
         win.resize(488, 328);
         auto *view = win.findChild<QTableView *>("resultView");
         QTRY_COMPARE(view->horizontalHeader()->length(), view->viewport()->width());
+        auto digits = view->font();
+        digits.setFamily(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
+        QVERIFY(view->columnWidth(2) >= QFontMetrics(digits).horizontalAdvance("1024.0 KiB") + 16);
         auto *status = win.findChild<QToolButton *>("scopeStatus");
         auto *count = win.findChild<QLabel *>("resultCount");
         QVERIFY(status && count && status->isVisible() && count->isVisible());

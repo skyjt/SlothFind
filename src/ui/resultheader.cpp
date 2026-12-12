@@ -35,12 +35,14 @@ void ResultHeader::applyWidths() {
         return;
     QScopedValueRollback<bool> guard(applying_, true);
     auto widths = preferred_;
-    if (!widths[2])
-        widths[2] = 83;
-    if (!widths[3]) {
+    if (!widths[2] || !widths[3]) {
         auto digits = font();
         digits.setFamily(QFontDatabase::systemFont(QFontDatabase::FixedFont).family());
-        widths[3] = qMax(125, QFontMetrics(digits).horizontalAdvance("2000-12-28 23:58") + 18);
+        const QFontMetrics metrics(digits);
+        if (!widths[2])
+            widths[2] = qMax(83, metrics.horizontalAdvance("1024.0 KiB") + 18);
+        if (!widths[3])
+            widths[3] = qMax(125, metrics.horizontalAdvance("2000-12-28 23:58") + 18);
     }
     const int remaining = viewport()->width() - widths[2] - widths[3];
     if (!widths[0])
