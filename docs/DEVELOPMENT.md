@@ -7,7 +7,7 @@
 安装包、校验文件、实机样本和完整试用 ZIP 由 [GitHub Actions](../.github/workflows/beta-release.yml) 构建，作为 [GitHub 预发布版](https://github.com/skyjt/SlothFind/releases)的附件提供。请勿把本地构建产物提交到 `dist/` 或源码分支。
 
 1. 在 [CMakeLists.txt](../CMakeLists.txt) 确认项目版本和 `SLOTHFIND_BETA_REV`，同步使用指南、实机用例和版本说明。把已验证的源码推到 `main`。
-2. 如需试跑，在 [Beta release](https://github.com/skyjt/SlothFind/actions/workflows/beta-release.yml) 选 `main` 手动运行。分支试跑只保留 7 天的临时产物。
+2. 如需试跑，在 [Beta release](https://github.com/skyjt/SlothFind/actions/workflows/beta-release.yml) 选 `main` 手动运行，留空 `release_tag`。试跑仅保留 7 天的临时产物。
 3. 在已核对的提交上创建带说明的标签，只推这一个标签。例如程序版本 `1.0.0-beta.5` 对应标签 `v1.0.0-beta.5` 和 DEB 内部版本 `1.0.0~beta5`。注释用作发布说明。下面的命令只用于尚未发布的新版本。
 
 ```sh
@@ -15,7 +15,7 @@ git tag -a v1.0.0-beta.5 -m "加快大列表排序，改进滚动显示。面向
 git push origin refs/tags/v1.0.0-beta.5
 ```
 
-4. 检查工作流状态、预发布标记和 3 份附件各自的 SHA-256。下载完整 ZIP 验证后，更新首页的版本入口。依赖下载等临时故障可在同一标签上重跑，已发布的标签和附件保持不变。
+4. 检查工作流状态、预发布标记和 3 份附件各自的 SHA-256。下载完整 ZIP 验证后，更新首页的版本入口。依赖下载等临时故障可在同一标签上重跑。若发布脚本需要修正，先将修正合入 `main`，再从 `main` 手动运行，在 `release_tag` 填入还未发布的原标签。工作流只构建该标签指向的源码，发布前重新核对提交。已发布的标签和附件保持不变。
 
 [构建镜像](../packaging/release.Dockerfile)使用 Debian 10 amd64 参考环境。安装工具链后，普通用户在断网环境编译并运行全部 8 组 CTest。脚本检查 ABI、标签、DEB、GUI、CLI 和样本查询。只有标签对应的发布任务能写入 Release。可在仓库根目录用 Docker BuildKit 复测，产物只写入本地忽略目录。省略 `--build-arg` 可按当前源码版本试跑。
 

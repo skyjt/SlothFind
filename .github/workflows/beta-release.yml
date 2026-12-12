@@ -5,27 +5,40 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Leave blank for a test build. On main, enter an existing beta tag to retry a failed release."
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: beta-release-${{ github.ref }}
+  group: beta-release-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.event.deleted != true
+    if: github.event.deleted != true && (!inputs.release_tag || github.ref == 'refs/heads/main')
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      tag: ${{ steps.package.outputs.tag }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.release_tag && format('refs/tags/{0}', inputs.release_tag) || '' }}
       - name: Build, test and package on Debian 10
+        id: package
         env:
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          RELEASE_TAG: ${{ inputs.release_tag || github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
+          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           docker build --platform linux/amd64 -f packaging/release.Dockerfile \
             --build-arg RELEASE_TAG="$RELEASE_TAG" \
             --output "type=local,dest=$RUNNER_TEMP/packages" .
@@ -39,7 +52,7 @@ jobs:
 
   publish:
     needs: build
-    if: github.ref_type == 'tag'
+    if: needs.build.outputs.tag != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -54,17 +67,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+          SOURCE_SHA: ${{ needs.build.outputs.commit }}
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
-          test "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
-          version=${GITHUB_REF_NAME#v}
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
+          # The publish job has no checkout. Resolve the tag on GitHub and verify
+          # the exact commit tested by the unprivileged build.
+          object=$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
+          if [[ "$object" == "$SOURCE_SHA" ]]; then
+            notes=(--generate-notes)
+          else
+            annotation=$(gh api "repos/$GH_REPO/git/tags/$object")
+            jq -e --arg sha "$SOURCE_SHA" '.object.type == "commit" and .object.sha == $sha' <<< "$annotation" >/dev/null
+            jq -er .message <<< "$annotation" > "$RUNNER_TEMP/release-notes.md"
+            notes=(--notes-file "$RUNNER_TEMP/release-notes.md")
+          fi
+          version=${RELEASE_TAG#v}
           assets=()
           for file in "slothfind_${version}_amd64.deb" "SlothFind-$version-amd64.zip" "SlothFind-$version-tests.zip"; do
             test -s "$file"
             sha256sum -c "$file.sha256"
             assets+=("$file" "$file.sha256")
           done
-          gh release create "$GITHUB_REF_NAME" "${assets[@]}" --verify-tag --prerelease --latest=false \
-            --title "SlothFind ${version%-beta.*} Beta ${version##*.} · 树懒查找" --notes-from-tag
+          gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag --prerelease --latest=false \
+            --title "SlothFind ${version%-beta.*} Beta ${version##*.} · 树懒查找" "${notes[@]}"
