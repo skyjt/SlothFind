@@ -4,24 +4,27 @@
 
 ## 发布 Beta 版
 
-安装包、校验文件、实机样本和完整试用 ZIP 由 [GitHub Actions](../.github/workflows/beta-release.yml) 构建，作为 [GitHub 预发布版](https://github.com/skyjt/SlothFind/releases)的附件提供。请勿把本地构建产物提交到 `dist/` 或源码分支。
+每次发版都要在 [GitHub Releases](https://github.com/skyjt/SlothFind/releases) 新增对应版本。Beta 版标为预发布。安装包、校验文件、实机样本和完整试用 ZIP 由 [GitHub Actions](../.github/workflows/beta-release.yml) 构建并上传。请勿把本地构建产物提交到 `dist/` 或源码分支。
 
 1. 在 [CMakeLists.txt](../CMakeLists.txt) 确认项目版本和 `SLOTHFIND_BETA_REV`，同步使用指南、实机用例和版本说明。把已验证的源码推到 `main`。
 2. 如需试跑，在 [Beta release](https://github.com/skyjt/SlothFind/actions/workflows/beta-release.yml) 选 `main` 手动运行，留空 `release_tag`。试跑仅保留 7 天的临时产物。
-3. 在已核对的提交上创建带说明的标签，只推这一个标签。例如程序版本 `1.0.0-beta.5` 对应标签 `v1.0.0-beta.5` 和 DEB 内部版本 `1.0.0~beta5`。注释用作发布说明。下面的命令只用于尚未发布的新版本。
+3. 在已核对的提交上创建带说明的标签，只推这一个标签。例如程序版本 `1.0.0-beta.6` 对应标签 `v1.0.0-beta.6` 和 DEB 内部版本 `1.0.0~beta6`。注释用作发布说明，写明用户可见的变化、升级注意事项、下载链接和验证范围。下面的命令只用于尚未发布的新版本，先准备好本版说明文件。
 
 ```sh
-git tag -a v1.0.0-beta.5 -m "加快大列表排序，改进滚动显示。面向 UOS 20 amd64 实机试用。"
-git push origin refs/tags/v1.0.0-beta.5
+tag="v$(build/slothfind-cli --version | cut -d ' ' -f2)"
+git tag -a "$tag" -F build/release-notes.md
+git push origin "refs/tags/$tag"
 ```
 
-4. 检查工作流状态、预发布标记和 3 份附件各自的 SHA-256。下载完整 ZIP 验证后，更新首页的版本入口。依赖下载等临时故障可在同一标签上重跑。若发布脚本需要修正，先将修正合入 `main`，再从 `main` 手动运行，在 `release_tag` 填入还未发布的原标签。工作流只构建该标签指向的源码，发布前重新核对提交。已发布的标签和附件保持不变。
+4. 检查工作流状态、标签提交、预发布标记和发布说明。下载 3 份附件及其校验文件，核对各自的 SHA-256、完整 ZIP 内的 DEB 和单独下载的 DEB，以及运行版本。验证通过后更新首页的下载、实测和回退链接，交付时附 Release 和提交链接。
+
+依赖下载等临时故障可在同一标签上重跑。若发布脚本需要修正，先将修正合入 `main`，再从 `main` 手动运行，在 `release_tag` 填入还未发布的原标签。工作流只构建该标签指向的源码，发布前重新核对提交。已发布的标签和附件保持不变。
 
 [构建镜像](../packaging/release.Dockerfile)使用 Debian 10 amd64 参考环境。安装工具链后，普通用户在断网环境编译并运行全部 8 组 CTest。脚本检查 ABI、标签、DEB、GUI、CLI 和样本查询。只有标签对应的发布任务能写入 Release。可在仓库根目录用 Docker BuildKit 复测，产物只写入本地忽略目录。省略 `--build-arg` 可按当前源码版本试跑。
 
 ```sh
 docker build --platform linux/amd64 -f packaging/release.Dockerfile \
-  --build-arg RELEASE_TAG=v1.0.0-beta.5 --output type=local,dest=build/packages .
+  --build-arg RELEASE_TAG=v1.0.0-beta.6 --output type=local,dest=build/packages .
 (cd build/packages && sha256sum -c ./*.sha256)
 ```
 
@@ -36,7 +39,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -- -j4
 (cd build && ctest --output-on-failure)
 tools/package-dev.sh build build/packages
-python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0-Beta5-tests.zip
+python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0.0-beta.6-tests.zip
 ```
 
 核对 CTest 实际运行 8 项。缺少 X11 工具时，CMake 会跳过相应测试。测试包生成器会解压并核对样本查询及同名文件。发布前用最终 DEB 中的 CLI 再跑一次，核对 [实机用例](BETA-TESTS.md) 和 [界面实测](BETA-UI.md)。
@@ -116,7 +119,7 @@ done
 | Qt 5 前端接 SlothFind 用户索引 | 复用系统库和桌面协议，自己负责目录项身份、事件对账及查询语义 | 系统接口缺失、读不到完整候选、无法识别覆盖缺口或实测超预算时采用。基线为 Linux inotify、单写者、紧凑只读内存视图、SQLite 事务缓存。 |
 | 以 FSearch 成品为基础适配 | 若成品已满足需求，可一并复用查询器、窗口、列表和索引 | 若项目愿意采用 GTK 3 及相应 GPL 分发方式，可凭实机对照和需要长期维护的补丁清单另作产品决定。现阶段沿用原规格的 Qt 5 路线。 |
 
-1.0 Beta 5 使用普通用户级 Linux inotify 和系统 SQLite 3。首次启动从所选目录建立索引。下次启动利用缓存定位候选项，按当前文件系统的身份与权限恢复结果。磁盘空间不足时显示“仅内存运行”，搜索和实时更新继续可用。UOS 办公镜像的系统索引复用评估和 DDE 验收需要目标机实测。
+当前版本使用普通用户级 Linux inotify 和系统 SQLite 3。首次启动从所选目录建立索引。下次启动利用缓存定位候选项，按当前文件系统的身份与权限恢复结果。磁盘空间不足时显示“仅内存运行”，搜索和实时更新继续可用。UOS 办公镜像的系统索引复用评估和 DDE 验收需要目标机实测。
 
 首个发行批次优先选出能覆盖指定办公组合的一种主后端。只有实测表明不同镜像需要不同做法，才评估新增适配器的长期成本。
 
