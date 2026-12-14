@@ -1,6 +1,7 @@
 #pragma once
 #include "core/catalog.h"
 #include <QDate>
+#include <functional>
 namespace sf {
 enum class Type { All, File, Folder, Document, Image, Audio, Video, Archive };
 enum class Order { Name, Parent, Size, Modified };
@@ -21,7 +22,11 @@ struct QueryResult {
     bool cancelled = false;
     bool relativeDate = false;
 };
-QueryResult search(const Catalog &catalog, const Search &spec, const Cancel &cancel = {});
+enum class SearchPhase { Matching, Sorting };
+// Synchronous on the calling thread. Counts describe the current phase only.
+using SearchProgress = std::function<void(SearchPhase, int, int)>;
+QueryResult search(const Catalog &catalog, const Search &spec, const Cancel &cancel = {},
+                   const SearchProgress &progress = {});
 bool resultBefore(const Entry &a, const Entry &b, const Search &order);
 // Optional boundaries of equal keys in this exact permutation. Unknown sizes stay
 // in the suffix after the last boundary. Empty means to compare rows on reversal.

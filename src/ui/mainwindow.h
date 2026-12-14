@@ -22,6 +22,7 @@ class QSocketNotifier;
 namespace sf {
 class ResultView;
 struct ScanGate;
+struct QueryProgress;
 struct StartupPreview {
     Snapshot view;
     std::shared_ptr<IndexWatcher> guard;
@@ -96,6 +97,7 @@ class MainWindow : public QMainWindow {
     void queryFinished();
     void displayQuery(QueryResult result, const QVector<int> &previousRows = {}, SortGroups groups = {});
     void status();
+    void updateProgress();
     void showCoverage();
     void execute(Action action, QVector<int> ids = {}, bool sizeConfirmed = false);
     void invalidateAction();
@@ -144,7 +146,7 @@ class MainWindow : public QMainWindow {
     QTimer previewTimer_;
     quint64 previewSeq_ = 0, previewRunningSeq_ = 0;
     bool hasCache_ = false, rotationalCache_ = false, previewRunning_ = false;
-    int scannedEntries_ = 0;
+    std::shared_ptr<QueryProgress> queryProgress_;
     QString cacheError_;
     bool lostEvents_ = false, restoringSelection_ = false;
     QSet<QByteArray> withheld_;
@@ -160,9 +162,10 @@ class MainWindow : public QMainWindow {
             clipboardSeq_ = 0;
     bool scanRunning_ = false, queryRunning_ = false, pending_ = false,
          composing_ = false, sortOnly_ = false, askedRoot_ = false;
-    QTimer queryTimer_, feedbackTimer_;
+    QTimer queryTimer_, feedbackTimer_, progressTimer_;
     QFrame *searchFrame_, *banner_, *emptyState_;
     QProgressBar *scanLine_;
+    QLabel *progressText_;
     QLabel *stateTitle_, *stateDetail_, *stateIcon_;
     QWidget *keyHints_, *copyHint_;
     QPushButton *stateAction_, *retryReveal_;

@@ -192,7 +192,7 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
         name, identity(st), S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec));
     // A long run of nearly empty directories can take longer than many files.
     if (progress && (!(c.entries.size() % 512) || (S_ISDIR(st.st_mode) && !(c.directories.size() % 32))))
-        progress(c);
+        progress(c, ScanPhase::Reading);
     if (!descend || !S_ISDIR(st.st_mode) || path == c.scope.root || c.scope.extraRoots.contains(path))
         return;
     const int child = ::openat(fd, name.constData(), directoryFlags);
@@ -258,7 +258,7 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
         if (c.cancelled)
             return;
         if (preferred && progress && c.entries.size() > before)
-            progress(c);
+            progress(c, ScanPhase::Reading);
     }
     for (const auto &group : deferred) {
         for (const auto &name : group) {
@@ -445,14 +445,14 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher, const Sc
         if (c->cancelled)
             return c;
         if (order && order->group(root) == StartupOrder::User && c->entries.size() > before)
-            progress(*c);
+            progress(*c, ScanPhase::Reading);
     }
     if (watcher) {
         c->watchCount = watcher->count();
         c->watchError = watcher->error();
     }
     if (progress && !c->entries.isEmpty())
-        progress(*c);
+        progress(*c, ScanPhase::Organizing);
     summarize(*c);
     c->checked = QDateTime::currentDateTime();
     if (watcher)

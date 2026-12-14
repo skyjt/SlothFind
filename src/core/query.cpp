@@ -556,7 +556,7 @@ bool evaluate(const QVector<Instruction> &code, const Entry &e) {
 }
 } // namespace
 
-QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
+QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel, const SearchProgress &progress) {
     QueryResult result;
     Parser parser(spec, result);
     const auto code = parser.compile();
@@ -572,14 +572,21 @@ QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
         result.cancelled = true;
         return result;
     }
+    const auto checkpoint = [&](int done, int total) {
+        if (cancel && cancel()) {
+            result.cancelled = true;
+            return false;
+        }
+        if (progress && !(done % 2048))
+            progress(SearchPhase::Matching, done, total);
+        return true;
+    };
     if (selection == Selection::Subset) {
         if (!(single && parser.plainName && spec.type == Type::All)) {
             int count = 0;
             for (int i = 0; i < rows.size(); ++i) {
-                if (!(i % 128) && cancel && cancel()) {
-                    result.cancelled = true;
+                if (!(i % 128) && !checkpoint(i, rows.size()))
                     return result;
-                }
                 const int row = rows.at(i);
                 if (matches(c.entries[row]))
                     rows[count++] = row;
@@ -591,10 +598,8 @@ QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
             rows.reserve(c.entries.size());
         int i = 0;
         for (const auto &e : c.entries) {
-            if (!(i % 128) && cancel && cancel()) {
-                result.cancelled = true;
+            if (!(i % 128) && !checkpoint(i, c.entries.size()))
                 return result;
-            }
             if (matches(e))
                 rows.append(i);
             ++i;
@@ -602,6 +607,8 @@ QueryResult search(const Catalog &c, const Search &spec, const Cancel &cancel) {
     }
     if (c.nameOrdered && spec.order == Order::Name && !spec.descending)
         return result;
+    if (progress)
+        progress(SearchPhase::Sorting, 0, rows.size());
     result.cancelled = !sortRows(c, spec.order, spec.descending, result.rows, cancel);
     return result;
 }

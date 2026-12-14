@@ -269,7 +269,7 @@ class CoreTest : public QObject {
         QVector<QByteArray> seen;
         QSet<QByteArray> early;
         int offset = 0;
-        const auto startup = sf::scan(scope, {}, nullptr, [&](const sf::Catalog &scan) {
+        const auto startup = sf::scan(scope, {}, nullptr, [&](const sf::Catalog &scan, sf::ScanPhase) {
             while (offset < scan.entries.size()) {
                 const auto &entry = scan.entries[offset++];
                 if (entry.rawName() == "marker")
@@ -345,6 +345,50 @@ class CoreTest : public QObject {
                 QCOMPARE(sf::search(data, q).rows, expected);
             }
         }
+    }
+
+    void searchProgress() {
+        sf::Catalog data;
+        sf::DirectoryEntries parent("/reports");
+        for (int i = 0; i < 5000; ++i) {
+            auto name = QByteArray::number(10000 + i);
+            name += i % 2 ? "-other.txt" : i % 4 ? "-report.log" : "-report.txt";
+            data.entries.building().append(parent.make(name, {}, 5000 - i));
+        }
+        data.nameOrdered = true;
+        QVERIFY(data.entries.packNames());
+        using Counts = QVector<QPair<int, int>>;
+        Counts matching, sorting;
+        const auto progress = [&](sf::SearchPhase phase, int done, int total) {
+            (phase == sf::SearchPhase::Matching ? matching : sorting).append(qMakePair(done, total));
+        };
+        sf::Search spec;
+        spec.type = sf::Type::Document;
+        QCOMPARE(sf::search(data, spec, {}, progress).rows, sf::search(data, spec).rows);
+        QCOMPARE(matching, (Counts{{0, 5000}, {2048, 5000}, {4096, 5000}}));
+        QVERIFY(sorting.isEmpty());
+
+        matching.clear();
+        spec.text = "report";
+        spec.order = sf::Order::Size;
+        const auto result = sf::search(data, spec, {}, progress);
+        QCOMPARE(result.rows, sf::search(data, spec).rows);
+        QCOMPARE(result.rows.size(), 1250);
+        QCOMPARE(matching, (Counts{{0, 2500}, {2048, 2500}}));
+        QCOMPARE(sorting, (Counts{{0, 1250}}));
+
+        matching.clear();
+        sorting.clear();
+        spec.type = sf::Type::All;
+        spec.order = sf::Order::Name;
+        QCOMPARE(sf::search(data, spec, {}, progress).rows, sf::search(data, spec).rows);
+        QVERIFY(matching.isEmpty() && sorting.isEmpty());
+
+        spec.text.clear();
+        spec.order = sf::Order::Size;
+        QVERIFY(sf::search(data, spec, [&] { return !matching.isEmpty(); }, progress).cancelled);
+        QCOMPARE(matching, (Counts{{0, 5000}}));
+        QVERIFY(sorting.isEmpty());
     }
 
     void parallelNameRanges() {

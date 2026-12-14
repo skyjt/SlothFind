@@ -722,8 +722,8 @@ class LiveIndexTest : public QObject {
                 QTest::qSleep(10);
             }
             return false;
-        }, [&](const sf::Catalog &scan) {
-            if (scan.entries.size() == 4097) {
+        }, [&](const sf::Catalog &scan, sf::ScanPhase phase) {
+            if (phase == sf::ScanPhase::Organizing && scan.entries.size() == 4097) {
                 // The final progress callback precedes sorting and packing.
                 created = put(late) && !::chmod(cache, 0750);
                 QTest::qSleep(10);

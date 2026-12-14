@@ -91,8 +91,8 @@ void MainWindow::setAppearance(const QString &mode) {
             "QDialog "
             "QPushButton:disabled{color:%5;border-color:palette(midlight);background:palette(alternate-"
             "base);}"
-            "QProgressBar#scanLine{border:0;background:%7;} "
-            "QProgressBar#scanLine::chunk{background:%3;}")
+            "QProgressBar#scanLine{border:0;border-radius:3px;background:%7;} "
+            "QProgressBar#scanLine::chunk{border-radius:3px;background:%3;}")
             .arg(dark ? "#484a57" : "#d5d9e1", paper.name(), accent.name(), bar.name(),
                  dark ? "#a6aab9" : "#596271", ink.name(), p.color(QPalette::Highlight).name(),
                  p.color(QPalette::HighlightedText).name(), dark ? "#ffa4b0" : "#a12c3b")

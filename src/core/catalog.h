@@ -71,7 +71,8 @@ Scope effectiveScope(Scope scope);
 Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard,
                      const Cancel &cancel = {}, int siblingBudget = 0, const Snapshot &previous = {});
 // The callback runs synchronously on the scanner. Never retain the mutable catalog or its entries.
-using ScanProgress = std::function<void(const Catalog &)>;
+enum class ScanPhase { Reading, Organizing };
+using ScanProgress = std::function<void(const Catalog &, ScanPhase)>;
 Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr,
               const ScanProgress &progress = {});
 // Owned O_PATH descriptor for an internal absolute directory, without following symlinks.

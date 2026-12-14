@@ -42,10 +42,21 @@
 #include <numeric>
 
 namespace sf {
+// The status bar samples the current task, so a cancelled worker can't queue
+// updates that would overwrite a newer search.
+struct QueryProgress {
+    QElapsedTimer started;
+    QMutex mutex;
+    std::optional<SearchPhase> phase;
+    int processed = 0, total = 0;
+};
 struct ScanGate {
     std::atomic_bool stop{false}, paused{false}, hidden{false}, interaction{false};
     QMutex mutex;
     QWaitCondition resume;
+    ScanPhase phase = ScanPhase::Reading;
+    int scanned = 0;
+    QString directory;
     // Only owned path bytes and parent identities cross the worker boundary. The
     // append-only spelling buffers are not safe to share until the scan finishes.
     std::atomic<quint64> wanted{0};
@@ -248,13 +259,6 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     bar->addWidget(searchFrame_, 1);
     bar->addWidget(type_);
     v->addLayout(bar);
-    scanLine_ = new QProgressBar;
-    scanLine_->setObjectName("scanLine");
-    scanLine_->setRange(0, 0);
-    scanLine_->setTextVisible(false);
-    scanLine_->setFixedHeight(2);
-    scanLine_->hide();
-    v->addWidget(scanLine_);
     table_ = new ResultView;
     table_->setObjectName("resultView");
     table_->setAccessibleName("搜索结果");
@@ -398,6 +402,22 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     statusBar()->setMinimumHeight(22);
     statusBar()->setContentsMargins(5, 0, 5, 0);
     statusBar()->addWidget(count_);
+    scanLine_ = new QProgressBar;
+    scanLine_->setObjectName("scanLine");
+    scanLine_->setRange(0, 0);
+    scanLine_->setTextVisible(false);
+    scanLine_->setFixedSize(104, 6);
+    scanLine_->hide();
+    statusBar()->addWidget(scanLine_);
+    progressText_ = new QLabel;
+    progressText_->setObjectName("progressText");
+    progressText_->setTextFormat(Qt::PlainText);
+    progressText_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    progressText_->hide();
+    statusBar()->addWidget(progressText_, 1);
+    progressTimer_.setTimerType(Qt::PreciseTimer);
+    progressTimer_.setInterval(200);
+    connect(&progressTimer_, &QTimer::timeout, this, &MainWindow::updateProgress);
     statusBar()->addWidget(keyHints_, 1);
     statusBar()->addPermanentWidget(shortcutNotice_);
     shortcutNotice_->hide();
@@ -713,7 +733,7 @@ void MainWindow::showEvent(QShowEvent *event) {
     fitDesktop(this);
     QMainWindow::showEvent(event);
     if (scanGate_)
-        scanGate_->hidden.store(false);
+        scanGate_->hidden.store(isMinimized());
     shown_ = true;
     checkDay();
     status();
@@ -749,6 +769,8 @@ void MainWindow::hideEvent(QHideEvent *event) {
     QMainWindow::hideEvent(event);
     feedbackTimer_.stop();
     banner_->hide();
+    progressTimer_.stop();
+    progressText_->hide();
     scanLine_->hide();
     if (queryRunning_ || queryTimer_.isActive()) {
         ++querySeq_;
@@ -836,8 +858,6 @@ void MainWindow::launchScan(bool live, bool changeScope) {
     auto gate = scanGate_;
     gate->hidden.store(!isVisible() || isMinimized());
     const auto scope = scope_;
-    if (!live || changeScope)
-        scannedEntries_ = 0;
     if (!live)
         requestScanPreview();
     scanWorker_.setFuture(QtConcurrent::run([this, index, gate, batch, live, changeScope, scope] {
@@ -855,18 +875,23 @@ void MainWindow::launchScan(bool live, bool changeScope) {
         };
         QElapsedTimer progress;
         progress.start();
-        return index->refresh(paced, [this, gate, &pacer, &progress](const Catalog &scan) {
+        return index->refresh(paced, [this, gate, &pacer, &progress](const Catalog &scan, ScanPhase phase) {
             if (!scan.entries.isEmpty())
                 pacer.setDevice(scan.entries[scan.entries.size() - 1].identity().device);
-            if (!gate->hidden.load() && progress.elapsed() >= 300) {
+            if (phase == ScanPhase::Organizing || progress.elapsed() >= 150) {
                 progress.restart();
-                QMetaObject::invokeMethod(this, [this, gate, count = scan.entries.size()] {
-                    if (scanGate_ != gate || !scanning())
-                        return;
-                    scannedEntries_ = count;
-                    if (isVisible() && !paused_ && !model_->rowCount())
-                        status();
-                }, Qt::QueuedConnection);
+                QString directory;
+                if (phase == ScanPhase::Reading && !scan.entries.isEmpty()) {
+                    const auto parent = scan.entries[scan.entries.size() - 1].rawParent();
+                    const auto root = scan.scope.rootFor(parent);
+                    // Keep paths relative to the selected directory.
+                    if (parent != root)
+                        directory = displayPath(parent.mid(root == "/" ? 1 : root.size() + 1));
+                }
+                QMutexLocker lock(&gate->mutex);
+                gate->scanned = scan.entries.size();
+                gate->phase = phase;
+                gate->directory = std::move(directory);
             }
             auto seq = gate->wanted.load();
             if (!seq)
@@ -1230,13 +1255,31 @@ void MainWindow::launchQuery() {
     const auto changes = selectionChanges_;
     const auto withheld = withheld_;
     auto rows = reorder || previousView ? model_->rows() : QVector<int>{};
+    // Ordinary file notifications must not bring back the startup activity bar.
+    SearchProgress report;
+    if (!previousView || previousView->partial) {
+        queryProgress_ = std::make_shared<QueryProgress>();
+        auto task = queryProgress_;
+        task->started.start();
+        task->total = reorder ? rows.size() : data->entries.size();
+        if (reorder)
+            task->phase = SearchPhase::Sorting;
+        else
+            report = [task](SearchPhase phase, int done, int total) {
+                QMutexLocker lock(&task->mutex);
+                task->phase = phase;
+                task->processed = done;
+                task->total = total;
+            };
+        updateProgress();
+    }
     queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, groups, rows,
-                                              previousView, changes, withheld]() mutable {
+                                              previousView, changes, withheld, report]() mutable {
         const auto cancelled = [stop] { return stop->load(); };
         auto desktop = std::make_shared<DesktopResult>();
         auto &result = desktop->query;
         if (!reorder) {
-            result = search(*data, spec, cancelled);
+            result = search(*data, spec, cancelled, report);
             if (!withheld.isEmpty() && !result.cancelled) {
                 int kept = 0;
                 for (int row = 0; row < result.rows.size(); ++row) {
@@ -1279,6 +1322,8 @@ void MainWindow::launchQuery() {
 }
 void MainWindow::queryFinished() {
     queryRunning_ = false;
+    queryProgress_.reset();
+    updateProgress();
     // The watcher keeps its last future. Take the contents so the dense
     // selection map can be released immediately after the model update.
     auto result = std::move(*queryWorker_.result());
@@ -1341,25 +1386,102 @@ void MainWindow::activateFirst(FirstAction action) {
             execute(Action::Open);
     }
 }
+void MainWindow::updateProgress() {
+    const bool reading = scanning() && scanGate_;
+    const bool querying = queryProgress_ && pending_ && querying_ == querySeq_;
+    const bool active = isVisible() && !isMinimized() && !paused_ && (reading || querying);
+    if (!active)
+        progressTimer_.stop();
+    else if (!progressTimer_.isActive())
+        progressTimer_.start();
+
+    // Short queries usually finish before the first tick. Keep the status bar
+    // still while typing and use the shortcut area only for longer operations.
+    const bool slowQuery = querying && queryProgress_->started.elapsed() >= progressTimer_.interval();
+    const bool show = active && (reading || slowQuery);
+    const int freeWidth = width() - count_->sizeHint().width() - coverage_->sizeHint().width()
+                        - (shortcutNotice_->isHidden() ? 0 : shortcutNotice_->sizeHint().width()) - 48;
+    copyHint_->setVisible(!show && width() >= 860 && freeWidth >= 360);
+    keyHints_->setVisible(!show && model_->rowCount() && width() >= 720 &&
+                          freeWidth >= keyHints_->sizeHint().width());
+    if (!show) {
+        scanLine_->hide();
+        scanLine_->setAccessibleName({});
+        progressText_->hide();
+        progressText_->clear();
+        progressText_->setToolTip({});
+        return;
+    }
+
+    QString text, directory;
+    int maximum = 0, value = 0;
+    const auto number = [](int n) { return QLocale(QLocale::Chinese).toString(n); };
+    if (reading) {
+        QMutexLocker lock(&scanGate_->mutex);
+        if (liveUpdate_)
+            text = "正在同步文件变化…";
+        else if (scanGate_->phase == ScanPhase::Organizing)
+            text = QStringLiteral("正在整理索引 · %1 项").arg(number(scanGate_->scanned));
+        else if (!scanGate_->scanned)
+            text = "正在读取目录…";
+        else {
+            text = QStringLiteral("已读取 %1 项").arg(number(scanGate_->scanned));
+            directory = scanGate_->directory;
+        }
+    } else {
+        QMutexLocker lock(&queryProgress_->mutex);
+        const auto total = queryProgress_->total;
+        if (queryProgress_->phase == SearchPhase::Matching && total > 0) {
+            maximum = total;
+            value = queryProgress_->processed;
+            text = QStringLiteral("匹配 %1% · %2 / %3 项")
+                       .arg(qint64(value) * 100 / total).arg(number(value), number(total));
+        } else if (queryProgress_->phase == SearchPhase::Sorting)
+            text = QStringLiteral("正在排序 · %1 项").arg(number(total));
+        else
+            text = QStringLiteral("正在筛选 · 索引共 %1 项").arg(number(total));
+    }
+    // The number of entries on disk is unknown until traversal finishes.
+    // Only matching a fixed set of candidates has a meaningful denominator.
+    scanLine_->setRange(0, maximum);
+    if (maximum)
+        scanLine_->setValue(value);
+    scanLine_->setFixedWidth(qBound(40, freeWidth / 5, 104));
+    const int available = qMax(0, freeWidth - scanLine_->width());
+    const auto metrics = progressText_->fontMetrics();
+    QString detail = text;
+    if (!directory.isEmpty()) {
+        detail += QStringLiteral(" · 正在扫描 %1").arg(directory);
+        // Keep the count readable before spending space on a long path.
+        if (metrics.horizontalAdvance(detail) <= available)
+            text = detail;
+        else {
+            const auto prefix = text + QStringLiteral(" · ");
+            const int room = available - metrics.horizontalAdvance(prefix);
+            if (room >= metrics.horizontalAdvance("目录名称"))
+                text = prefix + metrics.elidedText(directory, Qt::ElideMiddle, room);
+        }
+    }
+    scanLine_->setAccessibleName(detail);
+    scanLine_->show();
+    progressText_->setText(metrics.elidedText(text, Qt::ElideRight, available));
+    progressText_->setToolTip(detail);
+    progressText_->show();
+}
 void MainWindow::status() {
     if (!count_)
         return;
     QString count = QStringLiteral("%1 项结果").arg(model_->rowCount());
-    if (paused_)
-        count = "扫描已暂停";
-    else if (scanning() && model_->rowCount())
-        count = QStringLiteral("已核验 %1 项结果 · 继续校验中").arg(model_->rowCount());
-    else if (scanning()) {
-        if (liveUpdate_)
-            count = "正在同步文件变化…";
-        else if (scannedEntries_)
-            count = QStringLiteral("已读取 %1 项").arg(scannedEntries_);
-        else
-            count = hasCache_ ? "正在校验索引…" : "正在读取目录…";
-    } else if (!hasSearch())
+    if (scanning() && model_->rowCount())
+        count = QStringLiteral("已找到 %1 项").arg(model_->rowCount());
+    else if (paused_)
+        count = "等待继续";
+    else if (!hasSearch())
         count = "等待搜索";
-    else if (pending_ && !refreshRows_)
-        count = sortOnly_ ? "正在排序…" : "正在查询…";
+    else if (scanning())
+        count = "正在查找…";
+    else if (pending_ && !refreshRows_ && !sortOnly_)
+        count = "正在查找…";
     else if (snapshot_ && (snapshot_->skipped || !snapshot_->watchError.isEmpty()) &&
              !model_->rowCount() && error_.isEmpty())
         count = "已收录范围内无匹配";
@@ -1384,11 +1506,7 @@ void MainWindow::status() {
         coverage_->setIconSize(QSize(10, 10));
         coverage_->setProperty("dot", color);
     }
-    const int freeWidth = width() - count_->sizeHint().width() - coverage_->sizeHint().width()
-                        - (shortcutNotice_->isHidden() ? 0 : shortcutNotice_->sizeHint().width()) - 48;
-    copyHint_->setVisible(width() >= 860 && freeWidth >= 360);
-    keyHints_->setVisible(model_->rowCount() && width() >= 720 && freeWidth >= keyHints_->sizeHint().width());
-    scanLine_->setVisible(isVisible() && scanning() && !paused_);
+    updateProgress();
     const bool empty = model_->rowCount() == 0 && (!pending_ || refreshRows_ || scanRunning_);
     emptyState_->setVisible(empty);
     updateSearchFrame();
