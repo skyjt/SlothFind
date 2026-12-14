@@ -26,6 +26,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QScrollArea>
+#include <QTextEdit>
 #include <QMouseEvent>
 #include <QWheelEvent>
 #include <QProcess>
@@ -685,10 +687,11 @@ class DesktopTest : public QObject {
             auto *ok = dlg->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
             QVERIFY(edit && tree && ok);
             QVERIFY(dlg->findChild<QPushButton *>("defaultExclusionsButton"));
-            bool note = false;
+            const QLabel *note = nullptr;
             for (const auto *label : dlg->findChildren<QLabel *>())
-                note |= label->text().contains("软链接") && label->text().contains("挂载点") &&
-                        label->text().contains("/mnt/data");
+                if (label->text().contains("软链接") && label->text().contains("挂载点") &&
+                    label->text().contains("/mnt/data"))
+                    note = label;
             QVERIFY(note);
             const int initial = tree->topLevelItemCount();
             for (int i = 0; i < initial; ++i)
@@ -698,6 +701,9 @@ class DesktopTest : public QObject {
             ok->click();
             QCOMPARE(tree->topLevelItemCount(), initial);
             QVERIFY(dlg->findChild<QLabel *>("rootFeedback")->isVisible());
+            dlg->resize(488, 328);
+            QTest::qWait(30);
+            QVERIFY(note->mapTo(dlg, {}).y() >= tree->mapTo(dlg, {}).y() + tree->height());
             edit->setText(path + "/");
             edit->setFocus();
             QTest::keyClick(edit, Qt::Key_Return);
@@ -720,6 +726,29 @@ class DesktopTest : public QObject {
         QCOMPARE(result->root, QFile::encodeName(path));
         QCOMPARE(result->extraRoots, QVector<QByteArray>{QFile::encodeName(dir.path())});
         QCOMPARE(result->skipHiddenRoots, QVector<QByteArray>{QFile::encodeName(path)});
+    }
+    void longPathsWrapInProperties() {
+        sf::DirectoryEntries folder("/home/user/" + QByteArray(360, 'p'));
+        const auto entry = folder.make(QByteArray(180, 'm') + ".txt", {}, 15, 0);
+        QWidget parent;
+        QTimer::singleShot(60, &parent, [&] {
+            auto *dialog = parent.findChild<QDialog *>("propertiesDialog");
+            QVERIFY(dialog);
+            QTimer::singleShot(3000, dialog, &QDialog::reject);
+            auto *area = dialog->findChild<QScrollArea *>();
+            QVERIFY(area);
+            QTRY_COMPARE(area->horizontalScrollBar()->maximum(), 0);
+            QStringList fields;
+            for (auto *value : dialog->findChildren<QTextEdit *>()) {
+                QVERIFY(value->isReadOnly());
+                QTRY_VERIFY(value->viewport()->height() >= value->document()->size().toSize().height());
+                fields.append(value->toPlainText());
+            }
+            QVERIFY(fields.contains(entry.parent()));
+            QVERIFY(fields.contains(entry.name().toString()));
+            dialog->reject();
+        });
+        QCOMPARE(sf::propertiesDialog(&parent, entry), sf::PropertyChoice::Close);
     }
     void reversibleDefaultExclusions() {
         QTemporaryDir dir;
@@ -1076,6 +1105,42 @@ class DesktopTest : public QObject {
         QTRY_COMPARE(clipboard->mimeData()->urls(), expected);
         clipboard->clear();
     }
+    void menusRespectSelectionAndKeepOriginalHistory() {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("report"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind");
+        settings.setValue("rememberSearches", true);
+        settings.sync();
+        const auto text = QString("report & ") + QString(300, 'x') + "\tend";
+        QVERIFY(sf::storeQuery(settings, text));
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        auto *bar = win.findChild<QMenuBar *>();
+        auto *files = bar->actions().at(0)->menu();
+        auto *edit = bar->actions().at(1)->menu();
+        auto *history = edit->actions().last()->menu();
+        QVERIFY(history && history->menuAction()->isVisible());
+        files->aboutToShow();
+        QVERIFY(!files->actions().at(1)->isEnabled());
+        QVERIFY(!edit->actions().first()->isEnabled());
+        auto *input = win.findChild<QLineEdit *>("searchEdit");
+        input->setText("report");
+        auto *table = win.findChild<sf::ResultView *>();
+        QTRY_COMPARE(table->model()->rowCount(), 1);
+        table->selectRow(0);
+        edit->aboutToShow();
+        QVERIFY(files->actions().at(1)->isEnabled());
+        QVERIFY(edit->actions().first()->isEnabled());
+        history->aboutToShow();
+        QVERIFY(!history->actions().isEmpty());
+        auto *item = history->actions().first();
+        QVERIFY(item->text().size() < text.size());
+        QVERIFY(!item->text().contains('\t'));
+        item->trigger();
+        QCOMPARE(input->text(), text);
+    }
     void menuAndSearchAlignment() {
         QTemporaryDir dir;
         sf::MainWindow win({QFile::encodeName(dir.path()), {}});
@@ -1099,7 +1164,8 @@ class DesktopTest : public QObject {
     }
     void smallDesktopLayout() {
         QTemporaryDir dir;
-        const sf::Scope scope{QFile::encodeName(dir.path()), {}};
+        sf::Scope scope{QFile::encodeName(dir.path()), {}};
+        scope.excludes.append(scope.root + "/" + QByteArray(220, 'a'));
         sf::MainWindow win(scope);
         win.resize(3000, 2000); // Simulate reopening on a smaller display.
         win.show();
@@ -1125,6 +1191,15 @@ class DesktopTest : public QObject {
             QVERIFY(button->isVisible());
             QVERIFY(dlg.rect().contains(QRect(button->mapTo(&dlg, {}), button->size())));
         }
+        auto *excluded = dlg.findChild<QListWidget *>("excludedPaths");
+        QVERIFY(excluded && excluded->count() == 1);
+        QCOMPARE(excluded->item(0)->toolTip(), QFile::decodeName(scope.excludes.first()));
+        QTRY_COMPARE(excluded->horizontalScrollBar()->maximum(), 0);
+        dlg.findChild<QListWidget *>("optionsNav")->setCurrentRow(sf::OptionsDialog::SearchPage);
+        auto *order = dlg.findChild<QComboBox *>("defaultOrder");
+        auto *delay = dlg.findChild<QComboBox *>("queryDelay");
+        QVERIFY(order && delay);
+        QTRY_COMPARE(order->size(), delay->size());
     }
     void themeTextContrast() {
         QTemporaryDir dir;
@@ -1152,6 +1227,44 @@ class DesktopTest : public QObject {
             QVERIFY(readable(win.findChild<QMenuBar *>()->palette().windowText().color(),
                              win.palette().window().color()));
         }
+    }
+    void filenameGeometryStaysFixedOnSelection() {
+        sf::ResultModel model;
+        sf::ResultView table;
+        table.setModel(&model);
+        auto data = std::make_shared<sf::Catalog>();
+        sf::DirectoryEntries dir("/documents");
+        const QByteArray name = "Quarterly-报告-International-2026-12.docx";
+        data->entries.building().append(dir.make(name, {}, 0, 0));
+        model.replace(data, {0});
+        sf::QueryResult result;
+        result.literals = QStringList{"international", "报告"};
+        table.setHighlights(result);
+        const int full = table.fontMetrics().horizontalAdvance(QString::fromUtf8(name)) + 39;
+        // Neutralize the color differences. A heavier glyph, new ellipsis
+        // or shifted character would still change the rendered image.
+        const auto render = [&](int width, bool selected) {
+            QImage image(width, 36, QImage::Format_ARGB32_Premultiplied);
+            const QColor paper("#eef2ff");
+            image.fill(paper);
+            QPainter painter(&image);
+            QStyleOptionViewItem option;
+            option.initFrom(&table);
+            option.font = table.font();
+            option.palette.setColor(QPalette::Base, paper);
+            option.palette.setColor(QPalette::Midlight, paper);
+            option.palette.setColor(QPalette::Highlight, paper);
+            option.palette.setColor(QPalette::HighlightedText, Qt::black);
+            option.palette.setColor(QPalette::Text, Qt::black);
+            option.palette.setColor(QPalette::Link, QColor("#2549b9"));
+            option.state.setFlag(QStyle::State_Selected, selected);
+            option.rect = image.rect();
+            table.itemDelegate()->paint(&painter, option, model.index(0, 0));
+            painter.end();
+            return image;
+        };
+        for (int width : {full, full - 8, full / 2})
+            QCOMPARE(render(width, true), render(width, false));
     }
     void numericLabelsAfterChanges() {
         sf::ResultModel model;

@@ -70,9 +70,17 @@ ResultHeader::Widths ResultHeader::normalWidths() const {
             widths[3] = qMax(125, metrics.horizontalAdvance("2000-12-28 23:58") + 18);
     }
     const int remaining = viewport()->width() - widths[2] - widths[3];
-    if (!widths[0])
-        widths[0] =
-            qMax(minimumSectionSize(), widths[1] ? remaining - widths[1] : remaining * 46 / 100);
+    if (!widths[0] && !widths[1]) {
+        // Prefer readable names on narrow screens. With very large fonts
+        // allow horizontal scrolling instead of leaving only an ellipsis.
+        const auto fm = fontMetrics();
+        const int minName = 39 + fm.horizontalAdvance("文件….docx");
+        const int minParent = 16 + fm.horizontalAdvance("父目录");
+        const int target = qMax(remaining * 46 / 100, qMin(160, remaining * 56 / 100));
+        widths[0] = qMax(minName, qMin(target, remaining - minParent));
+        widths[1] = qMax(minParent, remaining - widths[0]);
+    } else if (!widths[0])
+        widths[0] = qMax(minimumSectionSize(), remaining - widths[1]);
     if (!widths[1])
         widths[1] = qMax(minimumSectionSize(), remaining - widths[0]);
     return widths;
@@ -119,9 +127,7 @@ void ResultHeader::paintSection(QPainter *p, const QRect &rect, int column) cons
     p->setPen(column == hoverDivider_ ? pal.link().color() : pal.mid().color());
     p->drawLine(x, y - 6, x, y + 6);
     const bool active = column == sortIndicatorSection();
-    auto f = font();
-    f.setBold(active);
-    p->setFont(f);
+    p->setFont(font());
     p->setPen(active ? pal.link().color() : pal.color(QPalette::Dark));
     const auto inner = rect.adjusted(8, 0, -8, -1);
     const auto title = model()->headerData(column, Qt::Horizontal).toString();

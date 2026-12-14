@@ -52,7 +52,7 @@ QString setAutostart(bool enabled) {
 } // namespace
 Resident::Resident(MainWindow &window)
     : window_(window), settings_(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind"),
-      tray_(window.windowIcon()) {
+      trayMenu_(&window), tray_(window.windowIcon()) {
     qApp->setQuitOnLastWindowClosed(false);
     window_.installEventFilter(this);
     connect(&window_, &MainWindow::quitRequested, this, &Resident::quit);

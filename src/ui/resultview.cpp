@@ -74,8 +74,6 @@ class RowDelegate final : public QStyledItemDelegate {
             p->fillRect(o.rect, QColor(dark ? "#2b2d36" : "#f4f6fa"));
         auto area = o.rect.adjusted(cellPadding, 0, -cellPadding, 0);
         const int col = idx.column();
-        if (selected && view_->horizontalHeader()->visualIndex(col) == 0)
-            p->fillRect(o.rect.left(), o.rect.top(), 3, o.rect.height(), o.palette.link());
         if (col == 0) {
             const QIcon icon = qvariant_cast<QIcon>(idx.data(Qt::DecorationRole));
             icon.paint(p, QRect(area.left(), area.center().y() - 7, 16, 16));
@@ -84,8 +82,6 @@ class RowDelegate final : public QStyledItemDelegate {
         QFont f = o.font;
         if (col >= 2)
             f.setFamily(fixed_.family());
-        if (selected && col == 0)
-            f.setBold(true);
         p->setFont(f);
         p->setPen(selected   ? o.palette.highlightedText().color()
                   : col == 0 ? o.palette.text().color()
@@ -158,12 +154,24 @@ class RowDelegate final : public QStyledItemDelegate {
 
     void paintName(QPainter *p, const QRect &area, const QString &text,
                    const QStyleOptionViewItem &o, bool selected, bool dark) const {
-        const auto shown = p->fontMetrics().elidedText(text, Qt::ElideRight, qMax(0, area.width()));
+        // Keep the suffix visible and use the same metrics for every state.
+        const auto metrics = p->fontMetrics();
+        const int width = qMax(0, area.width());
+        auto shown = metrics.elidedText(text, Qt::ElideMiddle, width);
+        if (shown != text) {
+            const int dot = text.lastIndexOf('.');
+            if (dot > 0 && !shown.endsWith(text.mid(dot))) {
+                const auto suffix = text.mid(dot);
+                const int room = width - metrics.horizontalAdvance(suffix);
+                if (room >= metrics.horizontalAdvance("目…"))
+                    shown = metrics.elidedText(text.left(dot), Qt::ElideRight, room) + suffix;
+            }
+        }
         QVector<QTextLayout::FormatRange> ranges;
         if (!view_->terms(false).isEmpty() || !view_->terms(true).isEmpty()) {
             QTextCharFormat emphasis;
-            emphasis.setFontWeight(QFont::Bold);
-            emphasis.setForeground(o.palette.link());
+            emphasis.setForeground(selected ? QColor(dark ? "#c0ceff" : "#2549b9")
+                                            : o.palette.link().color());
             if (!selected)
                 emphasis.setBackground(QColor(dark ? "#313b60" : "#eef2ff"));
             markMatches(shown, view_->terms(false), false, emphasis, ranges);
@@ -175,12 +183,11 @@ class RowDelegate final : public QStyledItemDelegate {
             p->save();
             p->setClipRect(area, Qt::IntersectClip);
             QTextLayout lineLayout(shown, p->font());
-            lineLayout.setFormats(ranges);
             lineLayout.beginLayout();
             const auto line = lineLayout.createLine();
             lineLayout.endLayout();
             if (line.isValid())
-                lineLayout.draw(p, QPointF(area.x(), area.y() + (area.height() - line.height()) / 2));
+                lineLayout.draw(p, QPointF(area.x(), area.y() + (area.height() - line.height()) / 2), ranges);
             p->restore();
         }
     }
@@ -239,17 +246,14 @@ void ResultView::expandClippedColumns() {
         return;
     // The default header fills the viewport exactly. Measure only the rows
     // being read, without scanning the catalog or saving wider preferences.
-    auto bold = font();
-    bold.setBold(true);
-    const QFontMetrics names(bold);
-    const auto parents = fontMetrics();
+    const auto metrics = fontMetrics();
     int nameWidth = columnWidth(0), parentWidth = columnWidth(1);
     const int count = model()->rowCount();
     for (int row = first; row < count && rowViewportPosition(row) < viewport()->height(); ++row) {
         const auto name = model()->index(row, 0).data().toString();
         const auto parent = model()->index(row, 1).data().toString();
-        nameWidth = qMax(nameWidth, names.horizontalAdvance(name) + nameIconSpace + 2 * cellPadding);
-        parentWidth = qMax(parentWidth, parents.horizontalAdvance(parent) + 2 * cellPadding);
+        nameWidth = qMax(nameWidth, metrics.horizontalAdvance(name) + nameIconSpace + 2 * cellPadding);
+        parentWidth = qMax(parentWidth, metrics.horizontalAdvance(parent) + 2 * cellPadding);
     }
     if (nameWidth > columnWidth(0) || parentWidth > columnWidth(1)) {
         header->expandForScroll(nameWidth, parentWidth);

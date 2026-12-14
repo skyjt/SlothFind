@@ -8,7 +8,7 @@
 
 1. 在 [CMakeLists.txt](../CMakeLists.txt) 确认项目版本和 `SLOTHFIND_BETA_REV`，同步使用指南、实机用例和版本说明。把已验证的源码推到 `main`。
 2. 如需试跑，在 [Beta release](https://github.com/skyjt/SlothFind/actions/workflows/beta-release.yml) 选 `main` 手动运行，留空 `release_tag`。试跑仅保留 7 天的临时产物。
-3. 在已核对的提交上创建带说明的标签，只推这一个标签。例如程序版本 `1.0.0-beta.11` 对应标签 `v1.0.0-beta.11` 和 DEB 内部版本 `1.0.0~beta11`。注释用作发布说明，写明用户可见的变化、升级注意事项、下载链接和验证范围。下面的命令只用于尚未发布的新版本。先用当前源码构建 CLI，准备好本版说明文件。保留 `--cleanup=whitespace`，以免 Git 删除以 `#` 开头的 Markdown 标题。
+3. 在已核对的提交上创建带说明的标签，只推这一个标签。例如程序版本 `1.0.0-beta.12` 对应标签 `v1.0.0-beta.12` 和 DEB 内部版本 `1.0.0~beta12`。注释用作发布说明，写明用户可见的变化、升级注意事项、下载链接和验证范围。下面的命令只用于尚未发布的新版本。先用当前源码构建 CLI，准备好本版说明文件。保留 `--cleanup=whitespace`，以免 Git 删除以 `#` 开头的 Markdown 标题。
 
 ```sh
 tag="v$(build/slothfind-cli --version | cut -d ' ' -f2)"
@@ -24,7 +24,7 @@ git push origin "refs/tags/$tag"
 
 ```sh
 docker build --platform linux/amd64 -f packaging/release.Dockerfile \
-  --build-arg RELEASE_TAG=v1.0.0-beta.11 --output type=local,dest=build/packages .
+  --build-arg RELEASE_TAG=v1.0.0-beta.12 --output type=local,dest=build/packages .
 (cd build/packages && sha256sum -c ./*.sha256)
 ```
 
@@ -39,7 +39,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -- -j4
 (cd build && ctest --output-on-failure)
 tools/package-dev.sh build build/packages
-python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0.0-beta.11-tests.zip
+python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0.0-beta.12-tests.zip
 ```
 
 核对 CTest 实际运行 8 项。缺少 X11 工具时，CMake 会跳过相应测试。测试包生成器会解压并核对样本查询及同名文件。发布前用最终 DEB 中的 CLI 再跑一次，核对 [实机用例](BETA-TESTS.md) 和 [界面实测](BETA-UI.md)。

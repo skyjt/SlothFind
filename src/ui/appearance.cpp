@@ -48,7 +48,9 @@ void MainWindow::setAppearance(const QString &mode) {
         QStringLiteral(
             "QLabel,QMenuBar,QMenu,QToolButton#scopeStatus,QComboBox,QLineEdit {color:%6;} "
             "QMenu,QComboBox QAbstractItemView{background:%2;color:%6;selection-background-color:%7;"
-            "selection-color:%8;} QMenu::item:selected{background:%7;color:%8;} "
+            "selection-color:%8;border:1px solid %1;} "
+            "QMenu::separator{background:%1;height:1px;margin:3px 6px;}"
+            "QMenu::item:disabled{color:%14;} QMenu::item:selected{background:%7;color:%8;} "
             "QLabel#keycap{font-family:monospace;font-size:12px;background:%2;color:%5;border:1px "
             "solid %1;border-radius:3px;padding:0 3px;}"
             "QFrame#settingRule{background:palette(midlight);} QLabel#settingTitle{font-weight:bold;}"
@@ -56,10 +58,13 @@ void MainWindow::setAppearance(const QString &mode) {
             "QFrame#searchFrame[focused=true]{border:2px solid %3;padding:0;}"
             "QFrame#searchFrame[invalid=true]{border:2px solid %9;padding:0;}"
             "QLineEdit#searchEdit{background:%2;color:%6;border:0;padding:0 2px;}"
-            "QLineEdit#rootPath{background:%2;border:1px solid %1;border-radius:4px;padding:4px 7px;}"
-            "QLineEdit#rootPath:focus{border-color:%3;}"
+            "QLineEdit#rootPath,QLineEdit#shortcutInput{background:%2;border:1px solid %1;border-radius:4px;padding:4px 7px;}"
+            "QLineEdit#rootPath:focus,QLineEdit#shortcutInput:focus{border-color:%3;}"
             "QTreeWidget#scopeChoices,QTreeWidget#includedRoots,QListWidget#excludedPaths{"
             "border:1px solid %1;border-radius:4px;background:%2;}"
+            "QListWidget#excludedPaths::item{padding:2px 5px;}"
+            "QCheckBox#defaultExclusion::indicator:unchecked,QTreeWidget#scopeChoices::indicator:unchecked{"
+            "border:1px solid %5;background:%2;border-radius:2px;width:12px;height:12px;}"
             "QToolButton#caseButton,QToolButton#pathButton{color:%5;border:0;border-radius:3px;padding:"
             "1px 5px;}"
             "QToolButton#caseButton:checked,QToolButton#pathButton:checked{background:%7;color:%8;}"
@@ -69,7 +74,7 @@ void MainWindow::setAppearance(const QString &mode) {
             "QMenuBar::item{padding:3px 8px;background:transparent;border-radius:4px;}"
             "QToolButton#settingsButton{border:0;border-radius:4px;}"
             "QMenuBar::item:selected,QToolButton#settingsButton:hover{background:%7;color:%8;}"
-            "QComboBox{background:%4;border:1px solid %1;border-radius:6px;padding-left:9px;} "
+            "QComboBox{background:%4;border:1px solid %1;border-radius:5px;padding:0 5px 0 8px;} "
             "QComboBox:focus{border:1px solid %3;} QComboBox::drop-down{border:0;width:20px;}"
             "QComboBox::down-arrow{image:url(:/chevron-%10.png);width:12px;height:12px;}"
             "QTableView{border:0;} QHeaderView::section{border:0;padding:2px 4px;}"
@@ -106,7 +111,8 @@ void MainWindow::setAppearance(const QString &mode) {
             .arg(dark ? "dark" : "light")
             .arg(dark ? "#3b3225" : "#faf1df")
             .arg(dark ? "#ecc275" : "#805515")
-            .arg(dark ? "#172552" : "#ffffff"));
+            .arg(dark ? "#172552" : "#ffffff")
+            .arg(dark ? "#9499a8" : "#797f8b"));
     settingsButton_->setIcon(controlIcon(ControlGlyph::Settings, dark));
     status();
 }

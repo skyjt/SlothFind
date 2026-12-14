@@ -4,7 +4,26 @@
 #include <QCommandLineParser>
 #include <QDir>
 #include <QFileInfo>
+#include <QLibraryInfo>
+#include <QTranslator>
 #include <cstdio>
+
+namespace {
+// Some offline installations lack the optional Qt language pack. Keep the
+// standard edit menu (including its native actions and keyboard shortcuts).
+class EditTranslations final : public QTranslator {
+  public:
+    bool isEmpty() const override { return false; }
+    QString translate(const char *context, const char *source, const char *, int) const override {
+        if (qstrcmp(context, "QLineEdit") && qstrcmp(context, "QWidgetTextControl") && qstrcmp(context, "QTextEdit"))
+            return {};
+        static const QHash<QString, QString> labels{
+            {"&Undo", "撤销"}, {"&Redo", "重做"}, {"Cu&t", "剪切"}, {"&Copy", "复制"},
+            {"&Paste", "粘贴"}, {"Delete", "删除"}, {"Select All", "全选"}};
+        return labels.value(QLatin1String(source));
+    }
+};
+} // namespace
 
 int main(int argc, char **argv) {
     QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
@@ -41,6 +60,12 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "%s\n", qPrintable(instance.error()));
         return 1;
     }
+    QTranslator qt;
+    EditTranslations fallback;
+    if (qt.load("qtbase_zh_CN", QLibraryInfo::location(QLibraryInfo::TranslationsPath)))
+        app.installTranslator(&qt);
+    else
+        app.installTranslator(&fallback);
     sf::Scope scope{QFile::encodeName(root), {}};
     for (const auto &v : excludes)
         scope.excludes.append(QFile::encodeName(v));

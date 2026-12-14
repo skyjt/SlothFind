@@ -269,7 +269,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     type_ = new QComboBox;
     type_->setObjectName("typeCombo");
     type_->setAccessibleName("文件类型");
-    type_->setMinimumWidth(105);
+    type_->setMinimumWidth(qMax(105, type_->fontMetrics().horizontalAdvance("全部类型") + 38));
     type_->addItems({"全部类型", "文件", "文件夹", "文档", "图片", "音频", "视频", "压缩包"});
     const int fieldHeight = qMax(30, edit_->fontMetrics().height() + 10);
     searchFrame_->setFixedHeight(fieldHeight);
@@ -629,21 +629,36 @@ void MainWindow::makeMenus() {
             [this] { emit optionsRequested(OptionsDialog::General); });
     auto *file = menus->addMenu("文件");
     file->addAction("选择查找目录…", this, &MainWindow::chooseRoot, QKeySequence("Ctrl+O"));
-    file->addAction("打开", this, [this] { execute(Action::Open); });
-    file->addAction("在父目录中定位", this, [this] { execute(Action::Reveal); });
+    auto *open = file->addAction("打开\tEnter", this, [this] { execute(Action::Open); });
+    auto *reveal = file->addAction("在父目录中定位\tCtrl+Enter", this, [this] { execute(Action::Reveal); });
     file->addSeparator();
     file->addAction("隐藏窗口", this, &QWidget::hide, QKeySequence("Ctrl+W"));
     file->addAction("退出 SlothFind", this, &MainWindow::quitRequested, QKeySequence::Quit);
     auto *edit = menus->addMenu("编辑");
-    edit->addAction("复制文件", this, [this] { execute(Action::Copy); });
-    edit->addAction("复制绝对路径", this, [this] { execute(Action::CopyPath); });
-    edit->addAction("全选结果", table_, &QTableView::selectAll);
+    auto *copy = edit->addAction("复制文件\tCtrl+C", this, [this] { execute(Action::Copy); });
+    auto *paths = edit->addAction("复制绝对路径\tCtrl+Shift+C", this, [this] { execute(Action::CopyPath); });
+    auto *all = edit->addAction("全选结果\tCtrl+A", table_, &QTableView::selectAll);
+    // These are shortcut hints only. The search field keeps its own copy
+    // and select-all bindings when it has focus.
+    const auto updateActions = [this, open, reveal, copy, paths, all] {
+        const bool ready = !inputPending_ && model_->rowCount() &&
+                           (model_->shows(snapshot_) || refreshRows_);
+        const bool selected = ready && table_->selectionModel()->hasSelection();
+        for (auto *action : {open, reveal, copy, paths})
+            action->setEnabled(selected);
+        all->setEnabled(ready);
+    };
+    connect(file, &QMenu::aboutToShow, this, updateActions);
+    connect(edit, &QMenu::aboutToShow, this, updateActions);
     historyMenu_ = edit->addMenu("最近查询");
     historyMenu_->menuAction()->setVisible(prefs_.history);
     connect(historyMenu_, &QMenu::aboutToShow, this, [this] {
         historyMenu_->clear();
         for (const auto &text : recentQueries(settings_)) {
-            auto *a = historyMenu_->addAction(QString(text).replace('&', "&&"));
+            // QMenu treats tabs as shortcut separators and '&' as a mnemonic.
+            // Only shorten the label; choosing it restores the original text.
+            const auto label = historyMenu_->fontMetrics().elidedText(text.simplified(), Qt::ElideMiddle, 420);
+            auto *a = historyMenu_->addAction(QString(label).replace('&', "&&"));
             connect(a, &QAction::triggered, this, [this, text] {
                 edit_->setText(text);
                 focusSearch();
@@ -745,12 +760,7 @@ void MainWindow::useScope(Scope scope) {
 }
 void MainWindow::setShortcutNotice(const QString &reason) {
     shortcutNotice_->setToolTip(reason);
-    if (!reason.isEmpty()) {
-        shortcutNotice_->setIcon(statusDot(
-            palette().base().color().lightness() < 128 ? QColor("#ecc275") : QColor("#805515")));
-        shortcutNotice_->setIconSize(QSize(10, 10));
-        shortcutNotice_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    }
+    shortcutNotice_->setAccessibleName("快捷键未启用");
     shortcutNotice_->setVisible(!reason.isEmpty());
     status();
 }
@@ -1633,6 +1643,18 @@ void MainWindow::status() {
         coverage_->setToolTip(tip);
     coverage_->setText(coverage);
     const bool dark = palette().base().color().lightness() < 128;
+    if (!shortcutNotice_->isHidden()) {
+        const int remaining = width() - count_->sizeHint().width() - coverage_->sizeHint().width();
+        const bool compact = remaining < shortcutNotice_->fontMetrics().horizontalAdvance(shortcutNotice_->text()) + 64;
+        const auto style = compact ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextBesideIcon;
+        const auto warning = dark ? QColor("#ecc275") : QColor("#805515");
+        if (shortcutNotice_->toolButtonStyle() != style || shortcutNotice_->property("dot") != warning) {
+            shortcutNotice_->setToolButtonStyle(style);
+            shortcutNotice_->setIcon(compact ? controlIcon(ControlGlyph::Keyboard, dark) : statusDot(warning));
+            shortcutNotice_->setIconSize(compact ? QSize(16, 16) : QSize(10, 10));
+            shortcutNotice_->setProperty("dot", warning);
+        }
+    }
     const auto color = (!snapshot_ || scanning() || (!snapshot_->skipped && snapshot_->watchError.isEmpty())) ? palette().link().color()
                        : !snapshot_->available ? QColor(dark ? "#ffa4b0" : "#a12c3b")
                                                : QColor(dark ? "#ecc275" : "#805515");

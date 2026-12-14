@@ -18,6 +18,7 @@
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStandardPaths>
+#include <QTextEdit>
 #include <QTreeWidget>
 #include <QWindow>
 #include <QVBoxLayout>
@@ -56,6 +57,18 @@ void dialogHeading(QVBoxLayout *layout, const QString &title, const QString &det
         layout->addWidget(plainLabel(detail, "secondary"));
 }
 namespace {
+int dialogWidth(const QDialog &dialog, int minimum, int characters = 30) {
+    return qMax(minimum, characters * dialog.fontMetrics().horizontalAdvance("目"));
+}
+// Keep room for two choices even in a nested, vertically scrolling dialog.
+// Ignoring the view's size hint can place the next row on top of the list.
+class ScopeChoices final : public QTreeWidget {
+  public:
+    QSize sizeHint() const override {
+        return {QTreeWidget::sizeHint().width(),
+                header()->sizeHint().height() + 2 * qMax(30, fontMetrics().height() + 2) + 2 * frameWidth()};
+    }
+};
 class Switch final : public QCheckBox {
   public:
     QSize sizeHint() const override {
@@ -92,6 +105,7 @@ QVBoxLayout *scrollingDetails(QVBoxLayout *outer) {
     area->setFrameShape(QFrame::NoFrame);
     auto *content = new QWidget;
     auto *layout = new QVBoxLayout(content);
+    layout->setSizeConstraint(QLayout::SetMinimumSize);
     layout->setContentsMargins(0, 0, 0, 0);
     area->setWidget(content);
     outer->addWidget(area, 1);
@@ -100,14 +114,49 @@ QVBoxLayout *scrollingDetails(QVBoxLayout *outer) {
 QFormLayout *facts(QVBoxLayout *layout) {
     auto *form = new QFormLayout;
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setHorizontalSpacing(18);
     form->setVerticalSpacing(10);
     layout->addLayout(form);
     return form;
 }
+// QLabel wraps only at word boundaries. Keep even a single long filename
+// readable at the available width without inserting characters into copies.
+class PathText final : public QTextEdit {
+  public:
+    explicit PathText(const QString &text) {
+        setReadOnly(true);
+        setAcceptDrops(false);
+        setFrameShape(QFrame::NoFrame);
+        setTabChangesFocus(true);
+        setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        viewport()->setAutoFillBackground(false);
+        document()->setDocumentMargin(0);
+        setPlainText(text);
+        setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    }
+    void fitWidth(int width) {
+        document()->setTextWidth(width);
+        setFixedHeight(document()->size().toSize().height());
+    }
+
+  protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QTextEdit::resizeEvent(event);
+        fitWidth(viewport()->width());
+    }
+};
+void fact(QFormLayout *form, const QString &label, QWidget *value) {
+    auto *caption = plainLabel(label, "secondary");
+    caption->setWordWrap(false);
+    caption->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    caption->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    form->addRow(caption, value);
+}
 void fact(QFormLayout *form, const QString &label, const QString &value) {
     auto *text = plainLabel(value);
     text->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    form->addRow(plainLabel(label, "secondary"), text);
+    fact(form, label, text);
 }
 QDialogButtonBox *footer(QDialog &dialog, QVBoxLayout *layout, const QString &ok, bool autoAccept = true) {
     if (dialog.testAttribute(Qt::WA_Resized))
@@ -151,9 +200,10 @@ RootEditor::RootEditor(const Scope &current, bool firstRun)
     row->addWidget(browse);
     layout->addLayout(row);
     error_ = plainLabel({}, "rootFeedback");
+    error_->setMargin(5);
     error_->hide();
     layout->addWidget(error_);
-    list_ = new QTreeWidget;
+    list_ = firstRun ? new ScopeChoices : new QTreeWidget;
     list_->setRootIsDecorated(false);
     list_->setObjectName(firstRun ? "scopeChoices" : "includedRoots");
     list_->setHeaderLabels({"包含目录", "包含隐藏目录"});
@@ -167,7 +217,7 @@ RootEditor::RootEditor(const Scope &current, bool firstRun)
     layout->addWidget(list_, 1);
     auto *rules = new QHBoxLayout;
     rules->addWidget(
-        plainLabel("不跟随软链接，不跨挂载点。\n请单独添加实际目录，如 /mnt/data。", "secondary"), 1);
+        plainLabel("不跟随软链接，不跨挂载点。\n请添加实际路径，如 /mnt/data。", "secondary"), 1);
     defaults_ = new QPushButton;
     defaults_->setObjectName("defaultExclusionsButton");
     defaults_->setAutoDefault(false);
@@ -180,7 +230,6 @@ RootEditor::RootEditor(const Scope &current, bool firstRun)
     if (list_->topLevelItemCount())
         list_->setCurrentItem(list_->topLevelItem(0));
     if (firstRun) {
-        list_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
         append(QFile::encodeName(QDir::homePath()), current.root.isEmpty());
         const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
         if (!documents.isEmpty() && QDir(documents).exists())
@@ -238,12 +287,12 @@ void RootEditor::editDefaultExclusions() {
     QDialog dlg(window());
     dlg.setObjectName("defaultExclusionsDialog");
     dlg.setWindowTitle("默认排除");
-    dlg.resize(452, qMax(428, 14 * dlg.fontMetrics().height() + 144));
+    dlg.resize(dialogWidth(dlg, 452), qMax(406, 14 * dlg.fontMetrics().height() + 154));
     auto *outer = new QVBoxLayout(&dlg);
     outer->setContentsMargins(18, 16, 18, 14);
     auto *layout = scrollingDetails(outer);
     dialogHeading(layout, "默认排除",
-                  "扫描时跳过勾选的子目录。~/.cache 只匹配当前用户主目录下的缓存，其他名称适用于任意层级。");
+                  "勾选要跳过的子目录。\n~/.cache 仅限主目录，其余规则匹配任意层级。");
     const QHash<QByteArray, QString> descriptions{
         {"~/.cache", "应用缓存"}, {".git", "Git 仓库数据"}, {"node_modules", "Node.js 依赖"},
         {"__pycache__", "Python 字节码缓存"}, {".venv", "Python 虚拟环境"},
@@ -260,9 +309,10 @@ void RootEditor::editDefaultExclusions() {
         form->addRow(box, plainLabel(descriptions.value(key), "secondary"));
         choices.append(box);
     }
-    layout->addStretch();
+    layout->addSpacing(6);
     layout->addWidget(plainLabel(
-        "要单独扫描某个目录，请把它加入「包含目录」。手动排除和隐藏目录开关仍然生效。", "note"));
+        "如需扫描某个目录，可将其加入「包含目录」。手动排除和隐藏目录开关仍然生效。", "note"));
+    layout->addStretch();
     auto *buttons = footer(dlg, outer, "确定");
     auto *cancel = buttons->addButton(QDialogButtonBox::Cancel);
     cancel->setIcon(QIcon());
@@ -322,7 +372,7 @@ bool RootEditor::addPending() {
             input_->setFocus();
             return true;
         }
-        error_->setText("请选择可读的本地目录。路径中有软链接时，请改用实际路径。");
+        error_->setText("请填写可读的本地目录，软链接请改用实际路径。");
     }
     error_->show();
     input_->setFocus();
@@ -357,7 +407,7 @@ std::optional<Scope> chooseScope(QWidget *parent, const Scope &current) {
     QDialog dlg(parent);
     dlg.setObjectName("scopeDialog");
     dlg.setWindowTitle("选择查找范围");
-    dlg.resize(520, qMax(375, 10 * dlg.fontMetrics().height() + 100));
+    dlg.resize(dialogWidth(dlg, 520, 32), qMax(350, 11 * dlg.fontMetrics().height() + 122));
     auto *outer = new QVBoxLayout(&dlg);
     outer->setContentsMargins(18, 16, 18, 14);
     auto *layout = scrollingDetails(outer);
@@ -383,40 +433,42 @@ CoverageChoice coverageDialog(QWidget *parent, const Scope &scope, const Snapsho
     QDialog dlg(parent);
     dlg.setObjectName("coverageDialog");
     dlg.setWindowTitle("目录覆盖详情");
-    dlg.resize(480, 315);
+    const bool loading = verifying || !snap;
+    const int lines = loading ? 6 : 9;
+    dlg.resize(dialogWidth(dlg, 480), qMax(loading ? 206 : 274, lines * dlg.fontMetrics().height() + 100));
     auto *outer = new QVBoxLayout(&dlg);
     outer->setContentsMargins(18, 16, 18, 14);
     auto *layout = scrollingDetails(outer);
-    dialogHeading(layout,
-                  verifying          ? "正在校验索引"
-                  : !snap            ? "正在读取目录"
-                  : !snap->available ? "目录不可用"
-                  : snap->skipped    ? "部分目录未覆盖"
-                  : !snap->watchError.isEmpty() ? "监听受限"
-                                               : "实时监听中",
-                  snap && !snap->watchError.isEmpty()
-                      ? "未监听的目录可能有变化。按 F5 重新校验，或缩小索引范围。"
-                      : "已监听目录的变化会自动更新。也可以手动重新校验。");
+    if (loading)
+        dialogHeading(layout, verifying ? "正在校验索引" : "正在读取目录",
+                      "可直接搜索，已核验的匹配项会先显示。");
+    else if (!snap->available)
+        dialogHeading(layout, "目录不可用", "请检查目录和读取权限，或调整索引范围。");
+    else if (!snap->watchError.isEmpty())
+        dialogHeading(layout, snap->skipped ? "部分目录未覆盖" : "监听受限",
+                      "未监听的目录可能有变化。按 F5 重新校验，或缩小索引范围。");
+    else
+        dialogHeading(layout, snap->skipped ? "部分目录未覆盖" : "实时监听中",
+                      "已监听的目录会自动更新，也可按 F5 重新校验。");
     auto *form = facts(layout);
     QStringList roots;
     for (const auto &root : scope.paths())
         roots.append(displayPath(root));
-    fact(form, "包含目录", roots.join('\n'));
+    fact(form, "包含目录", new PathText(roots.join('\n')));
     if (!cacheError.isEmpty())
-        fact(form, "本地缓存", "仅内存运行 · " + cacheError);
-    if (snap && verifying)
-        fact(form, "校验进度", "已核验的匹配项可立即使用，其余目录仍在读取。");
-    if (snap && !verifying) {
+        fact(form, "本地缓存", new PathText("仅内存运行 · " + cacheError));
+    if (!loading) {
         fact(form, "已收录",
              QString("%1 项 · %2 个已读取目录")
                  .arg(snap->entries.size())
                  .arg(snap->directories.size() + snap->rootIds.size()));
         fact(form, "目录监听", QString("%1 个监听点").arg(snap->watchCount));
         if (!snap->watchError.isEmpty())
-            fact(form, "监听状态", snap->watchError + " 自动重试间隔从 15 秒逐步延长至 5 分钟。");
+            fact(form, "监听状态",
+                 new PathText(snap->watchError + " 自动重试间隔从 15 秒逐步延长至 5 分钟。"));
         fact(form, "最近校验", snap->checked.toString("yyyy-MM-dd HH:mm:ss"));
         if (snap->skipped)
-            fact(form, QString("未覆盖 %1 处").arg(snap->skipped), snap->issues.join('\n'));
+            fact(form, QString("未覆盖 %1 处").arg(snap->skipped), new PathText(snap->issues.join('\n')));
     }
     layout->addStretch();
     auto *buttons = footer(dlg, outer, "完成");
@@ -433,21 +485,22 @@ PropertyChoice propertiesDialog(QWidget *parent, const Entry &e) {
     QDialog dlg(parent);
     dlg.setObjectName("propertiesDialog");
     dlg.setWindowTitle("文件属性");
-    dlg.resize(460, 320);
+    dlg.resize(dialogWidth(dlg, 460), qMax(304, 10 * dlg.fontMetrics().height() + 116));
     auto *outer = new QVBoxLayout(&dlg);
     outer->setContentsMargins(18, 16, 18, 14);
     auto *layout = scrollingDetails(outer);
     auto *head = new QHBoxLayout;
     auto *icon = new QLabel;
     icon->setPixmap(fileIcon(e, dlg.palette().base().color().lightness() < 128).pixmap(36, 36));
-    head->addWidget(icon);
+    head->addWidget(icon, 0, Qt::AlignTop);
     auto *labels = new QVBoxLayout;
-    dialogHeading(labels, e.name().toString(), "只读属性快照");
+    labels->addWidget(new PathText(e.name().toString()));
+    labels->addWidget(plainLabel("只读属性快照", "secondary"));
     head->addLayout(labels, 1);
     layout->addLayout(head);
     auto *form = facts(layout);
     fact(form, "类型", e.directory() ? "文件夹" : e.link() ? "符号链接" : "文件");
-    fact(form, "所在父目录", e.parent());
+    fact(form, "所在父目录", new PathText(e.parent()));
     fact(form, "大小",
          e.size < 0 ? displaySize(e.size)
                     : QString("%1（%2 字节）").arg(displaySize(e.size)).arg(e.size));
@@ -471,21 +524,34 @@ void aboutDialog(QWidget *parent) {
     dlg.setWindowTitle("关于");
     auto *layout = new QVBoxLayout(&dlg);
     layout->setContentsMargins(24, 18, 24, 16);
+    auto *brand = new QHBoxLayout;
     auto *logo = new QLabel;
     logo->setPixmap(parent->windowIcon().pixmap(48, 48));
-    layout->addWidget(logo, 0, Qt::AlignLeft);
-    dialogHeading(layout, "SlothFind · 树懒查找", "当前运行版本 " SLOTHFIND_VERSION);
+    brand->addWidget(logo);
+    brand->setSpacing(12);
+    auto *labels = new QVBoxLayout;
+    dialogHeading(labels, "SlothFind · 树懒查找");
+    auto *version = plainLabel("当前运行版本 " SLOTHFIND_VERSION, "secondary");
+    version->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    labels->addWidget(version);
+    brand->addLayout(labels, 1);
+    layout->addLayout(brand);
+    layout->addSpacing(6);
     layout->addWidget(plainLabel("按名称查找本地文件和文件夹。按 F1 查看搜索示例。"));
     layout->addWidget(plainLabel("升级前请按 Ctrl+Q 退出后台进程。", "note"));
     footer(dlg, layout, "完成");
-    dlg.resize(390, dlg.sizeHint().height());
+    const int width = dialogWidth(dlg, 390, 27);
+    dlg.resize(width, dlg.heightForWidth(width));
+    fitDesktop(&dlg);
     dlg.exec();
 }
 void syntaxDialog(QWidget *parent) {
     QDialog dlg(parent);
     dlg.setWindowTitle("查询语法速查");
-    dlg.resize(495, 320);
-    auto *layout = new QVBoxLayout(&dlg);
+    dlg.resize(dialogWidth(dlg, 495), qMax(320, 10 * dlg.fontMetrics().height() + 122));
+    auto *outer = new QVBoxLayout(&dlg);
+    outer->setContentsMargins(18, 16, 18, 14);
+    auto *layout = scrollingDetails(outer);
     dialogHeading(layout, "查询语法速查");
     auto *form = facts(layout);
     fact(form, "报告 年度|季度 !草稿", "组合关键词、备选词与排除条件");
@@ -495,21 +561,32 @@ void syntaxDialog(QWidget *parent) {
     fact(form, "folder:文档", "只找名称含文档的文件夹");
     fact(form, "path:归档 报告", "路径含归档，文件名含报告");
     fact(form, "size:>1mb dm:today", "今天修改且大于 1 MB 的文件");
-    footer(dlg, layout, "完成");
+    layout->addStretch();
+    footer(dlg, outer, "完成");
     dlg.exec();
 }
 bool confirmChange(QWidget *parent, const QString &title, const QString &detail,
                    const QString &action) {
     QDialog dlg(parent);
     dlg.setWindowTitle(title);
-    dlg.setMinimumWidth(360);
-    auto *layout = new QVBoxLayout(&dlg);
-    dialogHeading(layout, title, detail);
-    auto *buttons = footer(dlg, layout, action);
+    const int width = dialogWidth(dlg, 390, 27);
+    auto *outer = new QVBoxLayout(&dlg);
+    outer->setContentsMargins(18, 16, 18, 14);
+    auto *layout = scrollingDetails(outer);
+    dialogHeading(layout, title);
+    auto *description = new PathText(detail);
+    layout->addWidget(description);
+    layout->addStretch();
+    auto *buttons = footer(dlg, outer, action);
     auto *cancel = buttons->addButton(QDialogButtonBox::Cancel);
+    cancel->setIcon(QIcon());
     cancel->setText("取消");
     cancel->setDefault(true);
     cancel->setFocus();
+    const int contentWidth = width - outer->contentsMargins().left() - outer->contentsMargins().right();
+    description->fitWidth(contentWidth);
+    dlg.resize(width, layout->heightForWidth(contentWidth) + buttons->sizeHint().height() + 56);
+    fitDesktop(&dlg);
     return dlg.exec() == QDialog::Accepted;
 }
 } // namespace sf

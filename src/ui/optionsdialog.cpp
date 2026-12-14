@@ -14,6 +14,7 @@
 #include <QSaveFile>
 #include <QTreeWidget>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
 #include <QScrollArea>
@@ -81,21 +82,30 @@ void Preferences::save(QSettings &s) const {
         QFile::remove(historyFile(s));
 }
 namespace {
+void separator(QVBoxLayout *page) {
+    auto *line = new QFrame;
+    line->setObjectName("settingRule");
+    line->setFixedHeight(1);
+    page->addWidget(line);
+}
 void settingRow(QVBoxLayout *page, const QString &title, const QString &detail, QWidget *control) {
+    if (page->count() > 1)
+        separator(page);
     auto *row = new QHBoxLayout;
     auto *labels = new QVBoxLayout;
     labels->setSpacing(3);
     auto *label = plainLabel(title, "settingTitle");
     label->setBuddy(control);
     labels->addWidget(label);
-    labels->addWidget(plainLabel(detail, "secondary"));
+    if (!detail.isEmpty())
+        labels->addWidget(plainLabel(detail, "secondary"));
     row->addLayout(labels, 1);
     row->addWidget(control, 0, Qt::AlignVCenter);
     page->addLayout(row);
-    auto *line = new QFrame;
-    line->setObjectName("settingRule");
-    line->setFixedHeight(1);
-    page->addWidget(line);
+    if (auto *choice = qobject_cast<QComboBox *>(control)) {
+        choice->setAccessibleName(title);
+        choice->setMinimumHeight(qMax(28, choice->fontMetrics().height() + 10));
+    }
 }
 QCheckBox *check(QVBoxLayout *page, const QString &label, const QString &detail, bool enabled,
                  const char *name) {
@@ -129,9 +139,12 @@ QListWidget *exclusionList(QVBoxLayout *layout, const QVector<QByteArray> &paths
     layout->addLayout(row);
     auto *list = new QListWidget;
     list->setObjectName("excludedPaths");
+    list->setAccessibleName(caption->text());
+    list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    list->setTextElideMode(Qt::ElideMiddle);
     list->setSelectionMode(QAbstractItemView::SingleSelection);
-    list->setMinimumHeight(40);
-    list->setMaximumHeight(72);
+    list->setMinimumHeight(2 * (list->fontMetrics().height() + 8) + 2);
+    list->setMaximumHeight(qMax(72, list->minimumHeight()));
     auto append = [list](const QByteArray &p) {
         for (int i = 0; i < list->count(); ++i)
             if (list->item(i)->data(Qt::UserRole).toByteArray() == p) {
@@ -176,8 +189,9 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     : QDialog(parent) {
     setObjectName("optionsDialog");
     setWindowTitle("选项");
-    // Leave room for the two lines about mount points next to the exclusion rules.
-    resize(760, 485 + 2 * fontMetrics().height());
+    // The index page includes multiline paths and two lists. Allow for larger
+    // desktop fonts before falling back to a scrollable page on small screens.
+    resize(760, qMax(556, 376 + 12 * fontMetrics().height()));
     fitDesktop(this);
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
@@ -208,17 +222,17 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     theme_->addItem("深色", "dark");
     theme_->setCurrentIndex(qMax(0, theme_->findData(prefs.appearance)));
     settingRow(general, "外观", "跟随系统明暗，也可固定为浅色或深色。", theme_);
-    login_ = check(general, "登录时在后台启动 SlothFind", "登录桌面后在后台等待快捷键唤起。", autostart,
+    login_ = check(general, "登录时自动启动", "在后台运行，按快捷键唤起窗口。", autostart,
                    "loginStartup");
     hide_ = check(general, "关闭窗口时隐藏到托盘", "后台继续监听，Ctrl+Q 可完全退出。",
                   prefs.hideOnClose, "hideOnClose");
     geometry_ = check(general, "记住窗口大小和位置", "再次启动时在可用屏幕内恢复窗口。", prefs.geometry,
                       "rememberWindow");
-    auto *reset = new QPushButton("重置默认列宽");
-    general->addWidget(reset, 0, Qt::AlignLeft);
+    auto *reset = new QPushButton("恢复默认列宽");
+    settingRow(general, "结果列表", "恢复列宽时保留当前列顺序。", reset);
     connect(reset, &QPushButton::clicked, this, [this, reset] {
         resetColumns_ = true;
-        reset->setText("保存后恢复默认列宽");
+        reset->setText("保存后恢复列宽");
         reset->setEnabled(false);
     });
     general->addStretch();
@@ -228,12 +242,10 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     index->addWidget(summary_);
     roots_ = new RootEditor(scope, false);
     index->addWidget(roots_);
-    // Keep the column labels and two roots with their coverage details visible at normal scale.
-    roots_->list()->setMaximumHeight(qMax(140, 5 * fontMetrics().height() + 16));
+    // Leave room for the header and at least two rows of coverage details.
+    roots_->list()->setMaximumHeight(qMax(140, 5 * fontMetrics().height() + 32));
     setSnapshot(snap);
     excludes_ = exclusionList(index, scope.excludes, this);
-    if (height() < 470 || fontMetrics().height() > 17)
-        excludes_->setMaximumHeight(44);
     auto *scanButtons = new QHBoxLayout;
     index->addLayout(scanButtons);
     auto *refresh = new QPushButton("重新校验当前范围");
@@ -250,60 +262,78 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
                   "defaultCase");
     path_ = check(search, "默认匹配完整路径", "关闭时，普通关键词匹配文件名。", prefs.matchPath,
                   "defaultPath");
-    auto *searchForm = new QFormLayout;
+    history_ = check(search, "记住最近使用的查询",
+                     "在「编辑 → 最近查询」查看按 Enter 确认的查询。关闭并保存后清除记录。",
+                     prefs.history, "rememberSearches");
     sort_ = new QComboBox;
     sort_->setObjectName("defaultOrder");
-    sort_->addItems({"名称（升序）", "父目录（升序）", "大小（从大到小）", "修改时间（从新到旧）"});
+    sort_->addItems({"名称升序", "父目录升序", "大小从大到小", "修改时间从新到旧"});
     sort_->setCurrentIndex(prefs.order);
-    searchForm->addRow("默认排序", sort_);
+    settingRow(search, "默认排序", {}, sort_);
     delay_ = new QComboBox;
+    delay_->setObjectName("queryDelay");
     for (int ms : {0, 8, 16, 32, 50})
         delay_->addItem(ms ? QString("%1 毫秒").arg(ms) : "立即", ms);
     delay_->setCurrentIndex(qMax(0, delay_->findData(prefs.delay)));
-    searchForm->addRow("输入合并延时", delay_);
-    search->addLayout(searchForm);
-    history_ = check(search, "记住最近使用的查询",
-                     "按 Enter 使用的查询可在「编辑 → 最近查询」找回。关闭并保存后清除记录。",
-                     prefs.history, "rememberSearches");
+    settingRow(search, "搜索延时", "停止输入后等待多久再搜索。", delay_);
+    sort_->ensurePolished();
+    delay_->setMinimumWidth(sort_->sizeHint().width());
     search->addStretch();
     auto *keys = addPage(pages, "快捷键与后台");
     auto *keyRow = new QHBoxLayout;
     key_ = new QKeySequenceEdit(shortcut);
     key_->setObjectName("globalShortcutEdit");
+    key_->setAccessibleName("全局唤起快捷键");
+    if (auto *edit = key_->findChild<QLineEdit *>()) {
+        edit->setObjectName("shortcutInput");
+        // Qt 5 restores its default placeholder each time the sequence is cleared.
+        auto prompt = [edit] { edit->setPlaceholderText("按组合键设置"); };
+        prompt();
+        connect(key_, &QKeySequenceEdit::keySequenceChanged, edit, prompt);
+    }
     keyRow->addWidget(key_, 1);
     auto *defaultKey = new QPushButton("恢复默认");
     auto *disable = new QPushButton("禁用");
     keyRow->addWidget(defaultKey);
     keyRow->addWidget(disable);
-    keys->addWidget(plainLabel("全局唤起快捷键"));
+    keys->addWidget(plainLabel(key_->accessibleName(), "settingTitle"));
     keys->addLayout(keyRow);
     connect(defaultKey, &QPushButton::clicked, this,
             [this] { key_->setKeySequence(QKeySequence(Qt::META | Qt::Key_Space)); });
     connect(disable, &QPushButton::clicked, key_, &QKeySequenceEdit::clear);
     keys->addWidget(plainLabel(
-        "默认 Win+空格。Wayland 或系统占用时，可在桌面快捷键中绑定 slothfind --show。", "secondary"));
+        "默认 Win+空格。使用 Wayland 或快捷键被占用时，可在系统快捷键中绑定以下命令。", "secondary"));
+    auto *command = plainLabel("slothfind --show", "note");
+    command->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+    keys->addWidget(command);
     error_ = plainLabel(error, "shortcutFeedback");
+    error_->setMargin(6);
     error_->setVisible(!error.isEmpty());
     keys->addWidget(error_);
+    separator(keys);
+    keys->addWidget(plainLabel("常用快捷键", "settingTitle"));
     auto *shortcuts = new QFormLayout;
+    shortcuts->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     shortcuts->setVerticalSpacing(8);
     for (const auto &entry :
          QVector<QPair<QString, QString>>{{"聚焦搜索框", "Ctrl+F / F3"},
                                           {"打开 / 在父目录中定位", "Enter / Ctrl+Enter"},
                                           {"复制文件 / 复制路径", "Ctrl+C / Ctrl+Shift+C"},
                                           {"属性 / 刷新", "Alt+Enter / F5"},
-                                          {"返回搜索框 / 隐藏窗口", "Esc"},
+                                          {"返回搜索框 / 隐藏窗口", "Esc / Ctrl+W"},
                                           {"退出 SlothFind", "Ctrl+Q"}}) {
         auto *label = plainLabel(entry.first);
         label->setWordWrap(false);
-        shortcuts->addRow(label, plainLabel(entry.second, "secondary"));
+        auto *value = plainLabel(entry.second, "secondary");
+        value->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+        shortcuts->addRow(label, value);
     }
     keys->addLayout(shortcuts);
     keys->addStretch();
     auto *bottom = new QHBoxLayout;
     bottom->setContentsMargins(14, 8, 14, 8);
     outer->addLayout(bottom);
-    bottom->addWidget(plainLabel("设置保存在当前用户的电脑上。", "secondary"), 1);
+    bottom->addWidget(plainLabel("设置仅对当前用户生效。", "secondary"), 1);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     bottom->addWidget(buttons);
     buttons->button(QDialogButtonBox::Save)->setText("保存");
