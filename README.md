@@ -6,16 +6,18 @@
 
 在统信 UOS 上搜索本地文件和文件夹。输入几个关键词，按 **Ctrl+Enter** 定位到原目录。
 
-**[下载 1.0 Beta 5 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.5/SlothFind-1.0.0-beta.5-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.5) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA5.md)
+**[下载 1.0 Beta 6 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.6/SlothFind-1.0.0-beta.6-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.6) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA6.md)
 
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta-dark.png">
-  <img src="docs/images/beta-main.png" alt="搜索报告，父目录列显示两份同名的季度报告分别在研发部和财务部">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta6-dark.png">
+  <img src="docs/images/beta6-main.png" alt="搜索报告，父目录列显示两份同名的季度报告分别在研发部和财务部">
 </picture>
 
-遇到同名文件，看「父目录」就能分清。点击表头可以排序，再点一次反向。Beta 5 加快了大列表排序，减少了滚动时的重复绘制。
+遇到同名文件，看「父目录」就能分清。点击表头可以排序，再点一次反向。
+
+在 Beta 6 中，选用「全部类型」时，清空搜索框会同时清空列表。后台继续监听，普通目录变化不会让右下角反复显示「校验中」。
 
 搜索按文件名匹配。索引只保存在本机，搜索历史默认关闭，文件正文不进入索引。
 
@@ -25,9 +27,11 @@
 ## 第一次查找
 
 1. **安装。** 解压完整试用包，按[安装指南](docs/QUICKSTART.md)核对架构和 SHA-256，再双击 DEB。升级前先按 **Ctrl+Q** 退出旧版。
-2. **选择范围。** 第一次试用可取消勾选主目录，只添加解压后的「样本」，点「开始查找」。以后按 **Ctrl+P** 调整范围。
+2. **选择范围。** 取消勾选主目录，输入解压后「样本」目录的完整路径并按回车，也可点「浏览…」。确认勾选范围后点「开始查找」。
 3. **找一份报告。** 等右下角显示「实时监听」，在「全部类型」下搜 `季度 报告`，样本中有 3 项。改成 `季度 报告 !草稿` 后剩 2 份同名文件。
 4. **定位或打开。** 按 ↓ 选中父目录含「财务部」的那一行。按 **Ctrl+Enter** 在文件管理器中定位，或按 **Enter** 打开，文件里的编号应为 **CW-031**。
+
+**从旧版升级时请留意**，已选和新增的目录都会默认收录隐藏子目录。按 **Ctrl+P → 索引范围** 可逐个关闭「包含隐藏目录」。单个以点开头的文件仍跳过。
 
 ## 常用搜法
 
@@ -39,6 +43,7 @@
 | 财务部目录下的报告 | `path:财务部 报告` |
 | 名称含「报告」，以 `.pdf` 结尾 | `*报告*.pdf` |
 | 连续的「年度 报告」，保留中间的空格 | `"年度 报告"` |
+| 查看全部项目 | 按名称搜索时输入 `*`，开启完整路径匹配时输入 `wfn:*` |
 | 今天修改过的文件和文件夹 | `dm:today` |
 
 按 **F1** 查看更多搜法。按 **Ctrl+C** 复制选中的文件，再到目标文件夹按 **Ctrl+V** 粘贴。按 **Ctrl+W** 隐藏窗口，后台会继续监听文件变化。
@@ -47,7 +52,7 @@
 
 先检查类型筛选和索引范围。看到「部分覆盖」或「监听受限」时，点右下角查看原因，恢复权限或缩小范围后按 **F5** 重新校验。
 
-[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 4](docs/BETA4.md) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 5](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.5) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请用样本截图，遮住个人路径。
 

@@ -8,11 +8,11 @@
 
 1. 在 [CMakeLists.txt](../CMakeLists.txt) 确认项目版本和 `SLOTHFIND_BETA_REV`，同步使用指南、实机用例和版本说明。把已验证的源码推到 `main`。
 2. 如需试跑，在 [Beta release](https://github.com/skyjt/SlothFind/actions/workflows/beta-release.yml) 选 `main` 手动运行，留空 `release_tag`。试跑仅保留 7 天的临时产物。
-3. 在已核对的提交上创建带说明的标签，只推这一个标签。例如程序版本 `1.0.0-beta.6` 对应标签 `v1.0.0-beta.6` 和 DEB 内部版本 `1.0.0~beta6`。注释用作发布说明，写明用户可见的变化、升级注意事项、下载链接和验证范围。下面的命令只用于尚未发布的新版本，先准备好本版说明文件。
+3. 在已核对的提交上创建带说明的标签，只推这一个标签。例如程序版本 `1.0.0-beta.6` 对应标签 `v1.0.0-beta.6` 和 DEB 内部版本 `1.0.0~beta6`。注释用作发布说明，写明用户可见的变化、升级注意事项、下载链接和验证范围。下面的命令只用于尚未发布的新版本。先用当前源码构建 CLI，准备好本版说明文件。保留 `--cleanup=whitespace`，以免 Git 删除以 `#` 开头的 Markdown 标题。
 
 ```sh
 tag="v$(build/slothfind-cli --version | cut -d ' ' -f2)"
-git tag -a "$tag" -F build/release-notes.md
+git tag -a "$tag" --cleanup=whitespace -F build/release-notes.md
 git push origin "refs/tags/$tag"
 ```
 
