@@ -402,15 +402,24 @@ void ResultView::reorderRows(ResultModel &model, QVector<int> rows) {
 }
 
 bool ResultView::unchangedRows(const Catalog &old, const QVector<int> &oldRows, const Catalog &next,
-                               const QVector<int> &rows, const FileChanges &changes, const Cancel &cancel) {
+                               const QVector<int> &rows, const FileChanges &changes, const Cancel &cancel,
+                               QVector<int> *replacements) {
     // Catalog offsets can shift even when the same files are still in the same order.
     if (oldRows.size() != rows.size())
         return false;
     for (int row = 0; row < rows.size(); ++row) {
         if (!(row % 2048) && cancel && cancel())
             return false;
-        if (!sameSelectionTarget(old.entries[oldRows.at(row)], next.entries[rows.at(row)], changes))
+        const auto &before = old.entries[oldRows.at(row)];
+        const auto &after = next.entries[rows.at(row)];
+        if (sameSelectionTarget(before, after, changes))
+            continue;
+        // An editor's atomic save can change identity without changing
+        // the layout. The GUI must check live references before adopting it.
+        if (!replacements || changes.rebuild || !changes.moves.isEmpty() ||
+            !before.samePath(after) || before.directory() != after.directory() || before.link() != after.link())
             return false;
+        replacements->append(row);
     }
     return true;
 }

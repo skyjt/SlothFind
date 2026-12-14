@@ -990,26 +990,31 @@ void MainWindow::readChanges() {
         return;
     invalidateChangedAction(changes_);
     withholdDirectories(changes_);
-    if (!changeTimer_.isActive())
+    if (model_->checkingAttributes()) {
+        // Don't spend the usual coalescing delay with visible rows blocked.
+        changeTimer_.stop();
+        launchScan(true);
+    } else if (!changeTimer_.isActive())
         changeTimer_.start(changes_.departures.isEmpty() ? 35 : 100);
 }
 void MainWindow::withholdDirectories(const FileChanges &changes) {
-    QSet<QByteArray> newlyWithheld;
+    QSet<QByteArray> affected;
     const auto displayed = model_->snapshot();
     for (const auto &root : scope_.paths())
-        if (!withheld_.contains(root) && underChangedTree(root, changes.subtrees))
-            newlyWithheld.insert(root);
+        if (underChangedTree(root, changes.subtrees))
+            affected.insert(root);
     for (const auto &path : changes.subtrees) {
-        if (!withheld_.contains(path) &&
-            ((snapshot_ && (snapshot_->directories.contains(path) || snapshot_->rootIds.contains(path))) ||
-             (displayed && (displayed->directories.contains(path) || displayed->rootIds.contains(path)))))
-            newlyWithheld.insert(path);
+        if ((snapshot_ && snapshot_->directories.contains(path)) ||
+            (displayed && displayed->directories.contains(path)))
+            affected.insert(path);
     }
-    if (newlyWithheld.isEmpty())
+    if (affected.isEmpty())
         return;
-    withheld_.unite(newlyWithheld);
-    if (displayed)
-        model_->withhold(newlyWithheld);
+    if (displayed && model_->rowCount())
+        model_->withhold(affected, changes.directoryAttributes);
+    if (withheld_.contains(affected))
+        return;
+    withheld_.unite(affected);
     // Revoke affected data and actions immediately, but keep the row mapping until
     // reconciliation. Only an outstanding query can still publish the old paths.
     if (pending_)
@@ -1057,6 +1062,8 @@ void MainWindow::scanFinished() {
     if (view->cancelled)
         return;
     const bool hadPreview = bool(previewGuard_);
+    const bool idleUpdate = liveUpdate_ && !hadPreview && !lostEvents_ && !hasSearch() &&
+                            snapshot_ && snapshot_->available;
     // Events queued during a scan can already invalidate the scope we were about to publish.
     index_->drain(changes_);
     if (changes_.rebuild) {
@@ -1074,6 +1081,9 @@ void MainWindow::scanFinished() {
     // Only their own metadata needs persisting, not every cached descendant.
     scanBatch_.subtrees.subtract(index_->reusedDirectories());
     cacheChanges_.mergeForCache(scanBatch_);
+    // Settle this batch before guarding the next one. A follow-up scan
+    // replaces reusedDirectories(), including proofs for unrelated parents.
+    model_->finishAttributeCheck(index_->reusedDirectories());
     if ((!liveUpdate_ && !changes_.empty()) || changedDirectory(changes_, view)) {
         if (model_->snapshot())
             selectionChanges_.merge(scanBatch_);
@@ -1087,7 +1097,8 @@ void MainWindow::scanFinished() {
         if (scanning() && !previewGuard_ && hasCache_ && hasSearch() && isVisible())
             previewTimer_.start(35);
         emit snapshotChanged();
-        status();
+        if (!idleUpdate)
+            status();
         return;
     }
     stopPreview();
@@ -1102,6 +1113,9 @@ void MainWindow::scanFinished() {
     }
     cacheWriter_.submit(view, cacheChanges_);
     cacheChanges_ = {};
+    const bool keepIdlePrompt = idleUpdate && view->available &&
+                                bool(snapshot_->skipped) == bool(view->skipped) &&
+                                snapshot_->watchError == view->watchError;
     snapshot_ = std::move(view);
     withheld_.clear();
     lostEvents_ = false;
@@ -1113,7 +1127,8 @@ void MainWindow::scanFinished() {
     if (!hasSearch() || !snapshot_->available) {
         if (!snapshot_->available)
             clearResults();
-        status();
+        if (!keepIdlePrompt)
+            status();
         return;
     }
     const auto first = firstAction_;
@@ -1327,6 +1342,10 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
 void MainWindow::launchQuery() {
     if (!snapshot_ || scanning() || queryRunning_ || !pending_)
         return;
+    // The next scan completion schedules a fresh query. Publishing an interim
+    // filtered copy of the old snapshot can briefly show zero results.
+    if (!withheld_.isEmpty() && (!inputPending_ || model_->checkingAttributes()))
+        return;
     if (sortOnly_ && spec_.order == visibleField_ && spec_.descending == visibleDescending_) {
         pending_ = false;
         status();
@@ -1396,8 +1415,8 @@ void MainWindow::launchQuery() {
             }
             if (previousView && !result.cancelled) {
                 desktop->unchanged = ResultView::unchangedRows(*previousView, rows, *data,
-                                                              result.rows, changes, cancelled);
-                if (!desktop->unchanged && preserveSelection && !cancelled())
+                    result.rows, changes, cancelled, preserveSelection ? &desktop->replacements : nullptr);
+                if (preserveSelection && (!desktop->unchanged || !desktop->replacements.isEmpty()) && !cancelled())
                     desktop->previousRows = ResultView::previousRows(*previousView, rows, *data,
                                                                     result.rows, changes, cancelled);
                 if (!desktop->previousRows.isEmpty())
@@ -1438,7 +1457,8 @@ void MainWindow::queryFinished() {
     }
     if (!snapshot_ || result.query.cancelled)
         return;
-    displayQuery(std::move(result.query), result.previousRows, std::move(result.groups), result.unchanged);
+    const bool keepMapping = result.unchanged && !model_->referencesRows(result.replacements);
+    displayQuery(std::move(result.query), result.previousRows, std::move(result.groups), keepMapping);
 }
 void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRows, SortGroups groups,
                               bool unchanged) {

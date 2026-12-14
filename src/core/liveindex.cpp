@@ -196,7 +196,10 @@ void IndexWatcher::drain(FileChanges &changes) {
             if (it == watches_.end())
                 continue;
             const QByteArray name(event.len ? event.name : "");
-            const bool attributesOnly = (event.mask & ~IN_ISDIR) == IN_ATTRIB;
+            // Setting just mtime (touch -m) reports IN_MODIFY on Linux.
+            // Only a directory can take the metadata-only verification path.
+            const auto change = event.mask & ~IN_ISDIR;
+            const bool attributesOnly = change == IN_ATTRIB || ((event.mask & IN_ISDIR) && change == IN_MODIFY);
             if (name.isEmpty()) {
                 if (attributesOnly)
                     changes.addDirectoryAttributes(it->base);

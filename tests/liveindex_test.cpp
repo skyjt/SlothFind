@@ -401,11 +401,13 @@ class LiveIndexTest : public QObject {
                                   QFileDevice::AutoCloseHandle));
         QVERIFY(::inotify_add_watch(observations.handle(), child, IN_OPEN) >= 0);
         for (int i = 0; i < 3; ++i) {
-            const timespec stamp[2] = {{1000 + i, 0}, {1000 + i, 0}};
+            // Changing mtime alone produces IN_MODIFY rather than IN_ATTRIB.
+            const timespec stamp[2] = {{1000 + i, i == 1 ? UTIME_OMIT : 0}, {1000 + i, 0}};
             QVERIFY(!::chmod(root, 0700) && !::utimensat(AT_FDCWD, cache, stamp, 0));
             sf::FileChanges batch;
             index.drain(batch);
             QCOMPARE(batch.subtrees, (QSet<QByteArray>{root, cache}));
+            QCOMPARE(batch.directoryAttributes, batch.subtrees);
             const auto view = index.update(batch);
             QCOMPARE(index.reusedDirectories(), batch.subtrees);
             QCOMPARE(view->watchCount, before->watchCount);

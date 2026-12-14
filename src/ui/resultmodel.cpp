@@ -4,6 +4,7 @@
 #include <QDateTime>
 #include <QLocale>
 #include <QTableView>
+#include <algorithm>
 namespace sf {
 QString displaySize(qint64 bytes) {
     if (bytes < 0)
@@ -26,6 +27,13 @@ static QString displayTime(qint64 modified) {
     stamp.truncate(16);
     stamp[10] = ' ';
     return stamp;
+}
+ResultModel::ResultModel(QObject *parent) : QAbstractTableModel(parent) {
+    // Bound the lifetime of the previous pixels even when the worker is
+    // blocked. Repeated events must never restart this deadline.
+    concealTimer_.setSingleShot(true);
+    concealTimer_.setInterval(32);
+    connect(&concealTimer_, &QTimer::timeout, this, [this] { finishAttributeCheck({}); });
 }
 int ResultModel::rowCount(const QModelIndex &p) const {
     return p.isValid() ? 0 : rows_.size();
@@ -51,23 +59,83 @@ void ResultModel::refreshRow(int row) {
         emit dataChanged(cell, cell);
     }
 }
-void ResultModel::withhold(const QSet<QByteArray> &paths) {
-    withheld_.unite(paths);
+void ResultModel::refreshPaths(const QSet<QByteArray> &paths) {
+    if (paths.isEmpty())
+        return;
     const auto visible = visibleRows();
     for (int row = visible.first; row < visible.second; ++row)
         if (underChangedTree(data_->entries[rows_.at(row)].path(), paths))
             refreshRow(row);
 }
+void ResultModel::withhold(const QSet<QByteArray> &paths, const QSet<QByteArray> &attributes) {
+    // Revoke data, flags and actions synchronously. For a possible touch or
+    // chmod only, let the worker check access before painting an empty row.
+    QSet<QByteArray> immediate;
+    for (const auto &path : paths) {
+        if (withheld_.contains(path)) {
+            if (!attributes.contains(path) && deferred_.remove(path))
+                immediate.insert(path); // A move/delete supersedes the check.
+            continue;
+        }
+        withheld_.insert(path);
+        if (attributes.contains(path))
+            deferred_.insert(path);
+        else
+            immediate.insert(path);
+    }
+    if (deferred_.isEmpty())
+        clearDeferred();
+    else if (!concealTimer_.isActive())
+        concealTimer_.start();
+    refreshPaths(immediate);
+}
+void ResultModel::clearDeferred() {
+    concealTimer_.stop();
+    deferred_.clear();
+    readWhileDeferred_ = false;
+}
+void ResultModel::finishAttributeCheck(const QSet<QByteArray> &verified) {
+    if (deferred_.isEmpty())
+        return;
+    // The worker reopened these exact directories and checked their
+    // identities and permissions. A scroll during the check may have
+    // requested blank cells; restore those even if the results didn't change.
+    const auto valid = deferred_ & verified;
+    withheld_.subtract(valid);
+    const auto repaint = readWhileDeferred_ ? deferred_ : deferred_ - valid;
+    clearDeferred();
+    refreshPaths(repaint);
+}
 void ResultModel::replace(Snapshot d, QVector<int> rows) {
     beginResetModel();
+    clearDeferred();
     if (d != data_)
         withheld_.clear();
     data_ = std::move(d);
     rows_ = std::move(rows);
     endResetModel();
 }
+bool ResultModel::referencesRows(const QVector<int> &rows) const {
+    if (rows.isEmpty())
+        return false;
+    // The selection may have changed while the worker was comparing snapshots.
+    // Ranges can contain replaced rows even when their endpoints are stable.
+    const auto *table = qobject_cast<QTableView *>(parent());
+    if (!table || table->model() != this || !withheld_.isEmpty())
+        return true;
+    for (const auto &range : table->selectionModel()->selection()) {
+        const auto it = std::lower_bound(rows.cbegin(), rows.cend(), range.top());
+        if (it != rows.cend() && *it <= range.bottom())
+            return true;
+    }
+    for (const auto &idx : persistentIndexList())
+        if (std::binary_search(rows.cbegin(), rows.cend(), idx.row()))
+            return true;
+    return false;
+}
 void ResultModel::adopt(Snapshot data, QVector<int> rows) {
     Q_ASSERT(rows.size() == rowCount());
+    clearDeferred();
     QSet<QByteArray> restored;
     if (data != data_)
         restored.swap(withheld_);
@@ -138,8 +206,11 @@ QVariant ResultModel::data(const QModelIndex &idx, int role) const {
     if (!idx.isValid() || !data_ || idx.row() >= rows_.size())
         return {};
     const auto &e = data_->entries[rows_.at(idx.row())];
-    if (!withheld_.isEmpty() && underChangedTree(e.path(), withheld_))
+    if (!withheld_.isEmpty() && underChangedTree(e.path(), withheld_)) {
+        if (role == Qt::DisplayRole && !deferred_.isEmpty())
+            readWhileDeferred_ = true;
         return {};
+    }
     if (role == Qt::ToolTipRole)
         return displayPath(e.path());
     if (role == Qt::TextAlignmentRole && idx.column() == 2)

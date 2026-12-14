@@ -56,6 +56,22 @@ struct SlowScan {
     SlowScan() { slowScanFd = -2; }
     ~SlowScan() { slowScanFd = -1; }
 };
+// Hold queued scans or queries independently of the machine's speed.
+struct HoldWorker {
+    QThreadPool *pool = QThreadPool::globalInstance();
+    int previous = pool->maxThreadCount();
+    QSemaphore release;
+    QFuture<void> worker;
+    HoldWorker() {
+        pool->setMaxThreadCount(1);
+        worker = QtConcurrent::run([this] { release.acquire(); });
+    }
+    ~HoldWorker() {
+        release.release();
+        worker.waitForFinished();
+        pool->setMaxThreadCount(previous);
+    }
+};
 extern "C" int __real_inotify_add_watch(int, const char *, uint32_t);
 extern "C" int __wrap_inotify_add_watch(int fd, const char *path, uint32_t mask) {
     int unassigned = -2;
@@ -263,6 +279,15 @@ class DesktopTest : public QObject {
         for (auto *widget : QList<QWidget *>{view->viewport(), prompt, badge, progress})
             widget->installEventFilter(&activity);
         QSignalSpy resets(view->model(), &QAbstractItemModel::modelReset);
+        // The desktop may repeat a palette notification whose colors are
+        // overridden by our theme. This must not reapply the stylesheet.
+        auto palette = qApp->palette();
+        palette.setColor(QPalette::Text, Qt::red);
+        QVERIFY(QMetaObject::invokeMethod(qApp, "paletteChanged", Qt::DirectConnection,
+                                          Q_ARG(QPalette, palette)));
+        const auto initial = win.snapshot();
+        QVERIFY(!::utimensat(AT_FDCWD, root, nullptr, 0));
+        QTRY_VERIFY(win.snapshot() != initial);
         for (int i = 0; i < 2; ++i) {
             QVERIFY(!::chmod(child, 0000));
             QTRY_COMPARE(win.snapshot()->entries.size(), 1);
@@ -384,6 +409,138 @@ class DesktopTest : public QObject {
         QTest::qWait(90);
         QCOMPARE(model->rowCount(), 0);
     }
+    void directoryAttributesKeepVisibleResults_data() {
+        QTest::addColumn<bool>("overlap");
+        QTest::newRow("parent and root") << false;
+        QTest::newRow("while refreshing another file") << true;
+    }
+    void directoryAttributesKeepVisibleResults() {
+        QFETCH(bool, overlap);
+        QTemporaryDir dir;
+        const auto root = QFile::encodeName(dir.path()), parent = root + "/docs";
+        QVERIFY(!::mkdir(parent, 0700));
+        for (int i = 0; i < 40; ++i) {
+            QFile file(dir.filePath(QString("docs/report-%1").arg(i)));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        sf::MainWindow win({root, {}});
+        win.show();
+        auto *table = win.findChild<sf::ResultView *>();
+        auto *model = static_cast<sf::ResultModel *>(table->model());
+        win.findChild<QLineEdit *>("searchEdit")->setText("report");
+        QTRY_VERIFY(!win.scanning() && model->rowCount() == 40 && model->shows(win.snapshot()));
+        table->selectRow(4);
+        QCoreApplication::processEvents();
+        const auto selected = model->index(4, 0).data();
+        // A paint can show an empty viewport even when the row count never changes.
+        struct Monitor : QObject {
+            QAbstractItemModel *model;
+            bool blank = false;
+            bool eventFilter(QObject *, QEvent *event) override {
+                if (event->type() == QEvent::Show ||
+                    (event->type() == QEvent::Paint && !model->index(0, 0).data().isValid()))
+                    blank = true;
+                return false;
+            }
+        } monitor;
+        monitor.model = model;
+        table->viewport()->installEventFilter(&monitor);
+        win.findChild<QWidget *>("emptyState")->installEventFilter(&monitor);
+        QSignalSpy resets(model, &QAbstractItemModel::modelReset);
+        auto before = win.snapshot();
+        if (overlap) {
+            // Touch the parent just as a new snapshot schedules a query. An interim
+            // query must not publish zero matches while the directory is checked.
+            sf::Snapshot intermediate;
+            const auto connection = connect(&win, &sf::MainWindow::snapshotChanged, [&] {
+                if (!intermediate && win.snapshot() != before) {
+                    intermediate = win.snapshot();
+                    QVERIFY(!::chmod(parent, 0700));
+                }
+            });
+            QFile log(dir.filePath("unrelated.log"));
+            QVERIFY(log.open(QIODevice::WriteOnly));
+            log.close();
+            QTRY_VERIFY(intermediate && win.snapshot() != intermediate && model->shows(win.snapshot()));
+            disconnect(connection);
+        } else {
+            QVERIFY(!::utimensat(AT_FDCWD, parent, nullptr, 0));
+            QTRY_VERIFY(win.snapshot() != before && model->shows(win.snapshot()));
+            before = win.snapshot();
+            QVERIFY(!::chmod(root, 0700));
+            QTRY_VERIFY(win.snapshot() != before && model->shows(win.snapshot()));
+            // A second directory can change while the first is being verified.
+            // Both checks must complete without discarding the first verdict.
+            before = win.snapshot();
+            bool queued = false;
+            const auto connection = connect(&win, &sf::MainWindow::snapshotChanged, [&] {
+                if (!queued && win.snapshot() == before) {
+                    queued = true;
+                    QVERIFY(!::chmod(root, 0700));
+                }
+            });
+            QVERIFY(!::chmod(parent, 0700));
+            QTRY_VERIFY(queued && win.snapshot() != before && model->shows(win.snapshot()));
+            disconnect(connection);
+        }
+        QCOMPARE(resets.count(), 0);
+        QVERIFY(!monitor.blank);
+        QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+        QCOMPARE(table->selectionModel()->selectedRows().first().data(), selected);
+        QCOMPARE(win.coverageStatus(), QString("实时监听"));
+    }
+    void directoryMoveOverridesPendingAttributeCheck() {
+        sf::ResultModel model;
+        auto data = std::make_shared<sf::Catalog>();
+        sf::DirectoryEntries docs("/docs");
+        data->entries.building().append(docs.make("report", {}, 10, 0));
+        model.replace(data, {0});
+        QSignalSpy changes(&model, &QAbstractItemModel::dataChanged);
+        model.withhold({"/docs"}, {"/docs"});
+        QVERIFY(!model.index(0, 0).data().isValid());
+        QVERIFY(changes.isEmpty());
+        model.withhold({"/docs"}); // Move/delete must conceal the row synchronously.
+        QVERIFY(!changes.isEmpty());
+        model.finishAttributeCheck({"/docs"});
+        QVERIFY(!model.index(0, 0).data().isValid());
+    }
+    void revokedDirectoryBlocksActionsDuringVerification() {
+        if (!::geteuid())
+            QSKIP("Requires an unprivileged process");
+        QTemporaryDir dir;
+        const auto root = QFile::encodeName(dir.path()), parent = root + "/docs";
+        QVERIFY(!::mkdir(parent, 0700));
+        QFile file(dir.filePath("docs/report"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        sf::MainWindow win({root, {}});
+        win.show();
+        auto *table = win.findChild<sf::ResultView *>();
+        auto *model = table->model();
+        win.findChild<QLineEdit *>("searchEdit")->setText("report");
+        QTRY_VERIFY(!win.scanning() && model->rowCount() == 1);
+        table->selectRow(0);
+        QApplication::clipboard()->setText("original");
+        {
+            HoldWorker hold;
+            QSignalSpy changes(model, &QAbstractItemModel::dataChanged);
+            QVERIFY(!::chmod(parent, 0000));
+            QTRY_VERIFY(!model->index(0, 0).data().isValid());
+            QCOMPARE(model->rowCount(), 1);
+            QVERIFY(!model->index(0, 0).data(Qt::ToolTipRole).isValid());
+            QCOMPARE(model->index(0, 0).flags(), Qt::ItemFlags(Qt::NoItemFlags));
+            QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
+            QTRY_VERIFY(!changes.isEmpty()); // A stalled worker cannot leave old pixels on screen.
+            QVERIFY(!model->index(0, 0).data().isValid());
+        }
+        QTRY_COMPARE(model->rowCount(), 0);
+        QVERIFY(!table->selectionModel()->hasSelection());
+        QVERIFY(!::chmod(parent, 0700));
+        QTRY_COMPARE(model->rowCount(), 1);
+        QVERIFY(!table->selectionModel()->hasSelection());
+        QCOMPARE(QApplication::clipboard()->text(), QString("original"));
+        QVERIFY(!QApplication::clipboard()->mimeData()->hasUrls());
+    }
     void unrelatedChangesKeepResultMappingAndSelection() {
         QTemporaryDir dir;
         QVERIFY(QDir(dir.path()).mkdir("other"));
@@ -419,6 +576,19 @@ class DesktopTest : public QObject {
         QVERIFY(selected.isValid() && table->selectionModel()->isSelected(selected));
         QCOMPARE(selected.data().toString(), name);
         QCOMPARE(table->verticalScrollBar()->value(), pos);
+        // A background editor replaces a file outside the visible rows.
+        // Update the underlying identity and size without resetting the view.
+        const auto other = model->index(5, 0).data(Qt::ToolTipRole).toString();
+        QFile temporary(dir.filePath(".saving"));
+        QVERIFY(temporary.open(QIODevice::WriteOnly));
+        QCOMPARE(temporary.write("saved"), qint64(5));
+        temporary.close();
+        QVERIFY(!::rename(QFile::encodeName(temporary.fileName()), QFile::encodeName(other)));
+        QTRY_COMPARE(model->index(5, 2).data().toString(), QString("5 B"));
+        QCOMPARE(resets.count(), 0);
+        QCOMPARE(changes.count(), 0);
+        QVERIFY(selected.isValid() && table->selectionModel()->isSelected(selected));
+        QCOMPARE(table->verticalScrollBar()->value(), pos);
         QFile target(dir.filePath(name));
         QVERIFY(target.open(QIODevice::Append));
         QCOMPARE(target.write("123"), qint64(3));
@@ -433,6 +603,7 @@ class DesktopTest : public QObject {
         // Replace the same name with a distinct inode, never keep its selection.
         QVERIFY(!::rename(QFile::encodeName(log.fileName()), QFile::encodeName(target.fileName())));
         QTRY_VERIFY(!table->selectionModel()->hasSelection());
+        QVERIFY(!selected.isValid());
         QCOMPARE(model->rowCount(), 60);
         QCOMPARE(model->index(35, 2).data().toString(), QString("0 B"));
     }
@@ -1931,22 +2102,6 @@ class DesktopTest : public QObject {
         auto *bar = win.findChild<QProgressBar *>("scanLine");
         auto *progress = win.findChild<QLabel *>("progressText");
         auto *model = win.findChild<QTableView *>("resultView")->model();
-        // Hold the query in the worker pool, independent of the machine's search speed.
-        struct HoldWorker {
-            QThreadPool *pool = QThreadPool::globalInstance();
-            int previous = pool->maxThreadCount();
-            QSemaphore release;
-            QFuture<void> worker;
-            HoldWorker() {
-                pool->setMaxThreadCount(1);
-                worker = QtConcurrent::run([this] { release.acquire(); });
-            }
-            ~HoldWorker() {
-                release.release();
-                worker.waitForFinished();
-                pool->setMaxThreadCount(previous);
-            }
-        };
         {
             HoldWorker hold;
             edit->setText("absent");

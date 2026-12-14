@@ -10,13 +10,6 @@ namespace sf {
 void MainWindow::setAppearance(const QString &mode) {
     const bool dark = mode == "dark" ||
                       (mode == "system" && systemPalette_.color(QPalette::Window).lightness() < 128);
-    // Qt 5.11 restores the previous stylesheet's saved palettes during unpolish.
-    // Complete that step before installing the next palette.
-    if (!styleSheet().isEmpty())
-        setStyleSheet({});
-    searchGlyph_->setIcon(searchIcon(dark));
-    clearButton_->setIcon(clearIcon(dark));
-    model_->setDark(dark);
     auto p = systemPalette_;
     const QColor paper(dark ? "#222329" : "#ffffff"), bar(dark ? "#292a30" : "#f6f7f9"),
         ink(dark ? "#f1f2f7" : "#1d2230"), accent(dark ? "#9cb1ff" : "#3153c9");
@@ -32,6 +25,20 @@ void MainWindow::setAppearance(const QString &mode) {
     p.setColor(QPalette::Midlight, dark ? QColor("#32343f") : QColor("#eaecef"));
     p.setColor(QPalette::Highlight, dark ? QColor("#38486f") : QColor("#d4e2ff"));
     p.setColor(QPalette::HighlightedText, dark ? QColor("#edf1ff") : QColor("#172f77"));
+    // A desktop theme notification can repeat the existing colors. Avoid
+    // unpolishing every widget and invalidating the entire result table.
+    if (!styleSheet().isEmpty() && p == appliedPalette_) {
+        if (qApp->palette() != p)
+            qApp->setPalette(p);
+        return;
+    }
+    // Qt 5.11 restores the previous stylesheet's saved palettes during unpolish.
+    // Complete that step before installing the next palette.
+    if (!styleSheet().isEmpty())
+        setStyleSheet({});
+    searchGlyph_->setIcon(searchIcon(dark));
+    clearButton_->setIcon(clearIcon(dark));
+    model_->setDark(dark);
     appliedPalette_ = p;
     if (qApp->palette() != p)
         qApp->setPalette(p);

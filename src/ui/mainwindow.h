@@ -136,7 +136,7 @@ class MainWindow : public QMainWindow {
     QFutureWatcher<Snapshot> scanWorker_;
     struct DesktopResult {
         QueryResult query;
-        QVector<int> previousRows;
+        QVector<int> previousRows, replacements;
         SortGroups groups;
         bool unchanged = false;
     };
