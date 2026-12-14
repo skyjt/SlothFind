@@ -1,12 +1,15 @@
 #pragma once
 
 #include "core/catalog.h"
+#include <QMutex>
 #include <QSet>
 
 namespace sf {
 // One batch describes paths to reconcile with the current filesystem, independent of event order.
 struct FileChanges {
     QSet<QByteArray> paths, subtrees, changedNames;
+    // Still revoke the entire subtree immediately. Only the worker may narrow the update.
+    QSet<QByteArray> directoryAttributes;
     QHash<quint32, QByteArray> departures;
     QHash<QByteArray, QByteArray> moves;
     QSet<QByteArray> ambiguous;
@@ -14,6 +17,7 @@ struct FileChanges {
     bool retry = false;
     bool empty() const { return !rebuild && paths.isEmpty(); }
     void add(const QByteArray &path, bool subtree, bool changedName = false);
+    void addDirectoryAttributes(const QByteArray &path);
     void move(const QByteArray &path, quint32 cookie, bool from);
     void merge(const FileChanges &next);
     void mergeForCache(const FileChanges &next);
@@ -45,6 +49,9 @@ class IndexWatcher {
         bool contents = false;
     };
     int fd_;
+    // Startup preview workers add guards while the UI consumes their events.
+    // All other lifecycle operations remain single-owner.
+    QMutex watchMutex_;
     QByteArray quotaPath_;
     QString error_;
     QHash<int, Watch> watches_;
@@ -53,18 +60,17 @@ class IndexWatcher {
     Scope scope_;
 };
 
-// The caller serializes reads and updates. While the worker runs, new changes queue in the kernel.
+// The caller serializes reads and updates. Drain after each scan before waiting on the descriptor:
+// the worker may already have buffered events from the kernel.
 class LiveIndex {
   public:
     explicit LiveIndex(Scope scope) : scope_(std::move(scope)) {}
     Snapshot refresh(const Cancel &cancel = {}, const ScanProgress &progress = {});
     Snapshot update(const FileChanges &changes, const Cancel &cancel = {});
     Snapshot changeScope(const Scope &scope, FileChanges batch = {}, const Cancel &cancel = {});
-    void drain(FileChanges &changes) {
-        if (watcher_)
-            watcher_->drain(changes);
-    }
+    void drain(FileChanges &changes);
     bool lastWasFull() const { return lastFull_; }
+    const QSet<QByteArray> &reusedDirectories() const { return reusedDirectories_; }
     int descriptor() const { return watcher_ ? watcher_->descriptor() : -1; }
 
   private:
@@ -72,5 +78,7 @@ class LiveIndex {
     Scope scope_;
     Snapshot snapshot_;
     std::unique_ptr<IndexWatcher> watcher_;
+    QSet<QByteArray> reusedDirectories_;
+    FileChanges duringScan_;
 };
 } // namespace sf

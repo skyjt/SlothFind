@@ -1,4 +1,5 @@
 #include "core/liveindex.h"
+#include <QElapsedTimer>
 #include <cerrno>
 #include <sys/inotify.h>
 #include <unistd.h>
@@ -39,6 +40,7 @@ void collapseBranches(FileChanges &batch, const QVector<QByteArray> &roots = {})
 void FileChanges::add(const QByteArray &path, bool subtree, bool changedName) {
     if (rebuild)
         return;
+    directoryAttributes.remove(path);
     paths.insert(path);
     if (subtree)
         subtrees.insert(path);
@@ -50,12 +52,26 @@ void FileChanges::add(const QByteArray &path, bool subtree, bool changedName) {
     if (paths.size() > maxChangedPaths) {
         paths.clear();
         subtrees.clear();
+        directoryAttributes.clear();
         changedNames.clear();
         departures.clear();
         moves.clear();
         ambiguous.clear();
         rebuild = true;
     }
+}
+void FileChanges::addDirectoryAttributes(const QByteArray &path) {
+    // Parent and self watches can report the same chmod. Any other event for
+    // this path, before or after it, requires regular reconciliation.
+    if (rebuild)
+        return;
+    if (paths.contains(path)) {
+        subtrees.insert(path);
+        return;
+    }
+    add(path, true);
+    if (!rebuild)
+        directoryAttributes.insert(path);
 }
 void FileChanges::move(const QByteArray &path, quint32 cookie, bool from) {
     if (!cookie || rebuild)
@@ -73,8 +89,12 @@ void FileChanges::merge(const FileChanges &next) {
     if (next.rebuild)
         rebuild = true;
     if (!rebuild)
-        for (const auto &path : next.paths)
-            add(path, next.subtrees.contains(path), next.changedNames.contains(path));
+        for (const auto &path : next.paths) {
+            if (next.directoryAttributes.contains(path) && next.subtrees.contains(path))
+                addDirectoryAttributes(path);
+            else
+                add(path, next.subtrees.contains(path), next.changedNames.contains(path));
+        }
     if (!rebuild) {
         ambiguous.unite(next.ambiguous);
         for (auto it = next.moves.cbegin(); it != next.moves.cend(); ++it)
@@ -113,6 +133,7 @@ IndexWatcher::~IndexWatcher() {
         ::close(fd_);
 }
 void IndexWatcher::observe(int directoryFd, const QByteArray &base, const QByteArray &child) {
+    QMutexLocker lock(&watchMutex_);
     if (fd_ < 0 || !quotaPath_.isEmpty()) {
         failedWatches_.insert(base);
         return;
@@ -145,6 +166,7 @@ void IndexWatcher::observe(int directoryFd, const QByteArray &base, const QByteA
         watch.edges.insert(child);
 }
 void IndexWatcher::drain(FileChanges &changes) {
+    QMutexLocker lock(&watchMutex_);
     if (fd_ < 0)
         return;
     alignas(inotify_event) char buffer[32768];
@@ -174,15 +196,22 @@ void IndexWatcher::drain(FileChanges &changes) {
             if (it == watches_.end())
                 continue;
             const QByteArray name(event.len ? event.name : "");
+            const bool attributesOnly = (event.mask & ~IN_ISDIR) == IN_ATTRIB;
             if (name.isEmpty()) {
-                changes.add(it->base, true);
+                if (attributesOnly)
+                    changes.addDirectoryAttributes(it->base);
+                else
+                    changes.add(it->base, true);
                 if (event.mask & IN_IGNORED)
                     watches_.erase(it);
                 continue;
             }
             const auto path = (it->base == "/" ? it->base : it->base + '/') + name;
             if (it->edges.contains(name)) {
-                changes.add(path, true, true);
+                if (attributesOnly && (event.mask & IN_ISDIR))
+                    changes.addDirectoryAttributes(path);
+                else
+                    changes.add(path, true, true);
                 continue;
             }
             const bool hidden = name.startsWith('.');
@@ -205,7 +234,10 @@ void IndexWatcher::drain(FileChanges &changes) {
             if (!ignored) {
                 if (changes.paths.size() == maxChangedPaths && !changes.paths.contains(path))
                     collapseBranches(changes, scope_.paths());
-                changes.add(path, event.mask & IN_ISDIR, changedName);
+                if (attributesOnly && (event.mask & IN_ISDIR))
+                    changes.addDirectoryAttributes(path);
+                else
+                    changes.add(path, event.mask & IN_ISDIR, changedName);
                 if (event.mask & (IN_MOVED_FROM | IN_MOVED_TO))
                     changes.move(path, event.cookie, event.mask & IN_MOVED_FROM);
             }
@@ -328,15 +360,49 @@ void IndexWatcher::forget(const QSet<QByteArray> &subtrees, const Scope *newScop
 }
 Snapshot LiveIndex::refresh(const Cancel &cancel, const ScanProgress &progress) {
     lastFull_ = true;
+    reusedDirectories_.clear();
     watcher_.reset();
     watcher_ = std::make_unique<IndexWatcher>();
-    snapshot_ = scan(scope_, cancel, watcher_.get(), progress);
+    duringScan_ = {};
+    // The GUI notifier is disconnected while the worker owns the watch set.
+    // Drain at scan, sort and packing checkpoints so repeated writes to a few
+    // files coalesce before the kernel queue fills. Never reconcile mid-scan.
+    QElapsedTimer elapsed;
+    elapsed.start();
+    unsigned checkpoints = 0;
+    const auto checkpoint = [&] {
+        if (cancel && cancel())
+            return true;
+        if (!duringScan_.rebuild && !(++checkpoints % 16) && elapsed.elapsed() >= 5) {
+            watcher_->drain(duringScan_);
+            elapsed.restart();
+        }
+        return false;
+    };
+    snapshot_ = scan(scope_, checkpoint, watcher_.get(), progress);
     return snapshot_;
+}
+void LiveIndex::drain(FileChanges &changes) {
+    if (!duringScan_.empty()) {
+        if (changes.empty()) {
+            duringScan_.retry |= changes.retry;
+            changes = std::move(duringScan_);
+        } else {
+            changes.merge(duringScan_);
+            // MOVED_TO may still be queued after the last worker read.
+            for (auto it = duringScan_.departures.cbegin(); it != duringScan_.departures.cend(); ++it)
+                changes.move(it.value(), it.key(), true);
+        }
+        duringScan_ = {};
+    }
+    if (watcher_)
+        watcher_->drain(changes);
 }
 Snapshot LiveIndex::update(const FileChanges &changes, const Cancel &cancel) {
     if (!snapshot_ || changes.rebuild)
         return refresh(cancel);
     lastFull_ = false;
+    reusedDirectories_.clear();
     FileChanges batch = changes;
     if (changes.retry) {
         watcher_->retryWatches(snapshot_->scope, batch, cancel);
@@ -346,8 +412,7 @@ Snapshot LiveIndex::update(const FileChanges &changes, const Cancel &cancel) {
         return refresh(cancel);
     if (batch.empty())
         return snapshot_;
-    watcher_->forget(batch.subtrees);
-    auto next = reconcile(*snapshot_, snapshot_->scope, batch, *watcher_, cancel);
+    auto next = reconcile(*snapshot_, batch, *watcher_, reusedDirectories_, cancel);
     if (!next)
         return refresh(cancel);
     snapshot_ = std::move(next);
@@ -372,9 +437,9 @@ Snapshot LiveIndex::changeScope(const Scope &scope, FileChanges batch, const Can
     if (batch.rebuild)
         return refresh(cancel);
     lastFull_ = false;
+    reusedDirectories_.clear();
     watcher_->setScope(next);
-    watcher_->forget(batch.subtrees, &next);
-    auto updated = reconcile(*snapshot_, next, batch, *watcher_, cancel);
+    auto updated = reconcile(*snapshot_, batch, *watcher_, reusedDirectories_, cancel, &next);
     if (!updated)
         return refresh(cancel);
     snapshot_ = std::move(updated);

@@ -44,8 +44,20 @@
 #include <unistd.h>
 
 static std::atomic_bool denyWatch{false};
+// Delay the scanner's directory registrations only. Preview guards use an
+// independent descriptor and must remain responsive while the scan is slow.
+static std::atomic_int slowScanFd{-1};
+struct SlowScan {
+    SlowScan() { slowScanFd = -2; }
+    ~SlowScan() { slowScanFd = -1; }
+};
 extern "C" int __real_inotify_add_watch(int, const char *, uint32_t);
 extern "C" int __wrap_inotify_add_watch(int fd, const char *path, uint32_t mask) {
+    int unassigned = -2;
+    if (slowScanFd == unassigned)
+        slowScanFd.compare_exchange_strong(unassigned, fd);
+    if (slowScanFd == fd && (mask & IN_CLOSE_WRITE))
+        QThread::msleep(5);
     if (denyWatch && (mask & IN_MASK_ADD)) {
         errno = ENOSPC;
         return -1;
@@ -1545,6 +1557,134 @@ class DesktopTest : public QObject {
         QCOMPARE(saved.last().at(0).toULongLong(), quint64(2));
         QVERIFY(saved.last().at(1).toString().isEmpty());
         QVERIFY(sf::IndexCache::hints(sf::cacheDirectory(), a, {}).names.isEmpty());
+    }
+    void cachedRestartFindsOfflineAdditionBeforeFullScan() {
+        QTemporaryDir dir;
+        const sf::Scope scope{QFile::encodeName(dir.path()), {}};
+        QVERIFY(QDir(dir.path()).mkdir("Documents"));
+        {
+            sf::IndexCache cache;
+            QVERIFY(cache.open(scope));
+            QVERIFY(cache.store(*sf::scan(scope), {}));
+            QVERIFY(cache.generation() > 0);
+        }
+        QFile added(dir.filePath("Documents/离线新增.txt"));
+        QVERIFY(added.open(QIODevice::WriteOnly));
+        added.close();
+        // A busy hidden tree makes the scan noticeably slower than the cache lookup.
+        for (int i = 0; i < 150; ++i) {
+            QDir folder(dir.filePath(QString(".cache/%1").arg(i)));
+            QVERIFY(folder.mkpath("."));
+            for (int j = 0; j < 32; ++j) {
+                QFile file(folder.filePath(QString::number(j)));
+                QVERIFY(file.open(QIODevice::WriteOnly));
+            }
+        }
+        SlowScan slowScan;
+        sf::MainWindow win(scope);
+        win.show();
+        auto *model = win.findChild<QTableView *>("resultView")->model();
+        auto *count = win.findChild<QLabel *>("resultCount");
+        QTRY_COMPARE(win.coverageStatus(), QString("校验中"));
+        QCOMPARE(model->rowCount(), 0);
+        QCOMPARE(win.findChild<QLabel *>("stateTitle")->text(), QString("输入关键词开始查找"));
+        QTRY_VERIFY(count->text().startsWith("已读取 "));
+        win.findChild<QLineEdit *>("searchEdit")->setText("离线新增");
+        QTRY_COMPARE(model->rowCount(), 1);
+        QVERIFY(win.scanning() && win.snapshot()->partial);
+        QCOMPARE(model->index(0, 0).data(Qt::ToolTipRole).toString(), added.fileName());
+        QTRY_VERIFY(!win.scanning());
+        QVERIFY(!win.snapshot()->partial);
+        QCOMPARE(model->rowCount(), 1);
+        QCOMPARE(win.snapshot()->entries.size(), 3 + 150 * 33);
+    }
+    void startupSearchFollowsLatestQueryAndRevokesChangedRows() {
+        QTemporaryDir dir;
+        QDir root(dir.path());
+        QVERIFY(root.mkdir("文档"));
+        for (const auto &name : {"文档/报告.txt", "文档/账单.txt"}) {
+            QFile file(root.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        for (int i = 0; i < 180; ++i)
+            QVERIFY(root.mkpath(QString(".cache/%1").arg(i)));
+        SlowScan slowScan;
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        auto *model = win.findChild<QTableView *>("resultView")->model();
+        win.show();
+        edit->setText("报告");
+        QTRY_COMPARE(model->rowCount(), 1);
+        QVERIFY(win.scanning() && win.snapshot()->partial);
+        win.toggleScanPause();
+        QCOMPARE(model->rowCount(), 1);
+        edit->setText("账");
+        QCOMPARE(model->rowCount(), 0);
+        win.toggleScanPause();
+        edit->setText("报告");
+        edit->setText("账单");
+        QTRY_COMPARE(model->index(0, 0).data().toString(), QString("账单.txt"));
+        QVERIFY(win.scanning() && win.snapshot()->partial);
+        // The preview guard must revoke a stale row even when the scanner is paused.
+        win.toggleScanPause();
+        QVERIFY(root.rename("文档", "已归档"));
+        QTRY_COMPARE(model->rowCount(), 0);
+        win.toggleScanPause();
+        QTRY_VERIFY(!win.scanning());
+        QTRY_COMPARE(model->rowCount(), 1);
+        QCOMPARE(model->index(0, 0).data(Qt::ToolTipRole).toString(), root.filePath("已归档/账单.txt"));
+    }
+    void startupResultsGrowWithoutLosingSelection() {
+        QTemporaryDir dir;
+        const sf::Scope scope{QFile::encodeName(dir.path()), {}};
+        QVERIFY(QDir(dir.path()).mkdir("Documents"));
+        QFile first(dir.filePath("Documents/报告-旧版.txt"));
+        QVERIFY(first.open(QIODevice::WriteOnly));
+        first.close();
+        {
+            sf::IndexCache cache;
+            QVERIFY(cache.open(scope));
+            QVERIFY(cache.store(*sf::scan(scope), {}));
+        }
+        // The old cached hit will also occur in the scan. New matches arrive in
+        // several batches, in different parents, ahead of it in name order.
+        for (int i = 0; i < 120; ++i) {
+            QDir folder(dir.filePath(QString(".cache/%1").arg(i)));
+            QVERIFY(folder.mkpath("."));
+            for (int j = 0; j < 36; ++j) {
+                QFile file(folder.filePath(QString("报告-%1.txt").arg(j)));
+                QVERIFY(file.open(QIODevice::WriteOnly));
+            }
+        }
+        SlowScan slowScan;
+        sf::MainWindow win(scope);
+        auto *table = win.findChild<QTableView *>("resultView");
+        auto *model = table->model();
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        int partialCount = 0, lastSize = 0;
+        auto selected = [&] {
+            const auto rows = table->selectionModel()->selectedRows();
+            return rows.size() == 1 ? rows.first().data(Qt::ToolTipRole).toString() : QString();
+        };
+        connect(&win, &sf::MainWindow::snapshotChanged, &win, [&] {
+            if (!win.scanning() || !win.snapshot() || !win.snapshot()->partial)
+                return;
+            if (!partialCount) {
+                QCOMPARE(model->rowCount(), 1);
+                table->selectRow(0);
+            }
+            QCOMPARE(selected(), first.fileName());
+            QVERIFY(model->rowCount() > lastSize);
+            lastSize = model->rowCount();
+            ++partialCount;
+        });
+        win.show();
+        QTRY_COMPARE(win.coverageStatus(), QString("校验中"));
+        edit->setText("报告");
+        QTRY_VERIFY(!win.scanning());
+        QTRY_COMPARE(model->rowCount(), 4321);
+        QVERIFY(partialCount >= 3);
+        QCOMPARE(selected(), first.fileName());
     }
     void restartReconcilesOfflineChanges() {
         QTemporaryDir dir;

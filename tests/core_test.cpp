@@ -248,6 +248,51 @@ class CoreTest : public QObject {
         QVERIFY(!excluded->entries.findPath(hidden + "/报告"));
         QVERIFY(!sf::scan({root + "/.Trash-1000", {}})->available);
     }
+    void startupPrioritizesUserFoldersWithoutChangingResults() {
+        QTemporaryDir home, config;
+        const auto base = QFile::encodeName(home.path());
+        const QVector<QByteArray> priority{"Downloads", "桌面", "Documents", "图片", "音乐", "Videos", "工作台"};
+        const auto folders = QVector<QByteArray>{".cache", ".app", "work", "skip"} + priority;
+        for (const auto &folder : folders) {
+            QVERIFY(!::mkdir(base + '/' + folder, 0700));
+            QFile marker(QFile::decodeName(base + '/' + folder + "/marker"));
+            QVERIFY(marker.open(QIODevice::WriteOnly));
+        }
+        QFile xdg(config.filePath("user-dirs.dirs"));
+        QVERIFY(xdg.open(QIODevice::WriteOnly));
+        xdg.write("XDG_DESKTOP_DIR=\"" + base + "/工作台\"\n");
+        xdg.close();
+        const auto previous = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", QFile::encodeName(config.path()));
+        const sf::Scope scope{base, {base + "/skip"}, {base + "/Downloads"}};
+        const auto plain = sf::scan(scope);
+        QVector<QByteArray> seen;
+        QSet<QByteArray> early;
+        int offset = 0;
+        const auto startup = sf::scan(scope, {}, nullptr, [&](const sf::Catalog &scan) {
+            while (offset < scan.entries.size()) {
+                const auto &entry = scan.entries[offset++];
+                if (entry.rawName() == "marker")
+                    seen.append(entry.rawParent().mid(base.size() + 1));
+            }
+            if (!seen.isEmpty() && !seen.contains("work"))
+                early.insert(seen.last());
+        });
+        if (previous.isNull())
+            qunsetenv("XDG_CONFIG_HOME");
+        else
+            qputenv("XDG_CONFIG_HOME", previous);
+        QCOMPARE(early.size(), priority.size());
+        for (const auto &folder : priority)
+            QVERIFY(early.contains(folder));
+        QCOMPARE(seen.first(), QByteArray("Downloads")); // Explicit nested user root.
+        QCOMPARE(seen.mid(priority.size()), (QVector<QByteArray>{"work", ".app", ".cache"}));
+        QCOMPARE(startup->scope.paths(), scope.paths());
+        QCOMPARE(startup->skipped, 0);
+        QCOMPARE(startup->entries.size(), plain->entries.size());
+        for (int i = 0; i < plain->entries.size(); ++i)
+            QCOMPARE(startup->entries[i].path(), plain->entries[i].path());
+    }
     void compoundSearch() {
         QCOMPARE(paths("*报告*.pdf"), paths("报告 ext:pdf"));
         QCOMPARE(paths("报告 <季度|年度> !<草稿|folder:资料>"), paths("报告 ext:pdf"));

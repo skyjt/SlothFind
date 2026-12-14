@@ -26,6 +26,7 @@ struct StartupPreview {
     Snapshot view;
     std::shared_ptr<IndexWatcher> guard;
     QueryResult result;
+    QVector<int> previousRows;
 };
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -46,7 +47,8 @@ class MainWindow : public QMainWindow {
     void applyOptions(const Preferences &next, Scope scope, bool resetWidths);
     void beginScan();
     bool scanning() const {
-        return scanRunning_ && !liveUpdate_ && scanning_ == scanSeq_ && !scope_.root.isEmpty();
+        return scanRunning_ && (!liveUpdate_ || !snapshot_ || snapshot_->partial) &&
+               scanning_ == scanSeq_ && !scope_.root.isEmpty();
     }
     bool scanPaused() const {
         return paused_;
@@ -85,7 +87,8 @@ class MainWindow : public QMainWindow {
     void requestQuery(bool sortOnly = false, bool indexChanged = false);
     void launchQuery();
     void launchPreview(CacheHints hints = {});
-    void requestColdPreview();
+    void requestScanPreview();
+    void cancelPreviewRequest();
     void stopPreview();
     void previewFinished();
     void invalidatePreview();
@@ -141,6 +144,7 @@ class MainWindow : public QMainWindow {
     QTimer previewTimer_;
     quint64 previewSeq_ = 0, previewRunningSeq_ = 0;
     bool hasCache_ = false, rotationalCache_ = false, previewRunning_ = false;
+    int scannedEntries_ = 0;
     QString cacheError_;
     bool lostEvents_ = false, restoringSelection_ = false;
     QSet<QByteArray> withheld_;

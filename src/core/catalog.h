@@ -66,7 +66,10 @@ struct CacheHints {
 void releaseIndexScratch(int entries);
 bool localIndexLocation(const QByteArray &path);
 Scope effectiveScope(Scope scope);
-Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel = {}, int siblingBudget = 0);
+// Extend a partial result only under the same continuous guard. The caller must
+// check that guard for changes before publishing each extension.
+Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard,
+                     const Cancel &cancel = {}, int siblingBudget = 0, const Snapshot &previous = {});
 // The callback runs synchronously on the scanner. Never retain the mutable catalog or its entries.
 using ScanProgress = std::function<void(const Catalog &)>;
 Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nullptr,
@@ -74,8 +77,8 @@ Snapshot scan(Scope scope, const Cancel &cancel = {}, IndexWatcher *watcher = nu
 // Owned O_PATH descriptor for an internal absolute directory, without following symlinks.
 int openWatchPath(const QByteArray &path);
 void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &cancel);
-Snapshot reconcile(const Catalog &previous, const Scope &scope, const FileChanges &changes, IndexWatcher &watcher,
-                   const Cancel &cancel = {});
+Snapshot reconcile(const Catalog &previous, const FileChanges &changes, IndexWatcher &watcher,
+                   QSet<QByteArray> &reusedDirectories, const Cancel &cancel, const Scope *newScope = nullptr);
 // Reopens the recorded root and parent chain. The returned path still belongs to the recorded entry.
 bool currentEntry(const Catalog &catalog, const Entry &entry);
 QVector<int> currentEntries(const Catalog &catalog, const QVector<int> &indices);

@@ -338,6 +338,71 @@ class LiveIndexTest : public QObject {
         compareToDisk(index.update(scattered), scope);
         QVERIFY(index.lastWasFull());
     }
+    void directoryAttributesKeepVerifiedDescendantsClosed() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path()), cache = root + "/.cache";
+        const auto child = cache + "/child";
+        QVERIFY(!::mkdir(cache, 0700) && !::mkdir(child, 0700) && put(child + "/first"));
+        const sf::Scope scope{root, {}};
+        sf::LiveIndex index(scope);
+        const auto before = index.refresh();
+        QFile observations;
+        QVERIFY(observations.open(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC), QIODevice::ReadOnly,
+                                  QFileDevice::AutoCloseHandle));
+        QVERIFY(::inotify_add_watch(observations.handle(), child, IN_OPEN) >= 0);
+        for (int i = 0; i < 3; ++i) {
+            const timespec stamp[2] = {{1000 + i, 0}, {1000 + i, 0}};
+            QVERIFY(!::chmod(root, 0700) && !::utimensat(AT_FDCWD, cache, stamp, 0));
+            sf::FileChanges batch;
+            index.drain(batch);
+            QCOMPARE(batch.subtrees, (QSet<QByteArray>{root, cache}));
+            const auto view = index.update(batch);
+            QCOMPARE(index.reusedDirectories(), batch.subtrees);
+            QCOMPARE(view->watchCount, before->watchCount);
+            const auto *entry = view->entries.findPath(cache);
+            QVERIFY(entry && entry->modified == 1000 + i);
+            char event[1024];
+            QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
+            QCOMPARE(errno, EAGAIN);
+        }
+        // The original watch still delivers edits inside the untouched directory.
+        QVERIFY(put(child + "/second"));
+        sf::FileChanges changed;
+        index.drain(changed);
+        QVERIFY(changed.paths.contains(child + "/second"));
+        compareToDisk(index.update(changed), scope);
+        QVERIFY(index.reusedDirectories().isEmpty());
+    }
+    void directoryAttributesNeverOverrideMovesOrPermissionChanges() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path()), branch = root + "/cache";
+        QVERIFY(!::mkdir(branch, 0700) && put(branch + "/old"));
+        const sf::Scope scope{root, {}};
+        sf::LiveIndex index(scope);
+        index.refresh();
+        sf::FileChanges attributes, moved;
+        QVERIFY(!::chmod(branch, 0700));
+        index.drain(attributes);
+        QVERIFY(!::rename(branch, root + "/archive"));
+        QVERIFY(!::mkdir(branch, 0700) && put(branch + "/new") && !::chmod(branch, 0700));
+        index.drain(moved);
+        attributes.merge(moved);
+        QVERIFY(attributes.subtrees.contains(branch) && attributes.directoryAttributes.isEmpty());
+        compareToDisk(index.update(attributes), scope);
+        QVERIFY(index.reusedDirectories().isEmpty());
+        if (::geteuid()) {
+            for (mode_t mode : {0400, 0700}) {
+                QVERIFY(!::chmod(branch, mode));
+                sf::FileChanges changed;
+                index.drain(changed);
+                QVERIFY(changed.subtrees.contains(branch));
+                const auto view = index.update(changed);
+                QVERIFY(index.reusedDirectories().isEmpty());
+                QCOMPARE(bool(view->entries.findPath(branch + "/new")), mode == 0700);
+                compareToDisk(view, scope);
+            }
+        }
+    }
     void unrelatedDirectoryStaysClosed() {
         QTemporaryDir tmp;
         const auto root = QFile::encodeName(tmp.path()), untouched = root + "/unchanged";
@@ -628,6 +693,93 @@ class LiveIndexTest : public QObject {
         sf::FileChanges events;
         index.drain(events);
         QVERIFY(events.empty());
+    }
+    void sustainedWritesDuringFullScan() {
+        QFile limit("/proc/sys/fs/inotify/max_queued_events");
+        QVERIFY(limit.open(QIODevice::ReadOnly));
+        const int capacity = limit.readAll().trimmed().toInt();
+        if (capacity < 64 || capacity > 65536)
+            QSKIP("Kernel queue size is outside this bounded stress fixture");
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path()), cache = root + "/.cache";
+        const auto a = cache + "/a", b = cache + "/b", late = cache + "/late";
+        QVERIFY(!::mkdir(cache, 0700) && put(a) && put(b));
+        for (int i = 0; i < 4094; ++i)
+            QVERIFY(put(cache + '/' + QByteArray::number(i)));
+
+        // Exceed the kernel queue capacity in total, never in a single burst.
+        // Alternating names prevents inotify from merging consecutive writes.
+        sf::LiveIndex index({root, {}});
+        const int burst = qMin(4096, capacity / 2);
+        int remaining = capacity / burst + 1, ticks = 0;
+        bool created = false;
+        const auto view = index.refresh([&] {
+            if (remaining && !(++ticks % 64)) {
+                --remaining;
+                for (int i = 0; i < burst; ++i)
+                    if (::chmod(i % 2 ? a : b, i % 4 < 2 ? 0600 : 0640))
+                        return true;
+                QTest::qSleep(10);
+            }
+            return false;
+        }, [&](const sf::Catalog &scan) {
+            if (scan.entries.size() == 4097) {
+                // The final progress callback precedes sorting and packing.
+                created = put(late) && !::chmod(cache, 0750);
+                QTest::qSleep(10);
+            }
+        });
+        QVERIFY(!view->cancelled && created);
+        QCOMPARE(remaining, 0);
+        const auto after = cache + "/after";
+        QVERIFY(put(after));
+        sf::FileChanges batch;
+        batch.add(cache + "/0", false);
+        batch.retry = true;
+        // A full kernel queue spans several bounded reads. Check even the tail
+        // for IN_Q_OVERFLOW, not only the first batch returned by drain().
+        pollfd ready{index.descriptor(), POLLIN, 0};
+        do {
+            index.drain(batch);
+        } while (!batch.rebuild && ::poll(&ready, 1, 0) > 0);
+        QVERIFY(!batch.rebuild && batch.retry);
+        QCOMPARE(batch.paths, (QSet<QByteArray>{cache + "/0", cache, a, b, late, after}));
+        QCOMPARE(batch.directoryAttributes, QSet<QByteArray>{cache});
+        const auto updated = index.update(batch);
+        QVERIFY(!index.lastWasFull());
+        QCOMPARE(updated->entries.size(), 4099);
+        for (const auto &path : batch.paths) {
+            const auto *entry = updated->entries.findPath(path);
+            QVERIFY(entry && sf::currentEntry(*updated, *entry));
+        }
+        sf::FileChanges empty;
+        index.drain(empty);
+        QVERIFY(empty.empty());
+    }
+    void cancellationDiscardsPriorScanEvents() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path());
+        for (int i = 0; i < 64; ++i)
+            QVERIFY(put(root + '/' + QByteArray::number(i)));
+        sf::LiveIndex index({root, {}});
+        const auto run = [&](const QByteArray &name, bool cancel) {
+            int ticks = 0;
+            bool written = false;
+            auto view = index.refresh([&] {
+                if (++ticks == 1) {
+                    written = put(root + '/' + name);
+                    QTest::qSleep(10);
+                }
+                return cancel && ticks == 32;
+            });
+            QVERIFY(written);
+            QCOMPARE(view->cancelled, cancel);
+        };
+        run("first", true);
+        run("second", false);
+        sf::FileChanges batch;
+        index.drain(batch);
+        QCOMPARE(batch.paths, QSet<QByteArray>{root + "/second"});
     }
     void duringFirstEnumeration() {
         QTemporaryDir tmp;

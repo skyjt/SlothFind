@@ -143,8 +143,31 @@ void summarize(Catalog &c) {
     for (auto it = c.failures.cbegin(); it != c.failures.cend() && c.issues.size() < 8; ++it)
         c.issues.append(displayPath(it.key()) + QStringLiteral(" — ") + it.value());
 }
+// Prefer actual XDG locations, including renamed folders. Also recognize the
+// usual names on a different home or data volume selected by the user.
+struct StartupOrder {
+    enum Group { User, Ordinary, Hidden, Cache };
+    QSet<QByteArray> locations;
+    StartupOrder() {
+        for (auto type : {QStandardPaths::DesktopLocation, QStandardPaths::DocumentsLocation,
+                          QStandardPaths::DownloadLocation, QStandardPaths::PicturesLocation,
+                          QStandardPaths::MusicLocation, QStandardPaths::MoviesLocation})
+            locations.insert(QFile::encodeName(QStandardPaths::writableLocation(type)));
+    }
+    Group group(const QByteArray &path) const {
+        static const QSet<QByteArray> names{"Desktop", "Documents", "Downloads", "Pictures", "Music",
+                                            "Videos", "Movies", "桌面", "文档", "下载", "图片", "音乐", "视频"};
+        const auto name = path.mid(path.lastIndexOf('/') + 1);
+        if (name == ".cache")
+            return Cache;
+        if (locations.contains(path) || names.contains(name))
+            return User;
+        return name.startsWith('.') ? Hidden : Ordinary;
+    }
+};
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
-               const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText, const ScanProgress &progress);
+               const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText, const ScanProgress &progress,
+               const StartupOrder *order = nullptr);
 void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray &name, quint64 device,
                const Mounts &mounts, const Cancel &cancel, IndexWatcher *watcher, bool descend,
                const ScanProgress &progress = {}) {
@@ -167,7 +190,8 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
         c.hardLinks.insert(path);
     c.entries.building().append(siblings.make(
         name, identity(st), S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec));
-    if (progress && !(c.entries.size() % 2048))
+    // A long run of nearly empty directories can take longer than many files.
+    if (progress && (!(c.entries.size() % 512) || (S_ISDIR(st.st_mode) && !(c.directories.size() % 32))))
         progress(c);
     if (!descend || !S_ISDIR(st.st_mode) || path == c.scope.root || c.scope.extraRoots.contains(path))
         return;
@@ -187,7 +211,7 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
 }
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
                const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText,
-               const ScanProgress &progress) {
+               const ScanProgress &progress, const StartupOrder *order) {
     DIR *dir = ::fdopendir(owned);
     if (!dir) {
         ::close(owned);
@@ -204,6 +228,9 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
     if (watcher)
         watcher->observe(fd, base);
     DirectoryEntries siblings(base, scanText);
+    // Only the top level of each explicit root gets an order. Stream overflow
+    // instead of retaining an unbounded list, keeping a separate slot for .cache.
+    QVector<QByteArray> deferred[StartupOrder::Cache + 1];
     for (;;) {
         if (cancel && cancel()) {
             c.cancelled = true;
@@ -214,12 +241,35 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
         if (!d) {
             if (errno)
                 problem(c, base, QStringLiteral("目录读取中断"));
-            return;
+            break;
         }
         const QByteArray name(d->d_name);
+        bool preferred = false;
+        if (order && (d->d_type == DT_DIR || d->d_type == DT_UNKNOWN) && name != "." && name != "..") {
+            const auto group = order->group((base == "/" ? base : base + '/') + name);
+            preferred = group == StartupOrder::User;
+            if (!preferred && deferred[group].size() < 512) {
+                deferred[group].append(name);
+                continue;
+            }
+        }
+        const int before = c.entries.size();
         readChild(c, fd, siblings, name, device, mounts, cancel, watcher, true, progress);
         if (c.cancelled)
             return;
+        if (preferred && progress && c.entries.size() > before)
+            progress(c);
+    }
+    for (const auto &group : deferred) {
+        for (const auto &name : group) {
+            if (cancel && cancel()) {
+                c.cancelled = true;
+                return;
+            }
+            readChild(c, fd, siblings, name, device, mounts, cancel, watcher, true, progress);
+            if (c.cancelled)
+                return;
+        }
     }
 }
 } // namespace
@@ -351,7 +401,7 @@ Scope effectiveScope(Scope s) {
 namespace {
 void scanRoot(Catalog &c, const QByteArray &root, const Mounts &mounts,
               const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText,
-               const ScanProgress &progress) {
+              const ScanProgress &progress, const StartupOrder *order = nullptr) {
     const auto &s = c.scope;
     if (excluded(s, root) || !allowedRoot(root, mounts)) {
         problem(c, root, QStringLiteral("请选择可核验的本地文件系统目录"));
@@ -370,7 +420,7 @@ void scanRoot(Catalog &c, const QByteArray &root, const Mounts &mounts,
         problem(c, root, QStringLiteral("上级目录缺少读取权限，无法完整监听路径变化"));
     c.rootIds.insert(root, identity(st));
     c.available = true;
-    enumerate(c, fd, root, quint64(st.st_dev), mounts, cancel, watcher, scanText, progress);
+    enumerate(c, fd, root, quint64(st.st_dev), mounts, cancel, watcher, scanText, progress, order);
 }
 } // namespace
 Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher, const ScanProgress &progress) {
@@ -381,16 +431,27 @@ Snapshot scan(Scope scope, const Cancel &cancel, IndexWatcher *watcher, const Sc
     const auto mounts = mountTable();
     if (watcher)
         watcher->setScope(s);
-    for (const auto &root : s.paths()) {
-        scanRoot(*c, root, mounts, cancel, watcher, &scanText, progress);
+    auto roots = s.paths();
+    std::unique_ptr<StartupOrder> order;
+    if (progress) {
+        order = std::make_unique<StartupOrder>();
+        std::stable_sort(roots.begin(), roots.end(), [&](const QByteArray &a, const QByteArray &b) {
+            return order->group(a) < order->group(b);
+        });
+    }
+    for (const auto &root : qAsConst(roots)) {
+        const int before = c->entries.size();
+        scanRoot(*c, root, mounts, cancel, watcher, &scanText, progress, order.get());
         if (c->cancelled)
             return c;
+        if (order && order->group(root) == StartupOrder::User && c->entries.size() > before)
+            progress(*c);
     }
     if (watcher) {
         c->watchCount = watcher->count();
         c->watchError = watcher->error();
     }
-    if (progress && c->entries.size() >= 2048)
+    if (progress && !c->entries.isEmpty())
         progress(*c);
     summarize(*c);
     c->checked = QDateTime::currentDateTime();
@@ -474,12 +535,14 @@ bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
 }
 } // namespace
 
-Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard, const Cancel &cancel, int siblingBudget) {
+Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &guard,
+                     const Cancel &cancel, int siblingBudget, const Snapshot &previous) {
     auto c = std::make_shared<Catalog>();
     c->scope = effectiveScope(scope);
     c->partial = true;
     const auto mounts = mountTable();
-    guard.setScope(c->scope);
+    if (!previous)
+        guard.setScope(c->scope);
     // Only configured roots may start a chain, even if a damaged cache points elsewhere.
     for (const auto &root : c->scope.paths())
         if (hints.directories.contains(root) && !excluded(c->scope, root))
@@ -494,8 +557,15 @@ Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &
             continue;
         DirectoryEntries siblings(it.key());
         for (const auto &name : it.value()) {
+            if (cancel && cancel())
+                return {};
             if (name.isEmpty() || name.contains('/') || name.contains('\0'))
                 continue;
+            if (previous) {
+                const auto &parentPath = it.key();
+                if (previous->entries.findPath((parentPath == "/" ? parentPath : parentPath + '/') + name))
+                    continue; // Cache and scan results may overlap.
+            }
             readChild(*c, parent.get(), siblings, name, device, mounts, cancel, nullptr, false);
         }
         // Searching a previously promising directory also picks up offline additions and renames.
@@ -517,9 +587,26 @@ Snapshot verifyHints(const Scope &scope, const CacheHints &hints, IndexWatcher &
         }
         ::closedir(stream);
     }
+    if (!guard.error().isEmpty() || c->entries.isEmpty())
+        return {};
+    if (previous) {
+        // Only the UI may consume changes to an already visible preview. Merge
+        // immutable slices so adding new hits does not re-stat the earlier ones.
+        sortEntries(*c, cancel, NameStorage::Delta);
+        if (c->cancelled)
+            return {};
+        auto next = std::make_shared<Catalog>(*previous);
+        for (auto it = c->rootIds.cbegin(); it != c->rootIds.cend(); ++it)
+            next->rootIds.insert(it.key(), it.value());
+        for (auto it = c->directories.cbegin(); it != c->directories.cend(); ++it)
+            next->directories.insert(it.key(), it.value());
+        next->entries = previous->entries.updated({}, std::move(c->entries.building()), cancel, next->cancelled);
+        next->checked = QDateTime::currentDateTime();
+        return next->cancelled ? Snapshot{} : next;
+    }
     FileChanges changed;
     guard.drain(changed);
-    if (!changed.empty() || !guard.error().isEmpty() || c->entries.isEmpty())
+    if (!changed.empty())
         return {};
     c->available = true;
     summarize(*c);
@@ -557,9 +644,11 @@ void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &can
         batch.add(path, true);
     }
 }
-Snapshot reconcile(const Catalog &old, const Scope &scope, const FileChanges &changes, IndexWatcher &watcher,
-                   const Cancel &cancel) {
+Snapshot reconcile(const Catalog &old, const FileChanges &changes, IndexWatcher &watcher,
+                   QSet<QByteArray> &reusedDirectories, const Cancel &cancel, const Scope *newScope) {
     // A null result asks the caller to rebuild both the catalog and its watch set.
+    const auto &scope = newScope ? *newScope : old.scope;
+    const auto mounts = mountTable();
     QSet<QByteArray> replaced, branches = changes.subtrees;
     for (const auto &path : changes.paths) {
         if (old.hardLinks.contains(path))
@@ -567,14 +656,41 @@ Snapshot reconcile(const Catalog &old, const Scope &scope, const FileChanges &ch
         if (old.directories.contains(path))
             branches.insert(path);
     }
+    // A desktop service can repeatedly chmod or touch its cache directory.
+    // Keep the watches only after reopening the same accessible directory.
+    // A guarded ancestor may affect other roots and requires the full check.
+    if (!newScope && old.watchError.isEmpty() && !changes.directoryAttributes.isEmpty()) {
+        const auto roots = scope.paths();
+        for (const auto &path : changes.directoryAttributes) {
+            if (cancel && cancel())
+                return {};
+            if (old.failures.contains(path))
+                continue;
+            if (std::any_of(roots.cbegin(), roots.cend(), [&](const QByteArray &root) {
+                    return root != path && within(root, path);
+                }))
+                continue;
+            quint64 device;
+            Fd dir(openCatalogDirectory(old, path, mounts, device));
+            if (dir.get() >= 0) {
+                branches.remove(path);
+                reusedDirectories.insert(path);
+            }
+        }
+    }
+    watcher.forget(branches, newScope);
     QSet<QByteArray> metadata;
     for (const auto &path : changes.paths) {
         const auto parent = parentOf(path);
-        if (underChangedTree(parent, branches))
+        if (path == "/" || underChangedTree(parent, branches))
             continue;
         // A root or guarded ancestor outside the indexed tree has no row of its own.
         if (!old.rootIds.contains(parent) && !old.directories.contains(parent))
             continue;
+        if (reusedDirectories.contains(path)) {
+            metadata.insert(path);
+            continue;
+        }
         replaced.insert(path);
         if (old.directories.contains(parent))
             metadata.insert(parent);
@@ -601,7 +717,6 @@ Snapshot reconcile(const Catalog &old, const Scope &scope, const FileChanges &ch
         byParent[parentOf(path)].append(path);
     Catalog delta;
     delta.scope = scope;
-    const auto mounts = mountTable();
     for (const auto &root : scope.paths()) {
         if (underChangedTree(root, branches))
             scanRoot(delta, root, mounts, cancel, &watcher, nullptr, {});
