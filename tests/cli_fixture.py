@@ -40,3 +40,11 @@ with tempfile.TemporaryDirectory() as directory:
     assert output(["ext:pdf"]) == [os.path.join(root, names[1])]
     assert output(["excluded"]) == []
     assert output(["hidden"]) == []
+    os.mkdir(os.path.join(root, b"A/node_modules"))
+    dependency = os.path.join(root, b"A/node_modules/marker")
+    with open(dependency, "wb") as stream:
+        stream.write(b"test")
+    assert output(["marker"]) == []
+    with open(os.path.join(config, "slothfind.ini"), "a") as stream:
+        stream.write("disabledDefaultExclusions=@ByteArray(node_modules)\n")
+    assert output(["marker"]) == [dependency]

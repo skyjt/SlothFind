@@ -173,7 +173,7 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
                const ScanProgress &progress = {}) {
     const auto &base = siblings.parentPath();
     const bool hidden = name.startsWith('.');
-    if (hidden && !c.scope.allowsHiddenDirectory(base, name))
+    if (hidden && !c.scope.allowsDirectory(base, name))
         return;
     const QByteArray path = (base == "/" ? base : base + '/') + name;
     if (excluded(c.scope, path) || mounts.contains(path))
@@ -185,6 +185,9 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
         return;
     }
     if (quint64(st.st_dev) != device || (hidden && !S_ISDIR(st.st_mode)))
+        return;
+    // A regular file or a link named e.g. node_modules is still searchable.
+    if (!hidden && S_ISDIR(st.st_mode) && !c.scope.allowsDirectory(base, name))
         return;
     if (!S_ISDIR(st.st_mode) && st.st_nlink > 1)
         c.hardLinks.insert(path);
@@ -277,6 +280,11 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
 int openWatchPath(const QByteArray &path) {
     return walkPath(path, nullptr, nullptr);
 }
+QVector<QByteArray> defaultExclusions() {
+    static const QVector<QByteArray> rules{"~/.cache", ".git", "node_modules", "__pycache__",
+                                           ".venv", ".npm", ".snapshots"};
+    return rules;
+}
 QVector<QByteArray> Scope::paths() const {
     auto out = extraRoots;
     if (!root.isEmpty())
@@ -316,9 +324,20 @@ QByteArray Scope::rootFor(const QByteArray &path) const {
             best = other;
     return best;
 }
-bool Scope::allowsHiddenDirectory(const QByteArray &parent, const QByteArray &name) const {
-    return name != "." && name != ".." && !trashDirectory(name) &&
-           (skipHiddenRoots.isEmpty() || !skipHiddenRoots.contains(rootFor(parent)));
+bool Scope::allowsDirectory(const QByteArray &parent, const QByteArray &name) const {
+    // Apply defaults on descent only. An explicit root starts a new traversal,
+    // still subject to manual path exclusions and the filesystem checks.
+    if (name.startsWith('.')) {
+        if (name == "." || name == ".." || trashDirectory(name))
+            return false;
+        if (!skipHiddenRoots.isEmpty() && skipHiddenRoots.contains(rootFor(parent)))
+            return false;
+        if (name == ".cache")
+            return parent != QFile::encodeName(QDir::homePath()) ||
+                   disabledDefaultExclusions.contains("~/.cache");
+    }
+    static const auto rules = defaultExclusions();
+    return !rules.contains(name) || disabledDefaultExclusions.contains(name);
 }
 bool within(const QByteArray &p, const QByteArray &root) {
     return !root.isEmpty() && p.startsWith(root) &&
@@ -497,7 +516,7 @@ int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mount
         const auto parts = parent.mid(root == "/" ? 1 : root.size() + 1).split('/');
         auto path = root;
         for (const auto &part : parts) {
-            if (part.isEmpty() || (part.startsWith('.') && !c.scope.allowsHiddenDirectory(path, part)) ||
+            if (part.isEmpty() || !c.scope.allowsDirectory(path, part) ||
                 ::faccessat(dir.get(), ".", R_OK | X_OK, 0))
                 return -1;
             if (guard)
@@ -520,7 +539,8 @@ int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mount
 bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
     const auto path = e.path();
     const char *name = path.constData() + path.lastIndexOf('/') + 1;
-    if (!*name || (*name == '.' && (!e.directory() || !c.scope.allowsHiddenDirectory(e.rawParent(), name))) ||
+    if (!*name || (*name == '.' && !e.directory()) ||
+        (e.directory() && !c.scope.allowsDirectory(e.rawParent(), name)) ||
         excluded(c.scope, path) || mounts.contains(path))
         return false;
     quint64 device;

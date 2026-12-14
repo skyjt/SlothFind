@@ -24,9 +24,13 @@ class RootEditor final : public QWidget {
 
   private:
     void append(const QByteArray &path, bool selected, bool includeHidden = true);
+    void editDefaultExclusions();
+    void updateDefaultExclusionsButton();
     QTreeWidget *list_;
     QLineEdit *input_;
     QLabel *error_;
+    QPushButton *defaults_;
+    QVector<QByteArray> disabledDefaultExclusions_;
     bool firstRun_;
 };
 std::optional<Scope> chooseScope(QWidget *parent, const Scope &current);

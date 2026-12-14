@@ -23,5 +23,9 @@ inline void applySavedExclusions(Scope &scope, const QSettings &settings) {
     for (const auto &path : readPaths(settings.value("skipHiddenRoots")))
         if (roots.contains(path) && !scope.skipHiddenRoots.contains(path))
             scope.skipHiddenRoots.append(path);
+    const auto disabled = readPaths(settings.value("disabledDefaultExclusions"));
+    for (const auto &rule : defaultExclusions())
+        if (disabled.contains(rule) && !scope.disabledDefaultExclusions.contains(rule))
+            scope.disabledDefaultExclusions.append(rule);
 }
 } // namespace sf

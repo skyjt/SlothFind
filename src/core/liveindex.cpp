@@ -218,9 +218,9 @@ void IndexWatcher::drain(FileChanges &changes) {
             if (!it->contents || (hidden && !(event.mask & IN_ISDIR)))
                 continue;
             const bool changedName = event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO);
-            if (hidden && !scope_.allowsHiddenDirectory(it->base, name)) {
+            if ((event.mask & IN_ISDIR) && !scope_.allowsDirectory(it->base, name)) {
                 // Creating/removing a skipped directory changes its visible parent's identity.
-                // Reconcile just the parent row, without visiting or watching the hidden tree.
+                // Reconcile just the parent row, without visiting or watching the skipped tree.
                 if (changedName && it->base != "/" && !scope_.rootFor(parentOf(it->base)).isEmpty())
                     changes.add(path, false);
                 continue;
@@ -423,6 +423,10 @@ Snapshot LiveIndex::changeScope(const Scope &scope, FileChanges batch, const Can
     if (!snapshot_ || batch.rebuild || !watcher_->error().isEmpty())
         return refresh(cancel);
     const auto next = effectiveScope(scope);
+    // Names can match at any depth. Skipped directories have no index rows
+    // or watches to enumerate when the user enables them again.
+    if (snapshot_->scope.disabledDefaultExclusions != next.disabledDefaultExclusions)
+        return refresh(cancel);
     const auto diff = [&](const QVector<QByteArray> &a, const QVector<QByteArray> &b) {
         for (const auto &path : a)
             if (!b.contains(path))

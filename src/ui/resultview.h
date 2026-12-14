@@ -10,6 +10,8 @@ class ResultView final : public QTableView {
   public:
     explicit ResultView(QWidget *parent = nullptr);
     void reorderRows(ResultModel &model, QVector<int> rows);
+    static bool unchangedRows(const Catalog &old, const QVector<int> &oldRows, const Catalog &next,
+                              const QVector<int> &rows, const FileChanges &changes, const Cancel &cancel);
     static QVector<int> previousRows(const Catalog &old, const QVector<int> &oldRows, const Catalog &next,
                                      const QVector<int> &rows, const FileChanges &changes, const Cancel &cancel);
     void replaceLiveRows(ResultModel &model, Snapshot data, QVector<int> rows, const Search &order,

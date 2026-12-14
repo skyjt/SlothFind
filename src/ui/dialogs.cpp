@@ -8,6 +8,7 @@
 #include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QHash>
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
@@ -132,7 +133,8 @@ QCheckBox *toggleSwitch(const QString &label, bool enabled, const char *name) {
     box->setChecked(enabled);
     return box;
 }
-RootEditor::RootEditor(const Scope &current, bool firstRun) : firstRun_(firstRun) {
+RootEditor::RootEditor(const Scope &current, bool firstRun)
+    : disabledDefaultExclusions_(current.disabledDefaultExclusions), firstRun_(firstRun) {
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
     auto *row = new QHBoxLayout;
@@ -163,6 +165,16 @@ RootEditor::RootEditor(const Scope &current, bool firstRun) : firstRun_(firstRun
     list_->setTextElideMode(Qt::ElideMiddle);
     list_->setMinimumHeight(list_->fontMetrics().height() * 3 + 16);
     layout->addWidget(list_, 1);
+    auto *rules = new QHBoxLayout;
+    rules->addWidget(
+        plainLabel("不跟随软链接，不跨挂载点。\n请单独添加实际目录，如 /mnt/data。", "secondary"), 1);
+    defaults_ = new QPushButton;
+    defaults_->setObjectName("defaultExclusionsButton");
+    defaults_->setAutoDefault(false);
+    updateDefaultExclusionsButton();
+    connect(defaults_, &QPushButton::clicked, this, &RootEditor::editDefaultExclusions);
+    rules->addWidget(defaults_);
+    layout->addLayout(rules);
     for (const auto &path : current.paths())
         append(path, true, !current.skipHiddenRoots.contains(path));
     if (list_->topLevelItemCount())
@@ -214,6 +226,55 @@ RootEditor::RootEditor(const Scope &current, bool firstRun) : firstRun_(firstRun
         }
     });
 }
+void RootEditor::updateDefaultExclusionsButton() {
+    const auto keys = defaultExclusions();
+    int enabled = 0;
+    for (const auto &key : keys)
+        if (!disabledDefaultExclusions_.contains(key))
+            ++enabled;
+    defaults_->setText(QString("默认排除（%1/%2）…").arg(enabled).arg(keys.size()));
+}
+void RootEditor::editDefaultExclusions() {
+    QDialog dlg(window());
+    dlg.setObjectName("defaultExclusionsDialog");
+    dlg.setWindowTitle("默认排除");
+    dlg.resize(452, qMax(428, 14 * dlg.fontMetrics().height() + 144));
+    auto *outer = new QVBoxLayout(&dlg);
+    outer->setContentsMargins(18, 16, 18, 14);
+    auto *layout = scrollingDetails(outer);
+    dialogHeading(layout, "默认排除",
+                  "扫描时跳过勾选的子目录。~/.cache 只匹配当前用户主目录下的缓存，其他名称适用于任意层级。");
+    const QHash<QByteArray, QString> descriptions{
+        {"~/.cache", "应用缓存"}, {".git", "Git 仓库数据"}, {"node_modules", "Node.js 依赖"},
+        {"__pycache__", "Python 字节码缓存"}, {".venv", "Python 虚拟环境"},
+        {".npm", "npm 缓存"}, {".snapshots", "文件系统快照"}};
+    auto *form = facts(layout);
+    form->setVerticalSpacing(5);
+    QVector<QCheckBox *> choices;
+    for (const auto &key : defaultExclusions()) {
+        auto *box = new QCheckBox(QString::fromUtf8(key));
+        box->setObjectName("defaultExclusion");
+        box->setProperty("ruleKey", key);
+        box->setChecked(!disabledDefaultExclusions_.contains(key));
+        box->setAccessibleDescription(descriptions.value(key));
+        form->addRow(box, plainLabel(descriptions.value(key), "secondary"));
+        choices.append(box);
+    }
+    layout->addStretch();
+    layout->addWidget(plainLabel(
+        "要单独扫描某个目录，请把它加入「包含目录」。手动排除和隐藏目录开关仍然生效。", "note"));
+    auto *buttons = footer(dlg, outer, "确定");
+    auto *cancel = buttons->addButton(QDialogButtonBox::Cancel);
+    cancel->setIcon(QIcon());
+    cancel->setText("取消");
+    if (dlg.exec() != QDialog::Accepted)
+        return;
+    disabledDefaultExclusions_.clear();
+    for (auto *box : choices)
+        if (!box->isChecked())
+            disabledDefaultExclusions_.append(box->property("ruleKey").toByteArray());
+    updateDefaultExclusionsButton();
+}
 void RootEditor::append(const QByteArray &path, bool selected, bool includeHidden) {
     for (int i = 0; i < list_->topLevelItemCount(); ++i) {
         auto *item = list_->topLevelItem(i);
@@ -261,7 +322,7 @@ bool RootEditor::addPending() {
             input_->setFocus();
             return true;
         }
-        error_->setText("请选择可读的本地目录，路径不能经过符号链接。");
+        error_->setText("请选择可读的本地目录。路径中有软链接时，请改用实际路径。");
     }
     error_->show();
     input_->setFocus();
@@ -269,6 +330,7 @@ bool RootEditor::addPending() {
 }
 Scope RootEditor::scope() const {
     Scope result;
+    result.disabledDefaultExclusions = disabledDefaultExclusions_;
     QVector<QByteArray> paths;
     for (int i = 0; i < list_->topLevelItemCount(); ++i) {
         auto *item = list_->topLevelItem(i);
@@ -299,10 +361,9 @@ std::optional<Scope> chooseScope(QWidget *parent, const Scope &current) {
     auto *outer = new QVBoxLayout(&dlg);
     outer->setContentsMargins(18, 16, 18, 14);
     auto *layout = scrollingDetails(outer);
-    dialogHeading(layout, "选择查找范围", "只查子目录时，请取消勾选主目录。");
+    dialogHeading(layout, "选择查找范围", "仅在本机索引名称和属性。只查子目录时，请取消勾选主目录。");
     auto *editor = new RootEditor(current, true);
     layout->addWidget(editor, 1);
-    layout->addWidget(plainLabel("仅在本机索引名称和属性，跳过未选挂载点。", "note"));
     auto *buttons = footer(dlg, outer, "开始查找", false);
     auto *later = buttons->addButton(QDialogButtonBox::Cancel);
     later->setIcon(QIcon());

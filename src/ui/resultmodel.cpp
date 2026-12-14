@@ -3,6 +3,7 @@
 #include <QColor>
 #include <QDateTime>
 #include <QLocale>
+#include <QTableView>
 namespace sf {
 QString displaySize(qint64 bytes) {
     if (bytes < 0)
@@ -16,13 +17,46 @@ QString displaySize(qint64 bytes) {
     }
     return QString::number(value, 'f', unit ? 1 : 0) + ' ' + units[unit];
 }
+static QString displayTime(qint64 modified) {
+    const auto time = QDateTime::fromSecsSinceEpoch(modified);
+    // Qt's ISO formatter avoids interpreting a date pattern for every painted row.
+    auto stamp = time.toString(Qt::ISODate);
+    if (stamp.size() < 16)
+        return time.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+    stamp.truncate(16);
+    stamp[10] = ' ';
+    return stamp;
+}
 int ResultModel::rowCount(const QModelIndex &p) const {
     return p.isValid() ? 0 : rows_.size();
 }
+QPair<int, int> ResultModel::visibleRows() const {
+    // The desktop model belongs to its single table. Offscreen rows always
+    // read the latest snapshot and restrictions through data() and flags().
+    const auto *table = qobject_cast<QTableView *>(parent());
+    if (!table || table->model() != this)
+        return {0, rowCount()};
+    if (!table->isVisible() || table->viewport()->height() <= 0)
+        return {};
+    const int first = table->rowAt(0);
+    if (first < 0)
+        return {};
+    const int last = table->rowAt(table->viewport()->height() - 1);
+    return {first, last < 0 ? rowCount() : qMin(last + 1, rowCount())};
+}
+void ResultModel::refreshRow(int row) {
+    // Qt 5 repaints the full viewport for a multi-cell dataChanged range.
+    for (int column = 0; column < columnCount(); ++column) {
+        const auto cell = index(row, column);
+        emit dataChanged(cell, cell);
+    }
+}
 void ResultModel::withhold(const QSet<QByteArray> &paths) {
     withheld_.unite(paths);
-    if (rowCount())
-        emit dataChanged(index(0, 0), index(rowCount() - 1, columnCount() - 1));
+    const auto visible = visibleRows();
+    for (int row = visible.first; row < visible.second; ++row)
+        if (underChangedTree(data_->entries[rows_.at(row)].path(), paths))
+            refreshRow(row);
 }
 void ResultModel::replace(Snapshot d, QVector<int> rows) {
     beginResetModel();
@@ -31,6 +65,29 @@ void ResultModel::replace(Snapshot d, QVector<int> rows) {
     data_ = std::move(d);
     rows_ = std::move(rows);
     endResetModel();
+}
+void ResultModel::adopt(Snapshot data, QVector<int> rows) {
+    Q_ASSERT(rows.size() == rowCount());
+    QSet<QByteArray> restored;
+    if (data != data_)
+        restored.swap(withheld_);
+    const auto old = std::move(data_);
+    const auto oldRows = std::move(rows_);
+    data_ = std::move(data);
+    rows_ = std::move(rows);
+    const auto visible = visibleRows();
+    for (int row = visible.first; row < visible.second; ++row) {
+        const auto &before = old->entries[oldRows.at(row)];
+        const auto &after = data_->entries[rows_.at(row)];
+        if (!restored.isEmpty() && underChangedTree(after.path(), restored)) {
+            refreshRow(row);
+            continue;
+        }
+        if (before.size != after.size && displaySize(before.size) != displaySize(after.size))
+            emit dataChanged(index(row, 2), index(row, 2), {Qt::DisplayRole});
+        if (before.modified != after.modified && displayTime(before.modified) != displayTime(after.modified))
+            emit dataChanged(index(row, 3), index(row, 3), {Qt::DisplayRole});
+    }
 }
 void ResultModel::reorder(QVector<int> rows) {
     emit layoutAboutToBeChanged({}, VerticalSortHint);
@@ -98,16 +155,8 @@ QVariant ResultModel::data(const QModelIndex &idx, int role) const {
         return e.parent();
     case 2:
         return displaySize(e.size);
-    case 3: {
-        const auto time = QDateTime::fromSecsSinceEpoch(e.modified);
-        // Qt's ISO formatter avoids interpreting a date pattern for every painted row.
-        auto stamp = time.toString(Qt::ISODate);
-        if (stamp.size() < 16)
-            return time.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
-        stamp.truncate(16);
-        stamp[10] = ' ';
-        return stamp;
-    }
+    case 3:
+        return displayTime(e.modified);
     default:
         return {};
     }

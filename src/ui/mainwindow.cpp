@@ -174,6 +174,24 @@ bool changedDirectory(const FileChanges &changes, const Snapshot &snapshot) {
             return true;
     return false;
 }
+bool affectsPreview(const FileChanges &changes, const Snapshot &view, const QVector<int> &rows,
+                    const Search &order) {
+    if (changes.rebuild || changedDirectory(changes, view))
+        return true;
+    // Cache verification also checks siblings. Only matching files belong
+    // to the visible result. Directories and ancestors are checked above.
+    for (const auto &path : changes.paths) {
+        const int id = view->entries.indexOfPath(path);
+        if (id < 0)
+            continue;
+        const auto before = [&](int a, int b) {
+            return resultBefore(view->entries[a], view->entries[b], order);
+        };
+        if (rows.size() == view->entries.size() || std::binary_search(rows.begin(), rows.end(), id, before))
+            return true;
+    }
+    return false;
+}
 QIcon statusDot(const QColor &color) {
     QPixmap pix(20, 20);
     pix.setDevicePixelRatio(2);
@@ -262,7 +280,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     table_ = new ResultView;
     table_->setObjectName("resultView");
     table_->setAccessibleName("搜索结果");
-    model_ = new ResultModel(this);
+    model_ = new ResultModel(table_);
     table_->setModel(model_);
     connect(table_, &ResultView::dragFilesRequested, this, [this] { execute(Action::Drag); });
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -462,6 +480,18 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     previewTimer_.setSingleShot(true);
     previewTimer_.setInterval(35);
     connect(&previewTimer_, &QTimer::timeout, this, [this] { launchPreview(); });
+    // A partial catalog cannot prove a miss. Keep its guarded rows only for
+    // the first lookup, never for the entire duration of a slow disk scan.
+    previewExpiry_.setSingleShot(true);
+    previewExpiry_.setInterval(220);
+    connect(&previewExpiry_, &QTimer::timeout, this, [this] {
+        if (inputPending_ && previewGuard_) {
+            releasePreviewGuard();
+            snapshot_.reset();
+            model_->replace({}, {});
+            status();
+        }
+    });
     connect(&previewWorker_, &QFutureWatcher<std::shared_ptr<StartupPreview>>::finished, this, &MainWindow::previewFinished);
     connect(&cacheWriter_, &CacheWriter::opened, this,
             [this](quint64 epoch, bool usable, bool rotational, const QString &error) {
@@ -696,7 +726,8 @@ void MainWindow::useScope(Scope scope) {
     }
     applySavedExclusions(scope, settings_);
     if (scope.paths() == scope_.paths() && scope.excludes == scope_.excludes &&
-        scope.skipHiddenRoots == scope_.skipHiddenRoots)
+        scope.skipHiddenRoots == scope_.skipHiddenRoots &&
+        scope.disabledDefaultExclusions == scope_.disabledDefaultExclusions)
         return;
     scope_ = std::move(scope);
     rescope();
@@ -802,7 +833,7 @@ void MainWindow::clearResults() {
     selectionChanges_ = {};
     previousOrder_.reset();
     visibleGroups_ = {};
-    refreshRows_ = sortOnly_ = false;
+    refreshRows_ = sortOnly_ = inputPending_ = false;
     firstAction_ = FirstAction::None;
     error_.clear();
     message_->clear();
@@ -818,9 +849,19 @@ void MainWindow::clearIndexView() {
     clearResults();
 }
 void MainWindow::beginScan() {
-    startFullScan(false);
+    startFullScan(false, true);
 }
-void MainWindow::startFullScan(bool lostEvents) {
+void MainWindow::startFullScan(bool lostEvents, bool manual) {
+    // F5 on a healthy, unchanged scope can keep its current results under
+    // continuous observation. Never carry them across a scope change or lost events.
+    std::unique_ptr<IndexWatcher> guard;
+    if (manual && !scanRunning_ && !pending_ && index_ && notifier_ && isVisible() &&
+        model_->rowCount() && model_->shows(snapshot_) && !snapshot_->partial &&
+        !snapshot_->skipped && snapshot_->watchError.isEmpty() && withheld_.isEmpty()) {
+        index_->drain(changes_);
+        if (changes_.empty())
+            guard = index_->takeWatcher();
+    }
     lostEvents_ = lostEvents;
     ++scanSeq_;
     stopPreview();
@@ -837,7 +878,12 @@ void MainWindow::startFullScan(bool lostEvents) {
     retryDelay_ = 15000;
     changes_ = {};
     index_.reset();
-    clearIndexView();
+    if (guard) {
+        invalidateAction();
+        watchPreview(std::move(guard));
+    } else {
+        clearIndexView();
+    }
     if (!scope_.root.isEmpty() && !scanRunning_)
         launchScan();
     emit snapshotChanged();
@@ -858,7 +904,7 @@ void MainWindow::launchScan(bool live, bool changeScope) {
     auto gate = scanGate_;
     gate->hidden.store(!isVisible() || isMinimized());
     const auto scope = scope_;
-    if (!live)
+    if (!live && !previewGuard_)
         requestScanPreview();
     scanWorker_.setFuture(QtConcurrent::run([this, index, gate, batch, live, changeScope, scope] {
         const auto cancel = [gate] { return gate->checkpoint(); };
@@ -967,6 +1013,10 @@ void MainWindow::toggleScanPause() {
         // Discard in-flight work, keeping the guarded rows on screen. Sampling
         // starts in a new generation on resume so a queued batch can't be lost.
         cancelPreviewRequest();
+        if (inputPending_ && previewGuard_) {
+            releasePreviewGuard();
+            clearIndexView();
+        }
     } else if (isVisible() && hasSearch()) {
         if (previewGuard_)
             requestScanPreview();
@@ -1048,7 +1098,9 @@ void MainWindow::scanFinished() {
     if (hadPreview && !snapshot_->watchError.isEmpty())
         retryTimer_.start(250);
     emit snapshotChanged();
-    if (!hasSearch()) {
+    if (!hasSearch() || !snapshot_->available) {
+        if (!snapshot_->available)
+            clearResults();
         status();
         return;
     }
@@ -1066,6 +1118,17 @@ void MainWindow::cancelPreviewRequest() {
 }
 void MainWindow::stopPreview() {
     cancelPreviewRequest();
+    releasePreviewGuard();
+}
+void MainWindow::watchPreview(std::shared_ptr<IndexWatcher> guard) {
+    releasePreviewGuard();
+    previewGuard_ = std::move(guard);
+    previewNotifier_ = new QSocketNotifier(previewGuard_->descriptor(), QSocketNotifier::Read, this);
+    connect(previewNotifier_, &QSocketNotifier::activated, this, &MainWindow::invalidatePreview);
+}
+void MainWindow::releasePreviewGuard() {
+    previewExpiry_.stop();
+    previewChanges_ = {};
     if (previewNotifier_) {
         previewNotifier_->setEnabled(false);
         previewNotifier_->deleteLater();
@@ -1074,6 +1137,8 @@ void MainWindow::stopPreview() {
     previewGuard_.reset();
 }
 void MainWindow::requestScanPreview() {
+    if (previewGuard_ && !snapshot_->partial && !inputPending_)
+        return;
     if (scanGate_ && scanning() && isVisible() && !paused_ && !previewRunning_ && hasSearch()) {
         auto spec = spec_;
         spec.today = clock_().date();
@@ -1083,7 +1148,7 @@ void MainWindow::requestScanPreview() {
 void MainWindow::launchPreview(CacheHints hints) {
     if (previewRunning_ || !scanning() || !isVisible() || paused_ || !hasSearch())
         return;
-    if (hints.names.isEmpty() && (!hasCache_ || previewGuard_)) {
+    if (hints.names.isEmpty() && (!hasCache_ || (previewGuard_ && !inputPending_))) {
         requestScanPreview();
         return;
     }
@@ -1094,9 +1159,12 @@ void MainWindow::launchPreview(CacheHints hints) {
     const auto scope = scope_;
     auto spec = spec_;
     spec.today = clock_().date();
-    const auto guard = previewGuard_;
-    const auto previous = guard ? snapshot_ : Snapshot{};
-    const auto rows = guard ? model_->rows() : QVector<int>{};
+    // A different query starts its own watches. Until it is ready the old
+    // guard still revokes inaccessible rows, but cannot seed the new query.
+    previewChanges_ = {};
+    const auto guard = inputPending_ ? std::shared_ptr<IndexWatcher>() : previewGuard_;
+    const auto previous = model_->snapshot();
+    const auto rows = model_->rows();
     previewWorker_.setFuture(QtConcurrent::run([scope, spec, stop, hints, guard, previous, rows]() mutable {
         const auto cancel = [stop] { return stop->load(); };
         auto out = std::make_shared<StartupPreview>();
@@ -1107,12 +1175,16 @@ void MainWindow::launchPreview(CacheHints hints) {
             return out;
         out->guard = guard ? guard : std::make_shared<IndexWatcher>();
         out->view = verifyHints(scope, hints, *out->guard, cancel,
-                                cached && !spec.text.isEmpty() ? 512 : 0, previous);
+                                cached && !spec.text.isEmpty() ? 512 : 0, guard ? previous : Snapshot{});
         if (out->view) {
             out->result = search(*out->view, spec, cancel);
-            if (previous && !cancel())
-                out->previousRows = ResultView::previousRows(*previous, rows, *out->view,
-                                                              out->result.rows, {}, cancel);
+            if (previous && !cancel()) {
+                out->unchanged = ResultView::unchangedRows(*previous, rows, *out->view,
+                                                           out->result.rows, {}, cancel);
+                if (guard && !out->unchanged && !cancel())
+                    out->previousRows = ResultView::previousRows(*previous, rows, *out->view,
+                                                                  out->result.rows, {}, cancel);
+            }
         }
         return out;
     }));
@@ -1133,10 +1205,14 @@ void MainWindow::previewFinished() {
         requestScanPreview();
         return;
     }
-    if (previewGuard_) {
+    if (preview.guard == previewGuard_) {
         invalidatePreview();
         if (!previewGuard_)
             return;
+        if (affectsPreview(previewChanges_, preview.view, preview.result.rows, spec_)) {
+            requestScanPreview();
+            return;
+        }
         refreshRows_ = true;
     } else {
         FileChanges dirty;
@@ -1145,14 +1221,12 @@ void MainWindow::previewFinished() {
             requestScanPreview();
             return;
         }
-        previewGuard_ = std::move(preview.guard);
-        previewNotifier_ = new QSocketNotifier(previewGuard_->descriptor(), QSocketNotifier::Read, this);
-        connect(previewNotifier_, &QSocketNotifier::activated, this, &MainWindow::invalidatePreview);
+        watchPreview(std::move(preview.guard));
         refreshRows_ = false;
     }
     snapshot_ = std::move(preview.view);
     sortOnly_ = false;
-    displayQuery(std::move(preview.result), preview.previousRows);
+    displayQuery(std::move(preview.result), preview.previousRows, {}, preview.unchanged && model_->snapshot());
     requestScanPreview();
     emit snapshotChanged();
 }
@@ -1162,6 +1236,14 @@ void MainWindow::invalidatePreview() {
         return;
     previewGuard_->drain(dirty);
     if (dirty.empty())
+        return;
+    // A sibling may change while a worker is adding new guarded hits.
+    // Check its batch too, without tearing down unaffected visible results.
+    previewChanges_.merge(dirty);
+    auto order = spec_;
+    order.order = visibleField_;
+    order.descending = visibleDescending_;
+    if (!affectsPreview(dirty, snapshot_, model_->rows(), order))
         return;
     stopPreview();
     clearIndexView();
@@ -1184,10 +1266,14 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
     if (scanning()) {
         if (scanGate_ && isVisible() && !indexChanged)
             scanGate_->interaction.store(true);
-        const bool hadPreview = bool(previewGuard_);
-        stopPreview();
-        if (hadPreview)
+        cancelPreviewRequest();
+        if (previewGuard_ && paused_) {
+            releasePreviewGuard();
             clearIndexView();
+        } else if (previewGuard_ && !previewExpiry_.isActive()) {
+            previewExpiry_.start();
+        }
+        inputPending_ = true;
         if (isVisible()) {
             // A rare or absent term can read the whole on-disk candidate table.
             // Coalesce typing during startup only. Ready searches use queryTimer_.
@@ -1197,8 +1283,12 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
                 requestScanPreview();
         }
     }
-    sortOnly_ = sortOnly && withheld_.isEmpty() && error_.isEmpty() && model_->shows(snapshot_);
-    refreshRows_ = (indexChanged || (sortOnly && !sortOnly_)) && isVisible() && bool(model_->snapshot());
+    if (!indexChanged && !sortOnly)
+        inputPending_ = true;
+    sortOnly_ = sortOnly && !inputPending_ && !scanning() && withheld_.isEmpty() &&
+                error_.isEmpty() && model_->shows(snapshot_);
+    refreshRows_ = !inputPending_ && (indexChanged || (sortOnly && !sortOnly_)) &&
+                   isVisible() && bool(model_->snapshot());
     ++querySeq_;
     if (!indexChanged)
         invalidateAction();
@@ -1209,8 +1299,6 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
     if (!sortOnly_) {
         previousOrder_.reset();
         visibleGroups_ = {};
-        if (!refreshRows_)
-            model_->replace({}, {});
     }
     if (!refreshRows_) {
         error_.clear();
@@ -1221,11 +1309,11 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
         retryReveal_->hide();
     }
     status();
-    if (snapshot_ && isVisible())
+    if (snapshot_ && !scanning() && isVisible())
         queryTimer_.start();
 }
 void MainWindow::launchQuery() {
-    if (!snapshot_ || queryRunning_ || !pending_)
+    if (!snapshot_ || scanning() || queryRunning_ || !pending_)
         return;
     if (sortOnly_ && spec_.order == visibleField_ && spec_.descending == visibleDescending_) {
         pending_ = false;
@@ -1251,13 +1339,14 @@ void MainWindow::launchQuery() {
     const bool reorder = sortOnly_;
     const bool reverse = reorder && visibleField_ == spec.order;
     const auto groups = reverse ? visibleGroups_ : SortGroups{};
-    const auto previousView = refreshRows_ ? model_->snapshot() : Snapshot{};
+    const auto previousView = reorder ? Snapshot{} : model_->snapshot();
+    const bool preserveSelection = refreshRows_;
     const auto changes = selectionChanges_;
     const auto withheld = withheld_;
     auto rows = reorder || previousView ? model_->rows() : QVector<int>{};
     // Ordinary file notifications must not bring back the startup activity bar.
     SearchProgress report;
-    if (!previousView || previousView->partial) {
+    if (!preserveSelection || !previousView || previousView->partial) {
         queryProgress_ = std::make_shared<QueryProgress>();
         auto task = queryProgress_;
         task->started.start();
@@ -1274,7 +1363,7 @@ void MainWindow::launchQuery() {
         updateProgress();
     }
     queryWorker_.setFuture(QtConcurrent::run([data, spec, stop, reorder, reverse, groups, rows,
-                                              previousView, changes, withheld, report]() mutable {
+                                              previousView, preserveSelection, changes, withheld, report]() mutable {
         const auto cancelled = [stop] { return stop->load(); };
         auto desktop = std::make_shared<DesktopResult>();
         auto &result = desktop->query;
@@ -1294,8 +1383,11 @@ void MainWindow::launchQuery() {
                 result.rows.resize(kept);
             }
             if (previousView && !result.cancelled) {
-                desktop->previousRows = ResultView::previousRows(*previousView, rows, *data,
-                                                                result.rows, changes, cancelled);
+                desktop->unchanged = ResultView::unchangedRows(*previousView, rows, *data,
+                                                              result.rows, changes, cancelled);
+                if (!desktop->unchanged && preserveSelection && !cancelled())
+                    desktop->previousRows = ResultView::previousRows(*previousView, rows, *data,
+                                                                    result.rows, changes, cancelled);
                 if (!desktop->previousRows.isEmpty())
                     releaseIndexScratch(desktop->previousRows.size());
             }
@@ -1334,11 +1426,12 @@ void MainWindow::queryFinished() {
     }
     if (!snapshot_ || result.query.cancelled)
         return;
-    displayQuery(std::move(result.query), result.previousRows, std::move(result.groups));
+    displayQuery(std::move(result.query), result.previousRows, std::move(result.groups), result.unchanged);
 }
-void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRows, SortGroups groups) {
+void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRows, SortGroups groups,
+                              bool unchanged) {
     visibleGroups_ = std::move(groups);
-    pending_ = false;
+    pending_ = inputPending_ = false;
     error_ = result.error.isEmpty() ? QString() : errorMessage(result);
     if (sortOnly_) {
         previousOrder_ = SortedRows{visibleField_, visibleDescending_, model_->rows()};
@@ -1351,7 +1444,9 @@ void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRo
             table_->scrollTo(anchor, QAbstractItemView::PositionAtTop);
     } else {
         table_->setHighlights(result);
-        if (refreshRows_) {
+        if (unchanged) {
+            model_->adopt(snapshot_, std::move(result.rows));
+        } else if (refreshRows_) {
             // Restoring the same selection after a live update is not a new user action.
             QScopedValueRollback<bool> restoring(restoringSelection_, true);
             table_->replaceLiveRows(*model_, snapshot_, std::move(result.rows), spec_, selectionChanges_, previousRows);
@@ -1480,7 +1575,7 @@ void MainWindow::status() {
         count = "等待搜索";
     else if (scanning())
         count = "正在查找…";
-    else if (pending_ && !refreshRows_ && !sortOnly_)
+    else if (pending_ && !model_->snapshot() && !sortOnly_)
         count = "正在查找…";
     else if (snapshot_ && (snapshot_->skipped || !snapshot_->watchError.isEmpty()) &&
              !model_->rowCount() && error_.isEmpty())
@@ -1507,7 +1602,7 @@ void MainWindow::status() {
         coverage_->setProperty("dot", color);
     }
     updateProgress();
-    const bool empty = model_->rowCount() == 0 && (!pending_ || refreshRows_ || scanRunning_);
+    const bool empty = model_->rowCount() == 0 && (!pending_ || model_->snapshot() || scanRunning_);
     emptyState_->setVisible(empty);
     updateSearchFrame();
     if (!empty)
@@ -1637,24 +1732,30 @@ void MainWindow::applyOptions(const Preferences &next, Scope scope, bool resetWi
     if (resetWidths)
         static_cast<ResultHeader *>(table_->horizontalHeader())->resetWidths();
     if (scope.paths() != scope_.paths() || scope.excludes != scope_.excludes ||
-        scope.skipHiddenRoots != scope_.skipHiddenRoots) {
+        scope.skipHiddenRoots != scope_.skipHiddenRoots ||
+        scope.disabledDefaultExclusions != scope_.disabledDefaultExclusions) {
         setPersistentScope(std::move(scope));
     }
     settings_.sync();
 }
 void MainWindow::setPersistentScope(Scope scope) {
+    const bool defaultsChanged = scope.disabledDefaultExclusions != scope_.disabledDefaultExclusions;
     scope_ = std::move(scope);
     settings_.setValue("root", scope_.root);
     settings_.setValue("extraRoots", storedPaths(scope_.extraRoots));
     settings_.setValue("excludedPaths", storedPaths(scope_.excludes));
     settings_.setValue("skipHiddenRoots", storedPaths(scope_.skipHiddenRoots));
+    settings_.setValue("disabledDefaultExclusions", storedPaths(scope_.disabledDefaultExclusions));
     settings_.sync();
     askedRoot_ = true;
-    rescope();
+    if (defaultsChanged)
+        startFullScan(false); // Name rules apply at every depth, so show full scan progress.
+    else
+        rescope();
 }
 void MainWindow::rescope() {
     if (scanRunning_ || !index_ || !snapshot_ || scope_.root.isEmpty()) {
-        beginScan();
+        startFullScan(false);
         return;
     }
     // Revoke the old view synchronously. Only the worker retains it to reuse still-indexed paths.
@@ -1709,7 +1810,7 @@ void MainWindow::invalidateChangedAction(const FileChanges &changes) {
 }
 void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
     const auto data = model_->snapshot();
-    if (!data || (!model_->shows(snapshot_) && !refreshRows_))
+    if (inputPending_ || !data || (!model_->shows(snapshot_) && !refreshRows_))
         return;
     SelectedRows selected;
     int count = 0;
@@ -1876,6 +1977,8 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
     }));
 }
 void MainWindow::contextMenu(const QPoint &p) {
+    if (inputPending_)
+        return;
     const auto idx = table_->indexAt(p);
     if (idx.isValid() && !(idx.flags() & Qt::ItemIsEnabled))
         return;

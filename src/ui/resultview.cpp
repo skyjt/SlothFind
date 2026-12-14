@@ -196,7 +196,7 @@ void ResultView::setHighlights(const QueryResult &r) {
         return;
     exact_ = r.exactLiterals;
     folded_ = r.literals;
-    viewport()->update();
+    viewport()->update(columnViewportPosition(0), 0, columnWidth(0), viewport()->height());
 }
 void ResultView::hoverRow(int row) {
     if (row == hover_)
@@ -330,6 +330,20 @@ void ResultView::reorderRows(ResultModel &model, QVector<int> rows) {
     else
         restored = collectRanges(model, [&](int i) { return selected.testBit(model.entryIndex(i)); });
     selectionModel()->select(restored, QItemSelectionModel::ClearAndSelect);
+}
+
+bool ResultView::unchangedRows(const Catalog &old, const QVector<int> &oldRows, const Catalog &next,
+                               const QVector<int> &rows, const FileChanges &changes, const Cancel &cancel) {
+    // Catalog offsets can shift even when the same files are still in the same order.
+    if (oldRows.size() != rows.size())
+        return false;
+    for (int row = 0; row < rows.size(); ++row) {
+        if (!(row % 2048) && cancel && cancel())
+            return false;
+        if (!sameSelectionTarget(old.entries[oldRows.at(row)], next.entries[rows.at(row)], changes))
+            return false;
+    }
+    return true;
 }
 
 QVector<int> ResultView::previousRows(const Catalog &old, const QVector<int> &oldRows, const Catalog &next,

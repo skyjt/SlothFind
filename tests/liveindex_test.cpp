@@ -96,6 +96,56 @@ class LiveIndexTest : public QObject {
         changeScope();
         QVERIFY(view->entries.findPath(inner + "/new"));
     }
+    void defaultExclusionsTrackRenamesAndScopeChanges() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path()), project = root + "/project";
+        const auto modules = project + "/node_modules", visible = project + "/public";
+        QVERIFY(!::mkdir(project, 0700));
+        sf::Scope scope{root, {}};
+        sf::LiveIndex index(scope);
+        auto view = index.refresh();
+        auto update = [&] {
+            sf::FileChanges changes;
+            index.drain(changes);
+            QVERIFY(!changes.empty());
+            view = index.update(changes);
+            QVERIFY(!index.lastWasFull());
+            compareToDisk(view, scope);
+        };
+        QVERIFY(!::mkdir(modules, 0700) && put(modules + "/first"));
+        update(); // Only the enclosing project's metadata changes.
+        QVERIFY(!view->entries.findPath(modules));
+        sf::FileChanges ignored;
+        QVERIFY(put(modules + "/second"));
+        index.drain(ignored);
+        QVERIFY(ignored.empty());
+        QVERIFY(!::rename(modules, visible));
+        update();
+        QVERIFY(view->entries.findPath(visible + "/first"));
+        QVERIFY(!::rename(visible, modules));
+        update();
+        QVERIFY(!view->entries.findPath(modules + "/first"));
+        scope.disabledDefaultExclusions = {"node_modules"};
+        view = index.changeScope(scope);
+        QVERIFY(view->entries.findPath(modules + "/second"));
+        QVERIFY(put(modules + "/third"));
+        update();
+        scope.disabledDefaultExclusions.clear();
+        view = index.changeScope(scope);
+        QVERIFY(!view->entries.findPath(modules + "/third"));
+        QVERIFY(put(modules + "/fourth"));
+        index.drain(ignored);
+        QVERIFY(ignored.empty());
+        scope.extraRoots = {modules};
+        view = index.changeScope(scope);
+        QVERIFY(view->entries.findPath(modules + "/fourth"));
+        QVERIFY(put(modules + "/fifth"));
+        update();
+        scope.extraRoots.clear();
+        view = index.changeScope(scope);
+        QVERIFY(!view->entries.findPath(modules + "/fifth"));
+        compareToDisk(view, scope);
+    }
     void scopedChangesLeaveOtherRootsAlone() {
         QTemporaryDir tmp;
         const auto home = QFile::encodeName(tmp.path());

@@ -60,6 +60,24 @@ class CacheTest : public QObject {
         QVERIFY(cache.open(tree.scope));
         QCOMPARE(cache.generation(), qint64(0));
     }
+    void reenabledExclusionsInvalidateCacheAndOldHints() {
+        Tree tree;
+        const auto modules = tree.root + "/node_modules", sub = modules + "/pkg";
+        QVERIFY(!::mkdir(modules, 0700) && !::mkdir(sub, 0700) && put(sub + "/report"));
+        tree.scope.disabledDefaultExclusions = {"node_modules", ".git"};
+        sf::IndexCache cache(tree.dir);
+        QVERIFY(cache.open(tree.scope) && cache.store(*sf::scan(tree.scope), all()));
+        const auto hints = tree.hints();
+        QCOMPARE(hints.names.value(sub), QVector<QByteArray>{"report"});
+        tree.scope.disabledDefaultExclusions = {".git", "node_modules"};
+        QCOMPARE(tree.hints().names, hints.names);
+        tree.scope.disabledDefaultExclusions = {".git"};
+        QVERIFY(tree.hints().names.isEmpty());
+        sf::IndexWatcher guard;
+        QVERIFY(!sf::verifyHints(tree.scope, hints, guard));
+        QVERIFY(cache.open(tree.scope));
+        QCOMPARE(cache.generation(), qint64(0));
+    }
     void fullStoreKeepsRootsAndEmptyDirectories() {
         Tree tree;
         const auto other = tree.base + "/other";

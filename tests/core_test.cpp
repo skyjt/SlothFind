@@ -248,6 +248,61 @@ class CoreTest : public QObject {
         QVERIFY(!excluded->entries.findPath(hidden + "/报告"));
         QVERIFY(!sf::scan({root + "/.Trash-1000", {}})->available);
     }
+    void defaultExclusionsOnlyMatchDirectoriesAndCanBeOverridden() {
+        QTemporaryDir dir;
+        const auto base = QFile::encodeName(dir.path());
+        const auto project = base + "/project";
+        QVERIFY(!::mkdir(project, 0700));
+        const QVector<QByteArray> names{".git", "node_modules", "__pycache__", ".venv", ".npm", ".snapshots"};
+        QCOMPARE(sf::defaultExclusions(), QVector<QByteArray>{"~/.cache"} + names);
+        for (const auto &name : names) {
+            const auto path = project + '/' + name;
+            QVERIFY(!::mkdir(path, 0700));
+            QFile marker(QFile::decodeName(path + "/marker"));
+            QVERIFY(marker.open(QIODevice::WriteOnly));
+        }
+        QVERIFY(!::mkdir(project + "/.cache", 0700));
+        QVERIFY(!::mkdir(project + "/node_modules-old", 0700));
+        QFile regular(dir.filePath("node_modules"));
+        QVERIFY(regular.open(QIODevice::WriteOnly));
+        regular.close();
+        sf::Scope scope{base, {}};
+        const auto initial = sf::scan(scope);
+        QCOMPARE(initial->skipped, 0);
+        QVERIFY(initial->entries.findPath(base + "/node_modules"));
+        QVERIFY(initial->entries.findPath(project + "/node_modules-old"));
+        QVERIFY(initial->entries.findPath(project + "/.cache"));
+        for (const auto &name : names) {
+            const auto path = project + '/' + name;
+            QVERIFY(!initial->entries.findPath(path));
+            QVERIFY(!initial->directories.contains(path));
+            QVERIFY(!initial->entries.findPath(path + "/marker"));
+        }
+        const auto git = project + "/.git", modules = project + "/node_modules";
+        scope.disabledDefaultExclusions = {".git"};
+        const auto enabled = sf::scan(scope);
+        QVERIFY(enabled->entries.findPath(git + "/marker"));
+        QVERIFY(!enabled->entries.findPath(modules + "/marker"));
+        scope.skipHiddenRoots = {base};
+        scope.extraRoots = {modules};
+        const auto explicitRoot = sf::scan(scope);
+        QVERIFY(!explicitRoot->entries.findPath(git));
+        QVERIFY(explicitRoot->entries.findPath(modules + "/marker"));
+        for (const auto &entry : explicitRoot->entries)
+            QVERIFY(sf::currentEntry(*explicitRoot, entry));
+        scope.excludes = {modules};
+        QVERIFY(!sf::scan(scope)->rootIds.contains(modules));
+    }
+    void cacheExclusionOnlyMatchesTheHomeDirectory() {
+        const auto home = QFile::encodeName(QDir::homePath());
+        sf::Scope scope{home, {}};
+        QVERIFY(!scope.allowsDirectory(home, ".cache"));
+        QVERIFY(scope.allowsDirectory(home + "/project", ".cache"));
+        scope.disabledDefaultExclusions = {"~/.cache"};
+        QVERIFY(scope.allowsDirectory(home, ".cache"));
+        scope.skipHiddenRoots = {home};
+        QVERIFY(!scope.allowsDirectory(home, ".cache"));
+    }
     void startupPrioritizesUserFoldersWithoutChangingResults() {
         QTemporaryDir home, config;
         const auto base = QFile::encodeName(home.path());

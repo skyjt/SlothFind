@@ -28,6 +28,8 @@ class ResultModel : public QAbstractTableModel {
             emit dataChanged(index(0, 0), index(rowCount() - 1, 0), {Qt::DecorationRole});
     }
     void replace(Snapshot data, QVector<int> rows);
+    // The worker verified the same selection targets in the same order.
+    void adopt(Snapshot data, QVector<int> rows);
     void showSort(int column, bool descending);
     void reorder(QVector<int> rows);
     Snapshot snapshot() const { return data_; }
@@ -42,6 +44,8 @@ class ResultModel : public QAbstractTableModel {
     }
 
   private:
+    QPair<int, int> visibleRows() const;
+    void refreshRow(int row);
     bool dark_ = false;
     int sortColumn_ = 0;
     bool descending_ = false;

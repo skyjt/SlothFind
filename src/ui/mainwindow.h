@@ -28,6 +28,7 @@ struct StartupPreview {
     std::shared_ptr<IndexWatcher> guard;
     QueryResult result;
     QVector<int> previousRows;
+    bool unchanged = false;
 };
 class MainWindow : public QMainWindow {
     Q_OBJECT
@@ -48,7 +49,7 @@ class MainWindow : public QMainWindow {
     void applyOptions(const Preferences &next, Scope scope, bool resetWidths);
     void beginScan();
     bool scanning() const {
-        return scanRunning_ && (!liveUpdate_ || !snapshot_ || snapshot_->partial) &&
+        return scanRunning_ && (!liveUpdate_ || !snapshot_ || previewGuard_) &&
                scanning_ == scanSeq_ && !scope_.root.isEmpty();
     }
     bool scanPaused() const {
@@ -84,18 +85,21 @@ class MainWindow : public QMainWindow {
     void clearResults();
     void clearIndexView();
     void withholdDirectories(const FileChanges &changes);
-    void startFullScan(bool lostEvents);
+    void startFullScan(bool lostEvents, bool manual = false);
     void requestQuery(bool sortOnly = false, bool indexChanged = false);
     void launchQuery();
     void launchPreview(CacheHints hints = {});
     void requestScanPreview();
     void cancelPreviewRequest();
+    void watchPreview(std::shared_ptr<IndexWatcher> guard);
+    void releasePreviewGuard();
     void stopPreview();
     void previewFinished();
     void invalidatePreview();
     void scanFinished();
     void queryFinished();
-    void displayQuery(QueryResult result, const QVector<int> &previousRows = {}, SortGroups groups = {});
+    void displayQuery(QueryResult result, const QVector<int> &previousRows = {}, SortGroups groups = {},
+                      bool unchanged = false);
     void status();
     void updateProgress();
     void showCoverage();
@@ -134,6 +138,7 @@ class MainWindow : public QMainWindow {
         QueryResult query;
         QVector<int> previousRows;
         SortGroups groups;
+        bool unchanged = false;
     };
     QFutureWatcher<std::shared_ptr<DesktopResult>> queryWorker_;
     std::shared_ptr<ScanGate> scanGate_;
@@ -143,7 +148,8 @@ class MainWindow : public QMainWindow {
     std::shared_ptr<std::atomic_bool> previewStop_;
     std::shared_ptr<IndexWatcher> previewGuard_;
     QSocketNotifier *previewNotifier_ = nullptr;
-    QTimer previewTimer_;
+    QTimer previewTimer_, previewExpiry_;
+    FileChanges previewChanges_;
     quint64 previewSeq_ = 0, previewRunningSeq_ = 0;
     bool hasCache_ = false, rotationalCache_ = false, previewRunning_ = false;
     std::shared_ptr<QueryProgress> queryProgress_;
@@ -153,7 +159,7 @@ class MainWindow : public QMainWindow {
     FileChanges changes_, scanBatch_, selectionChanges_, cacheChanges_;
     QSocketNotifier *notifier_ = nullptr;
     QTimer changeTimer_, retryTimer_;
-    bool liveUpdate_ = false, refreshRows_ = false;
+    bool liveUpdate_ = false, refreshRows_ = false, inputPending_ = false;
     int retryDelay_ = 15000;
     std::shared_ptr<std::atomic_bool> queryStop_;
     std::shared_ptr<std::atomic_bool> actionStop_;

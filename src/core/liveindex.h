@@ -70,6 +70,8 @@ class LiveIndex {
     Snapshot changeScope(const Scope &scope, FileChanges batch = {}, const Cancel &cancel = {});
     void drain(FileChanges &changes);
     bool lastWasFull() const { return lastFull_; }
+    // Retire this index but keep guarding its displayed rows during a manual rescan.
+    std::unique_ptr<IndexWatcher> takeWatcher() { return std::move(watcher_); }
     const QSet<QByteArray> &reusedDirectories() const { return reusedDirectories_; }
     int descriptor() const { return watcher_ ? watcher_->descriptor() : -1; }
 

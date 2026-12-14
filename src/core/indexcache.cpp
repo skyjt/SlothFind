@@ -337,6 +337,12 @@ QByteArray scopeDigest(const Scope &scope) {
         hash.addData("\0x", 2);
         hash.addData(path);
     }
+    for (const auto &rule : defaultExclusions()) {
+        if (effective.disabledDefaultExclusions.contains(rule))
+            continue;
+        hash.addData("\0d", 2);
+        hash.addData(rule == "~/.cache" ? QFile::encodeName(QDir::home().filePath(".cache")) : rule);
+    }
     return hash.result();
 }
 IndexCache::IndexCache(QByteArray directory) : directory_(std::move(directory)) {}

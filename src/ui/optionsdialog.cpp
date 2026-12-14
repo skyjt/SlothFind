@@ -176,7 +176,8 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     : QDialog(parent) {
     setObjectName("optionsDialog");
     setWindowTitle("选项");
-    resize(760, 485);
+    // Leave room for the two lines about mount points next to the exclusion rules.
+    resize(760, 485 + 2 * fontMetrics().height());
     fitDesktop(this);
     auto *outer = new QVBoxLayout(this);
     outer->setContentsMargins(0, 0, 0, 0);
