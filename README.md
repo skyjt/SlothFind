@@ -6,7 +6,7 @@
 
 在统信 UOS 上搜索本地文件和文件夹。输入几个关键词，按 **Ctrl+Enter** 定位到原目录。
 
-**[下载 1.0 Beta 8 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.8/SlothFind-1.0.0-beta.8-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.8) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA8.md)
+**[下载 1.0 Beta 9 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.9/SlothFind-1.0.0-beta.9-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.9) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA9.md)
 
 </div>
 
@@ -17,9 +17,9 @@
 
 遇到同名文件，看「父目录」就能分清。点击表头可以排序，再点一次反向。
 
-**Beta 8 在窗口底部显示搜索进度。** 扫描时可以同时看到已找到的结果数、已读取的项目数和当前子目录。较慢的查询在逐项匹配时显示百分比，完成后自动收起进度条。
+**Beta 9 减少了搜索时的闪烁。** 连续输入时，新结果就绪后直接切换。后台有无关文件变化时，结果列表保留原来的选择和滚动位置。
 
-启动后就可以搜索。扫描主目录时，桌面、文档、下载等常用位置优先，主目录下的 `.cache` 最后处理。已核验的匹配项先显示，后续结果分批补齐，仍然有效的选择会保留。
+启动后就可以搜索。扫描主目录时，桌面、文档、下载等常用位置优先。已核验的匹配项先显示，后续结果分批补齐。窗口底部显示已读取的项目数和当前子目录。
 
 选用「全部类型」时，清空搜索框会同时清空列表。后台继续监听文件变化。
 
@@ -35,7 +35,9 @@
 3. **找一份报告。** 在「全部类型」下直接搜 `季度 报告`。等右下角显示「实时监听」后，样本中应有 3 项。改成 `季度 报告 !草稿` 后剩 2 份同名文件。
 4. **定位或打开。** 按 ↓ 选中父目录含「财务部」的那一行。按 **Ctrl+Enter** 在文件管理器中定位，或按 **Enter** 打开，文件里的编号应为 **CW-031**。
 
-**默认收录隐藏子目录。** 升级时沿用每个目录的设置。按 **Ctrl+P → 索引范围** 可逐个关闭「包含隐藏目录」。单个以点开头的文件仍跳过。
+**升级后也会应用七条默认排除规则。** 按 **Ctrl+P → 索引范围 → 默认排除**，可以逐项恢复 `~/.cache`、`.git`、`node_modules`、`__pycache__`、`.venv`、`.npm` 和 `.snapshots`。取消勾选后点「确定」再保存。恢复 `~/.cache` 后，扫描主目录时仍最后处理缓存。每个包含目录的「包含隐藏目录」开关继续生效。
+
+**另一块硬盘要单独添加实际目录。** 扫描主目录不会跟随软链接，也不会进入下级挂载点。比如主目录下的「资料」链接到 `/mnt/data`，请在「包含目录」中添加 `/mnt/data`。
 
 ## 常用搜法
 
@@ -56,7 +58,7 @@
 
 「已找到」只统计当前已显示的匹配项。等进度条收起并显示「实时监听」后，再核对总数。如果仍然找不到文件，请检查类型筛选和索引范围。看到「部分覆盖」或「监听受限」时，点右下角查看原因，恢复权限或缩小范围后按 **F5** 重新校验。
 
-[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 7](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.7) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 8](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.8) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请用样本截图，遮住个人路径。
 
