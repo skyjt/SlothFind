@@ -6,7 +6,7 @@
 
 在统信 UOS 上搜索本地文件和文件夹。输入几个关键词，按 **Ctrl+Enter** 定位到原目录。
 
-**[下载 1.0 Beta 7 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.7/SlothFind-1.0.0-beta.7-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.7) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA7.md)
+**[下载 1.0 Beta 8 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.8/SlothFind-1.0.0-beta.8-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.8) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA8.md)
 
 </div>
 
@@ -17,7 +17,9 @@
 
 遇到同名文件，看「父目录」就能分清。点击表头可以排序，再点一次反向。
 
-**Beta 7 启动后就可以搜索。** 扫描主目录时，桌面、文档、下载等常用位置优先，主目录下的 `.cache` 最后处理。已核验的匹配项先显示，后续结果分批补齐，仍然有效的选择会保留。
+**Beta 8 在窗口底部显示搜索进度。** 扫描时可以同时看到已找到的结果数、已读取的项目数和当前子目录。较慢的查询在逐项匹配时显示百分比，完成后自动收起进度条。
+
+启动后就可以搜索。扫描主目录时，桌面、文档、下载等常用位置优先，主目录下的 `.cache` 最后处理。已核验的匹配项先显示，后续结果分批补齐，仍然有效的选择会保留。
 
 选用「全部类型」时，清空搜索框会同时清空列表。后台继续监听文件变化。
 
@@ -52,9 +54,9 @@
 
 ## 结果不全时
 
-「已核验」只统计当前已找到的匹配项，校验完成后再核对总数。如果仍然找不到文件，请检查类型筛选和索引范围。看到「部分覆盖」或「监听受限」时，点右下角查看原因，恢复权限或缩小范围后按 **F5** 重新校验。
+「已找到」只统计当前已显示的匹配项。等进度条收起并显示「实时监听」后，再核对总数。如果仍然找不到文件，请检查类型筛选和索引范围。看到「部分覆盖」或「监听受限」时，点右下角查看原因，恢复权限或缩小范围后按 **F5** 重新校验。
 
-[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 6](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.6) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 7](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.7) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请用样本截图，遮住个人路径。
 
