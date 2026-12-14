@@ -134,7 +134,10 @@ void Resident::launch(const QString &mode, const QString &root, const QStringLis
     for (const auto &e : excludes)
         scope.excludes.append(QFile::encodeName(e));
     window_.useScope(std::move(scope));
-    if (mode == "toggle" && window_.isActiveWindow() && !QApplication::activeModalWidget())
+    // On X11 Qt can restore keyboard focus before updating the active QWidget.
+    const bool focused = window_.isVisible() && !window_.isMinimized() &&
+                         window_.windowHandle() && QApplication::focusWindow() == window_.windowHandle();
+    if (mode == "toggle" && (window_.isActiveWindow() || focused) && !QApplication::activeModalWidget())
         window_.hide();
     else
         window_.presentSearch();

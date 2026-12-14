@@ -77,6 +77,8 @@ class MainWindow : public QMainWindow {
     void disconnectWatcher();
     void listenForChanges();
     void readChanges();
+    bool hasSearch() const;
+    void clearResults();
     void clearIndexView();
     void withholdDirectories(const FileChanges &changes);
     void startFullScan(bool lostEvents);

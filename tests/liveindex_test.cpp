@@ -30,13 +30,72 @@ void compareToDisk(const sf::Snapshot &view, const sf::Scope &scope) {
         const auto &e = view->entries[i], &expected = truth->entries[i];
         QCOMPARE(e.size, expected.size);
         QCOMPARE(e.modified, expected.modified);
-        QVERIFY(sf::currentEntry(*view, e));
+        QVERIFY2(sf::currentEntry(*view, e), e.path().constData());
     }
 }
 } // namespace
 class LiveIndexTest : public QObject {
     Q_OBJECT
   private slots:
+    void hiddenDirectoriesFollowTheirOwningRoot() {
+        QTemporaryDir tmp;
+        const auto root = QFile::encodeName(tmp.path()), nested = root + "/nested";
+        const auto outer = root + "/.outer", inner = nested + "/.inner";
+        QVERIFY(!::mkdir(nested, 0700) && !::mkdir(outer, 0700) && !::mkdir(inner, 0700));
+        QVERIFY(put(outer + "/a") && put(inner + "/b"));
+        sf::Scope scope{root, {}, {nested}, {root}};
+        sf::LiveIndex index(scope);
+        auto view = index.refresh();
+        QVERIFY(!view->entries.findPath(outer) && view->entries.findPath(inner + "/b"));
+        compareToDisk(view, scope);
+        sf::FileChanges ignored;
+        QVERIFY(!::mkdir(root + "/.ignored", 0700));
+        index.drain(ignored);
+        QVERIFY(ignored.empty());
+        auto update = [&] {
+            sf::FileChanges changes;
+            index.drain(changes);
+            QVERIFY(!changes.empty());
+            view = index.update(changes);
+            QVERIFY(!index.lastWasFull());
+            compareToDisk(view, scope);
+        };
+        auto changeScope = [&] {
+            view = index.changeScope(scope);
+            QVERIFY(!index.lastWasFull());
+            compareToDisk(view, scope);
+        };
+        QVERIFY(put(inner + "/c"));
+        update();
+        scope.skipHiddenRoots = {nested};
+        changeScope();
+        QVERIFY(view->entries.findPath(outer + "/a") && !view->entries.findPath(inner));
+        QVERIFY(put(inner + "/ignored"));
+        index.drain(ignored);
+        QVERIFY(ignored.empty());
+        QVERIFY(!::mkdir(nested + "/.new", 0700));
+        update(); // Only the visible nested directory's metadata changed.
+        QVERIFY(!view->entries.findPath(nested + "/.new"));
+        QVERIFY(!::mkdir(root + "/.new", 0700) && put(root + "/.new/incoming"));
+        update();
+        QVERIFY(view->entries.findPath(root + "/.new/incoming"));
+        QVERIFY(!::rename(root + "/.new", root + "/renamed"));
+        update();
+        QVERIFY(view->entries.findPath(root + "/renamed/incoming"));
+
+        // Selecting a hidden root directly makes its contents available under a disabled parent.
+        scope.extraRoots.append(inner);
+        changeScope();
+        QVERIFY(view->entries.findPath(inner + "/ignored"));
+        QVERIFY(put(inner + "/new"));
+        update();
+        scope.extraRoots.removeLast();
+        changeScope();
+        QVERIFY(!view->entries.findPath(inner + "/new"));
+        scope.skipHiddenRoots.clear();
+        changeScope();
+        QVERIFY(view->entries.findPath(inner + "/new"));
+    }
     void scopedChangesLeaveOtherRootsAlone() {
         QTemporaryDir tmp;
         const auto home = QFile::encodeName(tmp.path());
@@ -59,6 +118,10 @@ class LiveIndexTest : public QObject {
             QCOMPARE(view->status.value(b).watches, watches);
         };
         scope.extraRoots.append(b);
+        check(4, 2);
+        scope.skipHiddenRoots.append(b);
+        check(4, 2);
+        scope.skipHiddenRoots.clear();
         check(4, 2);
         scope.excludes.append(sub);
         check(2, 1);

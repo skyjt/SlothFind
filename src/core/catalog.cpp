@@ -101,6 +101,9 @@ bool excluded(const Scope &s, const QByteArray &p) {
             return true;
     return false;
 }
+bool trashDirectory(const QByteArray &name) {
+    return name == ".Trash" || name.startsWith(".Trash-");
+}
 int walkPath(const QByteArray &path, IndexWatcher *watcher, bool *readableAncestors) {
     // O_PATH permits ancestors with search permission but without directory-list permission.
     Fd parent(::open("/", O_PATH | O_DIRECTORY | O_CLOEXEC));
@@ -145,9 +148,10 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
 void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray &name, quint64 device,
                const Mounts &mounts, const Cancel &cancel, IndexWatcher *watcher, bool descend,
                const ScanProgress &progress = {}) {
-    if (name.startsWith('.'))
-        return;
     const auto &base = siblings.parentPath();
+    const bool hidden = name.startsWith('.');
+    if (hidden && !c.scope.allowsHiddenDirectory(base, name))
+        return;
     const QByteArray path = (base == "/" ? base : base + '/') + name;
     if (excluded(c.scope, path) || mounts.contains(path))
         return;
@@ -157,7 +161,7 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
             problem(c, path, QStringLiteral("无法读取属性"));
         return;
     }
-    if (quint64(st.st_dev) != device)
+    if (quint64(st.st_dev) != device || (hidden && !S_ISDIR(st.st_mode)))
         return;
     if (!S_ISDIR(st.st_mode) && st.st_nlink > 1)
         c.hardLinks.insert(path);
@@ -232,16 +236,39 @@ QVector<QByteArray> Scope::paths() const {
 void Scope::setPaths(QVector<QByteArray> paths) {
     root.clear();
     extraRoots.clear();
+    auto trim = [](QByteArray &path) {
+        while (path.size() > 1 && path.endsWith('/'))
+            path.chop(1);
+    };
+    auto skipped = std::move(skipHiddenRoots);
+    for (auto &p : skipped)
+        trim(p);
+    skipHiddenRoots.clear();
     for (auto &p : paths) {
-        while (p.size() > 1 && p.endsWith('/'))
-            p.chop(1);
+        trim(p);
         if (p.isEmpty() || p == root || extraRoots.contains(p))
             continue;
+        if (skipped.contains(p))
+            skipHiddenRoots.append(p);
         if (root.isEmpty())
             root = p;
         else
             extraRoots.append(p);
     }
+}
+QByteArray Scope::rootFor(const QByteArray &path) const {
+    // A nested explicit root owns its contents independently of the outer root.
+    QByteArray best;
+    if (within(path, root))
+        best = root;
+    for (const auto &other : extraRoots)
+        if (other.size() > best.size() && within(path, other))
+            best = other;
+    return best;
+}
+bool Scope::allowsHiddenDirectory(const QByteArray &parent, const QByteArray &name) const {
+    return name != "." && name != ".." && !trashDirectory(name) &&
+           (skipHiddenRoots.isEmpty() || !skipHiddenRoots.contains(rootFor(parent)));
 }
 bool within(const QByteArray &p, const QByteArray &root) {
     return !root.isEmpty() && p.startsWith(root) &&
@@ -308,13 +335,14 @@ Scope effectiveScope(Scope s) {
     s.excludes += QVector<QByteArray>{"/proc", "/sys", "/dev", "/run"};
     const QStringList privatePaths = {
         QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/slothfind",
+        QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/slothfind",
         QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/Trash",
         QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/slothfind"};
     for (const auto &p : privatePaths)
         s.excludes.append(QFile::encodeName(p));
     for (const auto &root : s.paths())
         for (const auto &part : root.split('/'))
-            if (part == ".Trash" || part.startsWith(".Trash-"))
+            if (trashDirectory(part))
                 s.excludes.append(root);
     std::sort(s.excludes.begin(), s.excludes.end());
     s.excludes.erase(std::unique(s.excludes.begin(), s.excludes.end()), s.excludes.end());
@@ -395,11 +423,9 @@ namespace {
 // Open a known directory from its recorded root. Recheck each ancestor, mount and permission.
 int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mounts &mounts,
                          quint64 &device, IndexWatcher *guard = nullptr) {
-    QByteArray root;
-    for (auto it = c.rootIds.cbegin(); it != c.rootIds.cend(); ++it)
-        if (it.key().size() > root.size() && within(parent, it.key()))
-            root = it.key();
-    if (root.isEmpty() || parent.contains('\0') || excluded(c.scope, parent) || !allowedRoot(root, mounts))
+    const auto root = c.scope.rootFor(parent);
+    if (!c.rootIds.contains(root) || parent.contains('\0') || excluded(c.scope, parent) ||
+        !allowedRoot(root, mounts))
         return -1;
     Fd dir(openRoot(root, guard));
     struct stat st {};
@@ -410,7 +436,8 @@ int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mount
         const auto parts = parent.mid(root == "/" ? 1 : root.size() + 1).split('/');
         auto path = root;
         for (const auto &part : parts) {
-            if (part.isEmpty() || part.startsWith('.') || ::faccessat(dir.get(), ".", R_OK | X_OK, 0))
+            if (part.isEmpty() || (part.startsWith('.') && !c.scope.allowsHiddenDirectory(path, part)) ||
+                ::faccessat(dir.get(), ".", R_OK | X_OK, 0))
                 return -1;
             if (guard)
                 guard->observe(dir.get(), path, part);
@@ -432,7 +459,8 @@ int openCatalogDirectory(const Catalog &c, const QByteArray &parent, const Mount
 bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
     const auto path = e.path();
     const char *name = path.constData() + path.lastIndexOf('/') + 1;
-    if (!*name || *name == '.' || excluded(c.scope, path) || mounts.contains(path))
+    if (!*name || (*name == '.' && (!e.directory() || !c.scope.allowsHiddenDirectory(e.rawParent(), name))) ||
+        excluded(c.scope, path) || mounts.contains(path))
         return false;
     quint64 device;
     Fd dir(openCatalogDirectory(c, e.rawParent(), mounts, device));

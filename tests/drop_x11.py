@@ -31,6 +31,7 @@ def main(app, receiver):
         wait_for(lambda: active_window() == window, "search focus")
         run(["xdotool", "windowmove", "--sync", window, "30", "190",
              "windowmove", "--sync", target, "1120", "200"])
+        run(["xdotool", "type", "*"])
         time.sleep(0.4)
         def drag_over_target():
             run(["xdotool", "mousemove", "--window", window, "70", "105", "mousedown", "1", "sleep", ".12",

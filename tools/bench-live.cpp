@@ -61,6 +61,7 @@ int main(int argc, char **argv) {
     window.show();
     auto *model = window.findChild<QTableView *>("resultView")->model();
     auto *edit = window.findChild<QLineEdit *>("searchEdit");
+    edit->setText("*");
     if (!waitFor([&] { return model->rowCount() == expected; }, 300000))
         return 1;
     edit->setText("实时报告");

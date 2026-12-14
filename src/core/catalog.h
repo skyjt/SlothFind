@@ -19,8 +19,11 @@ struct Scope {
     QByteArray root;
     QVector<QByteArray> excludes;
     QVector<QByteArray> extraRoots{};
+    QVector<QByteArray> skipHiddenRoots{};
     QVector<QByteArray> paths() const;
     void setPaths(QVector<QByteArray> paths);
+    QByteArray rootFor(const QByteArray &path) const;
+    bool allowsHiddenDirectory(const QByteArray &parent, const QByteArray &name) const;
 };
 struct RootStatus {
     int watches = 0;

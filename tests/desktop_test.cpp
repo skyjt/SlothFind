@@ -1,3 +1,4 @@
+#include "ui/dialogs.h"
 #include "ui/mainwindow.h"
 #include "desktop/resident.h"
 #include <QApplication>
@@ -10,6 +11,7 @@
 #include <QHeaderView>
 #include <QFontDatabase>
 #include <QListWidget>
+#include <QTreeWidget>
 #include <QComboBox>
 #include <QToolButton>
 #include "ui/resultheader.h"
@@ -209,26 +211,177 @@ class DesktopTest : public QObject {
                  dir.filePath("report"));
         QVERIFY(!::chmod(denied, 0700));
     }
+    void idleSearchKeepsLiveIndex() {
+        QTemporaryDir dir;
+        const auto root = QFile::encodeName(dir.path());
+        QVERIFY(QDir(dir.path()).mkdir("samples"));
+        const sf::Scope scope{root, {}};
+        sf::MainWindow win(scope);
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        auto *types = win.findChild<QComboBox *>("typeCombo");
+        auto *badge = win.findChild<QToolButton *>("scopeStatus");
+        auto *title = win.findChild<QLabel *>("stateTitle");
+        auto *model = win.findChild<sf::ResultView *>()->model();
+        QSignalSpy resets(model, &QAbstractItemModel::modelReset);
+        win.show();
+        QTRY_COMPARE(badge->text(), QString("实时监听"));
+        QCOMPARE(model->rowCount(), 0);
+        QCOMPARE(title->text(), QString("输入关键词开始查找"));
+        bool flashed = false;
+        const auto connection = connect(&win, &sf::MainWindow::snapshotChanged, [&] {
+            flashed |= win.coverageStatus() != "实时监听" || badge->text() != "实时监听";
+        });
+        // Attribute changes on an existing directory used to empty and re-query the table.
+        const auto before = win.snapshot();
+        QVERIFY(!::chmod(root + "/samples", 0700));
+        QTRY_VERIFY(win.snapshot() != before);
+        edit->setText("  ");
+        QFile file(dir.filePath("samples/new.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        QTRY_COMPARE(win.snapshot()->entries.size(), 2);
+        QCOMPARE(resets.count(), 0);
+        QVERIFY(!flashed);
+        disconnect(connection);
+        edit->setText("new");
+        QTRY_COMPARE(model->rowCount(), 1);
+        edit->setText("absent");
+        QTRY_COMPARE(title->text(), QString("没有找到匹配项"));
+        // An unrelated write must not hide the empty state or flash a query prompt.
+        auto *count = win.findChild<QLabel *>("resultCount");
+        bool refreshed = false;
+        const auto update = connect(model, &QAbstractItemModel::modelAboutToBeReset, [&] {
+            refreshed = true;
+            QVERIFY(title->isVisible());
+            QCOMPARE(count->text(), QString("0 项结果"));
+        });
+        QVERIFY(file.open(QIODevice::Append));
+        QCOMPARE(file.write("text"), qint64(4));
+        file.close();
+        QTRY_VERIFY(refreshed);
+        disconnect(update);
+        edit->clear();
+        QCOMPARE(model->rowCount(), 0);
+        QCOMPARE(title->text(), QString("输入关键词开始查找"));
+        types->setCurrentIndex(int(sf::Type::Folder));
+        QTRY_COMPARE(model->rowCount(), 1);
+        QCOMPARE(model->index(0, 0).data().toString(), QString("samples"));
+        types->setCurrentIndex(0);
+        QCOMPARE(model->rowCount(), 0);
+        edit->setText("*");
+        QTRY_COMPARE(model->rowCount(), 2);
+        edit->clear();
+        resets.clear();
+        win.beginScan();
+        QVERIFY(win.scanning());
+        QTRY_COMPARE(badge->text(), QString("实时监听"));
+        QCOMPARE(model->rowCount(), 0);
+        QCOMPARE(resets.count(), 0);
+    }
+    void hiddenDirectoryChoicesPersist() {
+        QTemporaryDir first, second;
+        for (auto *dir : {&first, &second}) {
+            QVERIFY(QDir(dir->path()).mkdir(".project"));
+            QFile file(dir->filePath(".project/report.txt"));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        const auto root = QFile::encodeName(first.path());
+        sf::Scope scope{root, {}, {QFile::encodeName(second.path())}};
+        {
+            sf::MainWindow win(scope);
+            win.show();
+            auto *table = win.findChild<QTableView *>("resultView");
+            win.findChild<QLineEdit *>("searchEdit")->setText("report");
+            QTRY_COMPARE(table->model()->rowCount(), 2);
+            scope.skipHiddenRoots = {root};
+            win.applyOptions({}, scope, false);
+            QCOMPARE(table->model()->rowCount(), 0);
+            QTRY_COMPARE(table->model()->rowCount(), 1);
+            QCOMPARE(table->model()->index(0, 0).data(Qt::ToolTipRole).toString(),
+                     second.filePath(".project/report.txt"));
+        }
+        sf::MainWindow reopened;
+        reopened.show();
+        QCOMPARE(reopened.scope().paths(), scope.paths());
+        QCOMPARE(reopened.scope().skipHiddenRoots, QVector<QByteArray>{root});
+        auto *model = reopened.findChild<QTableView *>("resultView")->model();
+        reopened.findChild<QLineEdit *>("searchEdit")->setText("report");
+        QTRY_COMPARE(model->rowCount(), 1);
+        scope.skipHiddenRoots.clear();
+        reopened.applyOptions({}, scope, false);
+        QTRY_COMPARE(model->rowCount(), 2);
+    }
+    void firstRunRootChoices() {
+        QTemporaryDir dir;
+        QVERIFY(QDir(dir.path()).mkdir(".含 空格"));
+        const auto path = dir.filePath(".含 空格");
+        QWidget parent;
+        QTimer::singleShot(20, &parent, [&] {
+            auto *dlg = parent.findChild<QDialog *>("scopeDialog");
+            QVERIFY(dlg);
+            QTimer::singleShot(3000, dlg, &QDialog::reject);
+            auto *edit = dlg->findChild<QLineEdit *>("rootPath");
+            auto *tree = dlg->findChild<QTreeWidget *>("scopeChoices");
+            auto *ok = dlg->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Ok);
+            QVERIFY(edit && tree && ok);
+            const int initial = tree->topLevelItemCount();
+            for (int i = 0; i < initial; ++i)
+                tree->topLevelItem(i)->setCheckState(0, Qt::Unchecked);
+            QVERIFY(!ok->isEnabled());
+            edit->setText(dir.filePath("missing"));
+            ok->click();
+            QCOMPARE(tree->topLevelItemCount(), initial);
+            QVERIFY(dlg->findChild<QLabel *>("rootFeedback")->isVisible());
+            edit->setText(path + "/");
+            edit->setFocus();
+            QTest::keyClick(edit, Qt::Key_Return);
+            QVERIFY(dlg->isVisible() && edit->text().isEmpty());
+            QCOMPARE(tree->topLevelItemCount(), initial + 1);
+            auto *item = tree->topLevelItem(initial);
+            QCOMPARE(item->checkState(0), Qt::Checked);
+            auto *box = qobject_cast<QCheckBox *>(tree->itemWidget(item, 1));
+            QVERIFY(box && box->isChecked());
+            box->click();
+            edit->setText(path);
+            dlg->findChild<QPushButton *>("addRoot")->click();
+            QCOMPARE(tree->topLevelItemCount(), initial + 1);
+            QVERIFY(!box->isChecked());
+            edit->setText(dir.path());
+            ok->click();
+        });
+        const auto result = sf::chooseScope(&parent, {});
+        QVERIFY(result);
+        QCOMPARE(result->root, QFile::encodeName(path));
+        QCOMPARE(result->extraRoots, QVector<QByteArray>{QFile::encodeName(dir.path())});
+        QCOMPARE(result->skipHiddenRoots, QVector<QByteArray>{QFile::encodeName(path)});
+    }
     void optionsShowEachRoot() {
         QTemporaryDir dir;
         const auto root = QFile::encodeName(dir.path());
         const auto good = root + "/good", missing = root + "/missing";
         QVERIFY(!::mkdir(good, 0700));
-        sf::Scope scope{good, {}, {missing}};
+        sf::Scope scope{good, {}, {missing}, {missing}};
         sf::LiveIndex index(scope);
         QWidget parent;
         sf::OptionsDialog dlg({}, scope, index.refresh(), {}, false, {}, sf::OptionsDialog::Index, &parent);
-        auto *list = dlg.findChild<QListWidget *>("includedRoots");
-        QVERIFY(list && list->count() == 2);
-        QVERIFY(list->item(0)->text().contains("实时监听 · 1 个目录监听 · 校验于"));
-        QVERIFY(list->item(1)->text().contains("不可访问 · 0 个目录监听"));
-        QVERIFY(list->item(1)->text().contains("目录不可访问或经过符号链接"));
+        auto *list = dlg.findChild<QTreeWidget *>("includedRoots");
+        QVERIFY(list && list->topLevelItemCount() == 2);
+        QVERIFY(list->topLevelItem(0)->text(0).contains("实时监听 · 1 个目录监听 · 校验于"));
+        QVERIFY(list->topLevelItem(1)->text(0).contains("不可访问 · 0 个目录监听"));
+        QVERIFY(list->topLevelItem(1)->text(0).contains("目录不可访问或经过符号链接"));
+        QCOMPARE(dlg.scope().skipHiddenRoots, QVector<QByteArray>{missing});
+        auto *first = qobject_cast<QCheckBox *>(list->itemWidget(list->topLevelItem(0), 1));
+        auto *second = qobject_cast<QCheckBox *>(list->itemWidget(list->topLevelItem(1), 1));
+        QVERIFY(first && second && first->isChecked() && !second->isChecked());
+        first->click();
+        second->click();
         QVERIFY(!::mkdir(missing, 0700));
         sf::FileChanges changes;
         index.drain(changes);
         dlg.setSnapshot(index.update(changes));
-        QVERIFY(list->item(1)->text().contains("实时监听 · 1 个目录监听"));
+        QVERIFY(list->topLevelItem(1)->text(0).contains("实时监听 · 1 个目录监听"));
         QCOMPARE(dlg.scope().paths(), scope.paths());
+        QCOMPARE(dlg.scope().skipHiddenRoots, QVector<QByteArray>{good});
     }
     void selectionFollowsVerifiedMoves() {
         QTemporaryDir dir, other;
@@ -269,6 +422,7 @@ class DesktopTest : public QObject {
         sf::MainWindow win({QFile::encodeName(dir.path()), {}});
         win.show();
         auto *table = win.findChild<QTableView *>("resultView");
+        win.findChild<QLineEdit *>("searchEdit")->setText("*");
         QTRY_COMPARE(table->model()->rowCount(), 4100);
         table->selectRow(0);
         QVERIFY(QDir(dir.path()).rename("0", "z"));
@@ -316,7 +470,6 @@ class DesktopTest : public QObject {
         win.show();
         auto *table = win.findChild<QTableView *>("resultView");
         auto *edit = win.findChild<QLineEdit *>("searchEdit");
-        QTRY_COMPARE(table->model()->rowCount(), 1);
         edit->setText("file: dm:ToDaY");
         QTRY_COMPARE(table->model()->rowCount(), 1);
         now = now.addSecs(1);
@@ -347,6 +500,7 @@ class DesktopTest : public QObject {
         sf::MainWindow win({root, {}});
         win.show();
         auto *table = win.findChild<QTableView *>("resultView");
+        win.findChild<QLineEdit *>("searchEdit")->setText("*");
         QTRY_COMPARE(table->model()->rowCount(), 3);
         table->setFocus();
         table->selectAll();
@@ -466,6 +620,7 @@ class DesktopTest : public QObject {
         sf::MainWindow win({QFile::encodeName(dir.path()), {}});
         win.show();
         auto *table = win.findChild<QTableView *>("resultView");
+        win.findChild<QLineEdit *>("searchEdit")->setText("*");
         QTRY_COMPARE(table->model()->rowCount(), entries);
         table->setFocus();
         QTest::keyClick(table, Qt::Key_A, Qt::ControlModifier);
@@ -499,6 +654,27 @@ class DesktopTest : public QObject {
         QTest::keyClick(table, Qt::Key_C, Qt::ControlModifier);
         QTRY_COMPARE(clipboard->mimeData()->urls(), expected);
         clipboard->clear();
+    }
+    void menuAndSearchAlignment() {
+        QTemporaryDir dir;
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.show();
+        auto *bar = win.findChild<QMenuBar *>();
+        QVERIFY(bar && bar->actions().size() == 5);
+        auto *frame = win.findChild<QFrame *>("searchFrame");
+        auto *type = win.findChild<QComboBox *>("typeCombo");
+        for (int width : {960, 488}) {
+            win.resize(width, 485);
+            QCoreApplication::processEvents();
+            const auto baseline = bar->mapTo(&win, bar->actionGeometry(bar->actions().first()).center()).y();
+            for (auto *name : {"brandName", "brandIcon", "menuDivider", "settingsButton"}) {
+                auto *item = win.findChild<QWidget *>(name);
+                QVERIFY(item && item->isVisible());
+                QVERIFY2(qAbs(baseline - item->mapTo(&win, item->rect().center()).y()) <= 1, name);
+            }
+            QCOMPARE(frame->geometry().top(), type->geometry().top());
+            QCOMPARE(frame->height(), type->height());
+        }
     }
     void smallDesktopLayout() {
         QTemporaryDir dir;
@@ -552,7 +728,7 @@ class DesktopTest : public QObject {
                          qPrintable(mode + " edit " + edit->palette().text().color().name() + " / " +
                                     edit->palette().base().color().name()));
             QVERIFY(readable(count->palette().windowText().color(), win.palette().window().color()));
-            QVERIFY(readable(win.menuBar()->palette().windowText().color(),
+            QVERIFY(readable(win.findChild<QMenuBar *>()->palette().windowText().color(),
                              win.palette().window().color()));
         }
     }
@@ -707,6 +883,7 @@ class DesktopTest : public QObject {
         auto *table = win.findChild<QTableView *>("resultView");
         auto *header = table->horizontalHeader();
         auto *surface = header->viewport();
+        win.findChild<QLineEdit *>("searchEdit")->setText("*");
         QTRY_COMPARE(table->model()->rowCount(), 3);
         const QPoint label(header->sectionViewportPosition(2) + 15, header->height() / 2);
         QTest::mouseClick(surface, Qt::LeftButton, {}, label);
@@ -868,7 +1045,8 @@ class DesktopTest : public QObject {
         QVERIFY(QTest::qWaitForWindowActive(&win));
         auto *edit = win.findChild<QLineEdit *>("searchEdit");
         auto *table = win.findChild<QTableView *>("resultView");
-        QTRY_COMPARE(table->model()->rowCount(), 3);
+        QTRY_VERIFY(win.snapshot());
+        QCOMPARE(table->model()->rowCount(), 0);
         QDesktopServices::setUrlHandler("file", this, "openFile");
         struct HandlerGuard {
             ~HandlerGuard() { QDesktopServices::unsetUrlHandler("file"); }
@@ -933,6 +1111,7 @@ class DesktopTest : public QObject {
             auto *edit = win.findChild<QLineEdit *>("searchEdit");
             QVERIFY(table && edit);
             auto *header = table->horizontalHeader();
+            edit->setText("*");
             QTRY_COMPARE(table->model()->rowCount(), 40);
             QTest::mouseClick(header->viewport(), Qt::LeftButton, {}, QPoint(20, header->height() / 2));
             QCOMPARE(header->sortIndicatorOrder(), Qt::DescendingOrder);
@@ -959,7 +1138,7 @@ class DesktopTest : public QObject {
             QTRY_COMPARE(columnWidths(header), expected);
             edit->setText("absent");
             QTRY_COMPARE(table->model()->rowCount(), 0);
-            edit->clear();
+            edit->setText("*");
             QTRY_COMPARE(table->model()->rowCount(), 40);
             QTest::mouseClick(header->viewport(), Qt::LeftButton, {},
                               QPoint(header->sectionViewportPosition(2) + 15, header->height() / 2));
@@ -995,6 +1174,7 @@ class DesktopTest : public QObject {
         sf::MainWindow reopened(scope);
         reopened.resize(650, 340);
         reopened.show();
+        reopened.findChild<QLineEdit *>("searchEdit")->setText("*");
         auto *table = reopened.findChild<QTableView *>("resultView");
         QVERIFY(table);
         QTRY_COMPARE(table->model()->rowCount(), 41);
@@ -1041,7 +1221,8 @@ class DesktopTest : public QObject {
         edit->setText("not-found");
         QTRY_COMPARE(action->text(), QString("清除筛选"));
         QTest::mouseClick(action, Qt::LeftButton);
-        QTRY_COMPARE(table->model()->rowCount(), 2);
+        QTRY_COMPARE(table->model()->rowCount(), 0);
+        QCOMPARE(title->text(), QString("输入关键词开始查找"));
         QVERIFY(!frame->property("invalid").toBool());
         auto *header = qobject_cast<sf::ResultHeader *>(table->horizontalHeader());
         QVERIFY(header);
@@ -1064,6 +1245,7 @@ class DesktopTest : public QObject {
         sf::Resident resident(win);
         win.presentSearch();
         auto *table = win.findChild<QTableView *>("resultView");
+        win.findChild<QLineEdit *>("searchEdit")->setText("*");
         QTRY_COMPARE(table->model()->rowCount(), 1);
         auto *settingsButton = win.findChild<QToolButton *>("settingsButton");
         QVERIFY(settingsButton);
@@ -1075,15 +1257,14 @@ class DesktopTest : public QObject {
                     return;
                 auto *nav = dlg->findChild<QListWidget *>("optionsNav");
                 auto *history = dlg->findChild<QCheckBox *>("rememberSearches");
-                auto *roots = dlg->findChild<QListWidget *>("includedRoots");
+                auto *path = dlg->findChild<QLineEdit *>("rootPath");
                 auto *buttons = dlg->findChild<QDialogButtonBox *>();
-                if (!nav || !history || !roots || !buttons || nav->count() != 4) {
+                if (!nav || !history || !path || !buttons || nav->count() != 4) {
                     dlg->reject();
                     return;
                 }
                 nav->setCurrentRow(1);
-                auto *item = new QListWidgetItem(second.path(), roots);
-                item->setData(Qt::UserRole, QFile::encodeName(second.path()));
+                path->setText(second.path());
                 nav->setCurrentRow(2);
                 history->setChecked(true);
                 visited = true;
@@ -1199,9 +1380,10 @@ class DesktopTest : public QObject {
             bool observed = false;
             opened = QUrl();
             const auto listener = connect(&win, &sf::MainWindow::snapshotChanged, [&] {
-                if (observed || win.coverageStatus() != "校验中")
+                if (observed || model->index(oldRow, 0).data().isValid())
                     return;
                 observed = true;
+                QCOMPARE(win.coverageStatus(), QString("实时监听"));
                 QVERIFY(!model->index(oldRow, 0).data().isValid());
                 QVERIFY(!model->index(oldRow, 0).data(Qt::ToolTipRole).isValid());
                 QCOMPARE(model->flags(model->index(oldRow, 0)), Qt::ItemFlags(Qt::NoItemFlags));
@@ -1435,6 +1617,7 @@ class DesktopTest : public QObject {
             sf::MainWindow win(scope);
             win.show();
             auto *model = win.findChild<QTableView *>("resultView")->model();
+            win.findChild<QLineEdit *>("searchEdit")->setText("*");
             QTRY_COMPARE(model->rowCount(), 1);
             QTRY_VERIFY(win.coverageStatus().contains("仅内存运行"));
             QFile added(dir.filePath("后台更新.txt"));
@@ -1457,6 +1640,7 @@ class DesktopTest : public QObject {
         sf::MainWindow win(original);
         win.show();
         auto *table = win.findChild<QTableView *>("resultView");
+        win.findChild<QLineEdit *>("searchEdit")->setText("*");
         QTRY_COMPARE(table->model()->rowCount(), 100);
         win.beginScan();
         win.toggleScanPause();

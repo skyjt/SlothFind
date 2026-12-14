@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as directory:
     for sub in [b"A", b"B", b".hidden", b"skip"]:
         os.mkdir(os.path.join(root, sub))
     names = [b"A/\xff" + "报告".encode(), "A/报告.pdf".encode(), "B/报告.pdf".encode(),
-             b"A/space # %\n.txt", b".hidden/hidden", b"skip/excluded", b"B/Office.docx"]
+             b"A/space # %\n.txt", b".hidden/hidden", b"skip/excluded", b"B/Office.docx", b".dotfile"]
     for name in names:
         with open(os.path.join(root, name), "wb") as stream:
             stream.write(name)
@@ -20,8 +20,8 @@ with tempfile.TemporaryDirectory() as directory:
     def output(extra):
         data = subprocess.check_output(args + extra)
         return data.rstrip(b"\0").split(b"\0") if data else []
-    reference = subprocess.check_output(["find", root, "-mindepth", "1", "(", "-name", ".*", "-o", "-path",
-                                         os.path.join(root, b"skip"), ")", "-prune", "-o", "-print0"])
+    reference = subprocess.check_output(["find", root, "-mindepth", "1", "(", "-name", ".*", "!", "-type", "d",
+                                         "-o", "-path", os.path.join(root, b"skip"), ")", "-prune", "-o", "-print0"])
     actual = output([])
     assert sorted(actual) == sorted(reference.rstrip(b"\0").split(b"\0"))
     assert len(set(actual)) == len(actual)
@@ -33,7 +33,10 @@ with tempfile.TemporaryDirectory() as directory:
     # The CLI combines explicit exclusions with the GUI's saved scope, even for a single item.
     config = os.path.join(os.environ["XDG_CONFIG_HOME"], "slothfind")
     os.makedirs(config)
+    assert output(["slothfind"]) == []
     with open(os.path.join(config, "slothfind.ini"), "w") as stream:
         stream.write("[General]\nexcludedPaths=@ByteArray(" + directory + "/B)\n")
+        stream.write("skipHiddenRoots=@ByteArray(" + directory + ")\n")
     assert output(["ext:pdf"]) == [os.path.join(root, names[1])]
     assert output(["excluded"]) == []
+    assert output(["hidden"]) == []

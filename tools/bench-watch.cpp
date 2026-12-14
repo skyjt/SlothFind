@@ -46,7 +46,8 @@ int main(int argc, char **argv) {
         return -1;
     };
     const auto steady = [&] {
-        return window.coverageStatus() == "实时监听" && model->shows(window.snapshot());
+        return window.coverageStatus() == "实时监听" && model->withheld().isEmpty() &&
+               model->shows(window.snapshot());
     };
     require(sfbench::waitFor([&] { return steady() && model->rowCount() == 2; }, 180000), "initial results");
     if (!directoriesOnly)
@@ -71,10 +72,11 @@ int main(int argc, char **argv) {
     const auto outside = QFileInfo(root.path()).dir().filePath("移出范围的项目");
     for (const auto &move : {qMakePair(source, renamed), qMakePair(renamed, outside)}) {
         const QString old = move.first + "/年度报告.txt";
+        const auto branch = QFile::encodeName(move.first);
         bool revoked = false;
         double withdrawn = 0, start = now();
         const auto observe = QObject::connect(&window, &sf::MainWindow::snapshotChanged, [&] {
-            if (revoked || window.coverageStatus() != "校验中")
+            if (revoked || !model->withheld().contains(branch))
                 return;
             revoked = true;
             withdrawn = now();
@@ -90,7 +92,8 @@ int main(int argc, char **argv) {
             qFatal("Open failed: revoked=%d state=%s feedback=%s",int(revoked),qPrintable(window.coverageStatus()),qPrintable(window.findChild<QLabel *>("feedback")->text()));
         const double opened = now();
         require(revoked && app.opened.first().toLocalFile() == stable, "opened unrelated file");
-        require(window.coverageStatus() == "校验中", "open completed before local reconciliation");
+        require(model->withheld().contains(branch) && model->shows(window.snapshot()),
+                "open completed before local reconciliation");
         const bool included = move.second == renamed;
         require(sfbench::waitFor([&] {
             return steady() && model->rowCount()==(included ? 2 : 1) &&
@@ -140,7 +143,7 @@ int main(int argc, char **argv) {
     require(sfbench::waitFor([&] { return steady() && model->rowCount()==1 &&
         model->index(0,0).data().toString()=="slothfind-final-marker"; }, 30000), "final marker");
     const double markerMs=(now()-stopped)*1000;
-    edit->clear();
+    edit->setText("*");
     require(sfbench::waitFor([&] { return steady() && model->rowCount()==window.snapshot()->entries.size() &&
         model->rowCount()==1010001; }, 30000), "model enumerates all final entries");
     const double allMs=(now()-stopped)*1000;

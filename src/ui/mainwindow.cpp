@@ -198,7 +198,6 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     edit_->setPlaceholderText(QStringLiteral("搜索文件或文件夹"));
     edit_->setAccessibleName("搜索文件或文件夹");
     edit_->setMinimumHeight(24);
-    searchFrame_->setMinimumHeight(29);
     field->addWidget(edit_, 1);
     caseButton_ = new QToolButton;
     pathButton_ = new QToolButton;
@@ -226,8 +225,11 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     type_ = new QComboBox;
     type_->setObjectName("typeCombo");
     type_->setAccessibleName("文件类型");
-    type_->setMinimumSize(105, 28);
+    type_->setMinimumWidth(105);
     type_->addItems({"全部类型", "文件", "文件夹", "文档", "图片", "音频", "视频", "压缩包"});
+    const int fieldHeight = qMax(30, edit_->fontMetrics().height() + 10);
+    searchFrame_->setFixedHeight(fieldHeight);
+    type_->setFixedHeight(fieldHeight);
     bar->addWidget(searchFrame_, 1);
     bar->addWidget(type_);
     v->addLayout(bar);
@@ -435,7 +437,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
         if (usable && scanGate_)
             scanGate_->wanted.store(0);
         cacheError_ = error;
-        if (usable && scanning() && isVisible())
+        if (usable && scanning() && isVisible() && hasSearch())
             previewTimer_.start(35);
         status();
     });
@@ -511,25 +513,31 @@ MainWindow::~MainWindow() {
     previewWorker_.waitForFinished();
 }
 void MainWindow::makeMenus() {
-    auto *menus = menuBar();
-    menus->setNativeMenuBar(false);
-    menus->setMinimumHeight(27);
-    auto *brand = new QWidget(menus);
-    auto *brandRow = new QHBoxLayout(brand);
-    brandRow->setContentsMargins(8, 0, 9, 0);
-    brandRow->setSpacing(5);
-    auto *mark = new QLabel(brand);
+    // A platform menu style may offset the native corner widgets relative to
+    // its actions. Give all three parts the same layout centre instead.
+    auto *strip = new QFrame;
+    strip->setObjectName("menuStrip");
+    auto *row = new QHBoxLayout(strip);
+    row->setContentsMargins(9, 1, 8, 1);
+    row->setSpacing(6);
+    auto *mark = new QLabel;
+    mark->setObjectName("brandIcon");
     mark->setPixmap(windowIcon().pixmap(20, 20));
-    auto *name = new QLabel("SlothFind", brand);
+    auto *name = new QLabel("SlothFind");
+    name->setObjectName("brandName");
     auto font = name->font();
     font.setBold(true);
     name->setFont(font);
-    brandRow->addWidget(mark);
-    brandRow->addWidget(name);
+    row->addWidget(mark, 0, Qt::AlignVCenter);
+    row->addWidget(name, 0, Qt::AlignVCenter);
+    row->addSpacing(3);
     auto *divider = new QFrame;
-    divider->setFrameShape(QFrame::VLine);
-    divider->setFixedHeight(14);
-    brandRow->addWidget(divider);
+    divider->setObjectName("menuDivider");
+    divider->setFixedSize(1, 14);
+    row->addWidget(divider, 0, Qt::AlignVCenter);
+    auto *menus = new QMenuBar;
+    menus->setNativeMenuBar(false);
+    row->addWidget(menus, 1, Qt::AlignVCenter);
     settingsButton_ = new QToolButton;
     settingsButton_->setObjectName("settingsButton");
     settingsButton_->setToolTip("选项（Ctrl+P）");
@@ -537,18 +545,18 @@ void MainWindow::makeMenus() {
     settingsButton_->setAutoRaise(true);
     settingsButton_->setFixedSize(28, 26);
     settingsButton_->setIconSize(QSize(16, 16));
-    menus->setCornerWidget(settingsButton_, Qt::TopRightCorner);
+    row->addWidget(settingsButton_, 0, Qt::AlignVCenter);
+    setMenuWidget(strip);
     connect(settingsButton_, &QToolButton::clicked, this,
             [this] { emit optionsRequested(OptionsDialog::General); });
-    menus->setCornerWidget(brand, Qt::TopLeftCorner);
-    auto *file = menuBar()->addMenu("文件");
+    auto *file = menus->addMenu("文件");
     file->addAction("选择查找目录…", this, &MainWindow::chooseRoot, QKeySequence("Ctrl+O"));
     file->addAction("打开", this, [this] { execute(Action::Open); });
     file->addAction("在父目录中定位", this, [this] { execute(Action::Reveal); });
     file->addSeparator();
     file->addAction("隐藏窗口", this, &QWidget::hide, QKeySequence("Ctrl+W"));
     file->addAction("退出 SlothFind", this, &MainWindow::quitRequested, QKeySequence::Quit);
-    auto *edit = menuBar()->addMenu("编辑");
+    auto *edit = menus->addMenu("编辑");
     edit->addAction("复制文件", this, [this] { execute(Action::Copy); });
     edit->addAction("复制绝对路径", this, [this] { execute(Action::CopyPath); });
     edit->addAction("全选结果", table_, &QTableView::selectAll);
@@ -566,7 +574,7 @@ void MainWindow::makeMenus() {
         if (historyMenu_->isEmpty())
             historyMenu_->addAction("暂无记录")->setEnabled(false);
     });
-    auto *view = menuBar()->addMenu("查看");
+    auto *view = menus->addMenu("查看");
     view->addAction("聚焦搜索框", this, &MainWindow::focusSearch, QKeySequence::Find);
     auto *matchCase = caseAction_ = view->addAction("区分大小写");
     matchCase->setCheckable(true);
@@ -613,14 +621,14 @@ void MainWindow::makeMenus() {
             setAppearance(mode);
         });
     }
-    auto *tools = menuBar()->addMenu("工具");
+    auto *tools = menus->addMenu("工具");
     tools->addAction(
         "选项…", this, [this] { emit optionsRequested(OptionsDialog::General); },
         QKeySequence("Ctrl+P"));
     tools->addAction("快捷键与后台…", this, &MainWindow::shortcutSettingsRequested);
     tools->addAction("重新校验目录", this, &MainWindow::beginScan, QKeySequence(Qt::Key_F5));
     tools->addAction("查看覆盖范围", this, &MainWindow::showCoverage);
-    auto *help = menuBar()->addMenu("帮助");
+    auto *help = menus->addMenu("帮助");
     help->addAction(
         "查询语法速查", this, [this] { syntaxDialog(this); }, QKeySequence(Qt::Key_F1));
     help->addAction("关于 SlothFind", this, [this] { aboutDialog(this); });
@@ -650,7 +658,8 @@ void MainWindow::useScope(Scope scope) {
         scope.extraRoots = scope_.extraRoots;
     }
     applySavedExclusions(scope, settings_);
-    if (scope.paths() == scope_.paths() && scope.excludes == scope_.excludes)
+    if (scope.paths() == scope_.paths() && scope.excludes == scope_.excludes &&
+        scope.skipHiddenRoots == scope_.skipHiddenRoots)
         return;
     scope_ = std::move(scope);
     rescope();
@@ -700,7 +709,7 @@ void MainWindow::showEvent(QShowEvent *event) {
                 chooseRoot();
         });
     }
-    if (scanning())
+    if (scanning() && hasSearch())
         previewTimer_.start();
     else if (pending_ && snapshot_)
         queryTimer_.start();
@@ -743,13 +752,14 @@ void MainWindow::disconnectWatcher() {
         notifier_ = nullptr;
     }
 }
-void MainWindow::clearIndexView() {
+bool MainWindow::hasSearch() const {
+    return spec_.type != Type::All || !spec_.text.trimmed().isEmpty();
+}
+void MainWindow::clearResults() {
     ++querySeq_;
     invalidateAction();
     if (queryStop_)
         queryStop_->store(true);
-    snapshot_.reset();
-    withheld_.clear();
     selectionChanges_ = {};
     previousOrder_.reset();
     visibleGroups_ = {};
@@ -757,10 +767,16 @@ void MainWindow::clearIndexView() {
     firstAction_ = FirstAction::None;
     error_.clear();
     message_->clear();
-    model_->replace({}, {});
+    if (model_->snapshot())
+        model_->replace({}, {});
     pending_ = false;
     queryTimer_.stop();
     banner_->hide();
+}
+void MainWindow::clearIndexView() {
+    snapshot_.reset();
+    withheld_.clear();
+    clearResults();
 }
 void MainWindow::beginScan() {
     startFullScan(false);
@@ -878,13 +894,12 @@ void MainWindow::withholdDirectories(const FileChanges &changes) {
     if (newlyWithheld.isEmpty())
         return;
     withheld_.unite(newlyWithheld);
-    model_->withhold(newlyWithheld);
-    // Keep the row mapping until both sides of the rename have been verified. The
-    // withheld rows already expose neither text nor actions during reconciliation.
-    if (changes.moves.isEmpty() && changes.departures.isEmpty())
+    if (displayed)
+        model_->withhold(newlyWithheld);
+    // Revoke affected data and actions immediately, but keep the row mapping until
+    // reconciliation. Only an outstanding query can still publish the old paths.
+    if (pending_)
         requestQuery(false, true);
-    else
-        status();
     emit snapshotChanged();
 }
 void MainWindow::toggleScanPause() {
@@ -892,7 +907,7 @@ void MainWindow::toggleScanPause() {
         return;
     paused_ = !paused_;
     scanGate_->setPaused(paused_);
-    if (!paused_ && !previewGuard_ && isVisible())
+    if (!paused_ && !previewGuard_ && isVisible() && hasSearch())
         previewTimer_.start();
     status();
     emit snapshotChanged();
@@ -932,7 +947,8 @@ void MainWindow::scanFinished() {
     cacheChanges_.rebuild |= index_->lastWasFull();
     cacheChanges_.mergeForCache(scanBatch_);
     if ((!liveUpdate_ && !changes_.empty()) || changedDirectory(changes_, view)) {
-        selectionChanges_.merge(scanBatch_);
+        if (model_->snapshot())
+            selectionChanges_.merge(scanBatch_);
         if (hadPreview)
             clearIndexView();
         else
@@ -944,7 +960,7 @@ void MainWindow::scanFinished() {
     }
     if (!changes_.empty())
         changeTimer_.start(changes_.departures.isEmpty() ? 35 : 100);
-    const bool keepRows = (liveUpdate_ || hadPreview) && snapshot_ && view->available;
+    const bool keepRows = (liveUpdate_ || hadPreview) && model_->snapshot() && view->available;
     if (keepRows) {
         selectionChanges_.merge(scanBatch_);
         for (const auto &path : changes_.changedNames)
@@ -958,6 +974,10 @@ void MainWindow::scanFinished() {
     lostEvents_ = false;
     listenForChanges();
     emit snapshotChanged();
+    if (!hasSearch()) {
+        status();
+        return;
+    }
     const auto first = firstAction_;
     requestQuery(false, keepRows);
     firstAction_ = first;
@@ -977,14 +997,14 @@ void MainWindow::stopPreview() {
     previewGuard_.reset();
 }
 void MainWindow::requestColdPreview() {
-    if (scanGate_ && scanning() && !hasCache_ && isVisible() && !paused_) {
+    if (scanGate_ && scanning() && !hasCache_ && isVisible() && !paused_ && hasSearch()) {
         auto spec = spec_;
         spec.today = clock_().date();
         scanGate_->request(spec, previewSeq_);
     }
 }
 void MainWindow::launchPreview(CacheHints hints) {
-    if (previewRunning_ || previewGuard_ || !scanning() || !isVisible() || paused_)
+    if (previewRunning_ || previewGuard_ || !scanning() || !isVisible() || paused_ || !hasSearch())
         return;
     if (hints.names.isEmpty() && !hasCache_) {
         requestColdPreview();
@@ -1015,7 +1035,7 @@ void MainWindow::launchPreview(CacheHints hints) {
 void MainWindow::previewFinished() {
     previewRunning_ = false;
     auto preview = std::move(*previewWorker_.result());
-    if (!scanning() || !isVisible() || paused_)
+    if (!scanning() || !isVisible() || paused_ || !hasSearch())
         return;
     if (previewRunningSeq_ != previewSeq_) {
         if (!previewTimer_.isActive())
@@ -1053,6 +1073,16 @@ void MainWindow::invalidatePreview() {
         previewTimer_.start();
 }
 void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
+    if (!hasSearch()) {
+        // A startup preview is only a partial catalog. Keep a complete live index
+        // available for the next query, never the rows from a cancelled preview.
+        if (previewGuard_)
+            snapshot_.reset();
+        stopPreview();
+        clearResults();
+        status();
+        return;
+    }
     if (scanning()) {
         if (scanGate_ && isVisible() && !indexChanged)
             scanGate_->interaction.store(true);
@@ -1097,7 +1127,7 @@ void MainWindow::requestQuery(bool sortOnly, bool indexChanged) {
         queryTimer_.start();
 }
 void MainWindow::launchQuery() {
-    if (!snapshot_ || queryRunning_)
+    if (!snapshot_ || queryRunning_ || !pending_)
         return;
     if (sortOnly_ && spec_.order == visibleField_ && spec_.descending == visibleDescending_) {
         pending_ = false;
@@ -1180,7 +1210,7 @@ void MainWindow::queryFinished() {
     // selection map can be released immediately after the model update.
     auto result = std::move(*queryWorker_.result());
     if (querying_ != querySeq_) {
-        if (snapshot_ && isVisible())
+        if (pending_ && snapshot_ && isVisible())
             queryTimer_.start();
         return;
     }
@@ -1221,6 +1251,8 @@ void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRo
         activateFirst(firstAction_);
 }
 void MainWindow::activateFirst(FirstAction action) {
+    if (!hasSearch())
+        return;
     if (pending_ || (scanning() && !model_->rowCount())) {
         firstAction_ = action;
         return;
@@ -1246,7 +1278,9 @@ void MainWindow::status() {
         count = QStringLiteral("已核验 %1 项结果 · 继续校验中").arg(model_->rowCount());
     else if (scanning())
         count = hasCache_ ? "正在校验索引…" : "正在读取目录…";
-    else if (pending_)
+    else if (!hasSearch())
+        count = "等待搜索";
+    else if (pending_ && !refreshRows_)
         count = sortOnly_ ? "正在排序…" : "正在查询…";
     else if (snapshot_ && (snapshot_->skipped || !snapshot_->watchError.isEmpty()) &&
              !model_->rowCount() && error_.isEmpty())
@@ -1275,17 +1309,21 @@ void MainWindow::status() {
     const int freeWidth = width() - count_->sizeHint().width() - coverage_->sizeHint().width()
                         - (shortcutNotice_->isHidden() ? 0 : shortcutNotice_->sizeHint().width()) - 48;
     copyHint_->setVisible(width() >= 860 && freeWidth >= 360);
-    keyHints_->setVisible(width() >= 720 && freeWidth >= keyHints_->sizeHint().width());
+    keyHints_->setVisible(model_->rowCount() && width() >= 720 && freeWidth >= keyHints_->sizeHint().width());
     scanLine_->setVisible(isVisible() && scanning() && !paused_);
-    const bool empty = model_->rowCount() == 0 && (!pending_ || scanRunning_);
+    const bool empty = model_->rowCount() == 0 && (!pending_ || refreshRows_ || scanRunning_);
     emptyState_->setVisible(empty);
     updateSearchFrame();
     if (!empty)
         return;
     const bool issue = !error_.isEmpty() ||
                        (snapshot_ && (snapshot_->skipped || !snapshot_->watchError.isEmpty()));
-    stateIcon_->setPixmap(
-        controlIcon(issue ? ControlGlyph::Error : ControlGlyph::Search, dark).pixmap(28, 28));
+    const int iconState = int(issue) + 2 * int(dark);
+    if (stateIcon_->property("iconState") != iconState) {
+        stateIcon_->setPixmap(
+            controlIcon(issue ? ControlGlyph::Error : ControlGlyph::Search, dark).pixmap(28, 28));
+        stateIcon_->setProperty("iconState", iconState);
+    }
     QString title, detail, action;
     if (paused_) {
         title = "扫描已暂停";
@@ -1306,6 +1344,14 @@ void MainWindow::status() {
         title = "目录暂不可用";
         detail = "请检查目录和读取权限，或重新选择查找范围。";
         action = "查看覆盖详情";
+    } else if (!hasSearch()) {
+        title = "输入关键词开始查找";
+        detail = spec_.matchPath ? "也可以选择文件类型，或输入 wfn:* 查看全部。"
+                                 : "也可以选择文件类型，或输入 * 查看全部。";
+        if (snapshot_->skipped || !snapshot_->watchError.isEmpty()) {
+            detail = snapshot_->skipped ? "部分目录未能读取。" : "部分目录的变化可能未更新。";
+            action = "查看覆盖详情";
+        }
     } else if (snapshot_->skipped) {
         title = "已收录范围内无匹配";
         detail = "部分目录未能读取，可查看覆盖详情。";
@@ -1314,9 +1360,6 @@ void MainWindow::status() {
         title = "已收录范围内无匹配";
         detail = "部分目录的变化可能未更新，按 F5 重新校验。";
         action = "查看覆盖详情";
-    } else if (edit_->text().isEmpty() && type_->currentIndex() == 0) {
-        title = "目录中暂无可显示的项目";
-        detail = "新建文件后，结果会自动更新。";
     } else {
         title = "没有找到匹配项";
         detail = "试试更短的关键词，或清除当前筛选。";
@@ -1330,7 +1373,9 @@ void MainWindow::status() {
 QString MainWindow::coverageStatus() const {
     if (paused_)
         return "扫描已暂停";
-    if (lostEvents_ || !withheld_.isEmpty() || previewGuard_)
+    // A normal inotify batch still has live coverage. The details dialog can
+    // report the affected paths being verified without flashing the badge.
+    if (lostEvents_ || previewGuard_)
         return "校验中";
     if (scanning())
         return hasCache_ ? "校验中" : "正在读取";
@@ -1394,7 +1439,8 @@ void MainWindow::applyOptions(const Preferences &next, Scope scope, bool resetWi
     }
     if (resetWidths)
         static_cast<ResultHeader *>(table_->horizontalHeader())->resetWidths();
-    if (scope.paths() != scope_.paths() || scope.excludes != scope_.excludes) {
+    if (scope.paths() != scope_.paths() || scope.excludes != scope_.excludes ||
+        scope.skipHiddenRoots != scope_.skipHiddenRoots) {
         setPersistentScope(std::move(scope));
     }
     settings_.sync();
@@ -1404,6 +1450,7 @@ void MainWindow::setPersistentScope(Scope scope) {
     settings_.setValue("root", scope_.root);
     settings_.setValue("extraRoots", storedPaths(scope_.extraRoots));
     settings_.setValue("excludedPaths", storedPaths(scope_.excludes));
+    settings_.setValue("skipHiddenRoots", storedPaths(scope_.skipHiddenRoots));
     settings_.sync();
     askedRoot_ = true;
     rescope();

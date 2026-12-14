@@ -330,7 +330,7 @@ QByteArray scopeDigest(const Scope &scope) {
     auto paths = effective.paths();
     std::sort(paths.begin(), paths.end());
     for (const auto &path : paths) {
-        hash.addData("\0r", 2);
+        hash.addData(effective.skipHiddenRoots.contains(path) ? "\0r" : "\0h", 2);
         hash.addData(path);
     }
     for (const auto &path : effective.excludes) {

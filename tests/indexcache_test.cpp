@@ -38,6 +38,28 @@ struct Tree {
 class CacheTest : public QObject {
     Q_OBJECT
   private slots:
+    void hiddenDirectoryPreviewsRespectScope() {
+        Tree tree;
+        const auto hidden = tree.root + "/.资料";
+        QVERIFY(!::mkdir(hidden, 0700) && put(hidden + "/报告"));
+        sf::IndexCache cache(tree.dir);
+        QVERIFY(cache.open(tree.scope) && cache.store(*sf::scan(tree.scope), all()));
+        auto hints = tree.hints();
+        hints.names[tree.root] += QVector<QByteArray>{".", ".."};
+        sf::IndexWatcher guard;
+        const auto preview = sf::verifyHints(tree.scope, hints, guard);
+        QVERIFY(preview);
+        QCOMPARE(preview->entries.size(), 2);
+        for (const auto &entry : preview->entries)
+            QVERIFY(sf::currentEntry(*preview, entry));
+
+        tree.scope.skipHiddenRoots = {tree.root};
+        QVERIFY(tree.hints().names.isEmpty());
+        sf::IndexWatcher next;
+        QVERIFY(!sf::verifyHints(tree.scope, hints, next));
+        QVERIFY(cache.open(tree.scope));
+        QCOMPARE(cache.generation(), qint64(0));
+    }
     void fullStoreKeepsRootsAndEmptyDirectories() {
         Tree tree;
         const auto other = tree.base + "/other";

@@ -2,19 +2,25 @@
 #include "ui/icons.h"
 #include "ui/resultmodel.h"
 #include <QApplication>
+#include <QCheckBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QHeaderView>
 #include <QLabel>
-#include <QListWidget>
+#include <QLineEdit>
+#include <QPainter>
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QShortcut>
 #include <QStandardPaths>
+#include <QTreeWidget>
 #include <QWindow>
 #include <QVBoxLayout>
+#include <unistd.h>
 
 namespace sf {
 void fitDesktop(QWidget *window) {
@@ -49,6 +55,35 @@ void dialogHeading(QVBoxLayout *layout, const QString &title, const QString &det
         layout->addWidget(plainLabel(detail, "secondary"));
 }
 namespace {
+class Switch final : public QCheckBox {
+  public:
+    QSize sizeHint() const override {
+        return {40, 24};
+    }
+
+  protected:
+    bool hitButton(const QPoint &pos) const override {
+        return rect().contains(pos);
+    }
+    void paintEvent(QPaintEvent *) override {
+        QPainter p(this);
+        p.setRenderHint(QPainter::Antialiasing);
+        if (!isEnabled())
+            p.setOpacity(0.45);
+        const QRectF track((width() - 32) / 2.0, (height() - 16) / 2.0, 32, 16);
+        p.setPen(Qt::NoPen);
+        p.setBrush(isChecked() ? palette().link() : palette().dark());
+        p.drawRoundedRect(track, 8, 8);
+        p.setBrush(palette().base().color().lightness() < 128 ? QBrush(QColor("#172552"))
+                                                              : QBrush(Qt::white));
+        p.drawEllipse(QRectF(track.x() + (isChecked() ? 17 : 3), track.y() + 2, 12, 12));
+        if (hasFocus()) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(palette().link(), 1, Qt::DashLine));
+            p.drawRoundedRect(track.adjusted(-2, -2, 2, 2), 10, 10);
+        }
+    }
+};
 // Long paths and lists of inaccessible roots must not push the dialog buttons off screen.
 QVBoxLayout *scrollingDetails(QVBoxLayout *outer) {
     auto *area = new QScrollArea;
@@ -73,7 +108,7 @@ void fact(QFormLayout *form, const QString &label, const QString &value) {
     text->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     form->addRow(plainLabel(label, "secondary"), text);
 }
-QDialogButtonBox *footer(QDialog &dialog, QVBoxLayout *layout, const QString &ok) {
+QDialogButtonBox *footer(QDialog &dialog, QVBoxLayout *layout, const QString &ok, bool autoAccept = true) {
     if (dialog.testAttribute(Qt::WA_Resized))
         fitDesktop(&dialog);
     layout->addSpacing(6);
@@ -84,69 +119,203 @@ QDialogButtonBox *footer(QDialog &dialog, QVBoxLayout *layout, const QString &ok
     primary->setObjectName("primaryButton");
     primary->setDefault(true);
     layout->addWidget(buttons);
-    QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    if (autoAccept)
+        QObject::connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
     QObject::connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     return buttons;
 }
 } // namespace
+QCheckBox *toggleSwitch(const QString &label, bool enabled, const char *name) {
+    auto *box = new Switch;
+    box->setObjectName(name);
+    box->setAccessibleName(label);
+    box->setChecked(enabled);
+    return box;
+}
+RootEditor::RootEditor(const Scope &current, bool firstRun) : firstRun_(firstRun) {
+    auto *layout = new QVBoxLayout(this);
+    layout->setContentsMargins(0, 0, 0, 0);
+    auto *row = new QHBoxLayout;
+    input_ = new QLineEdit;
+    input_->setObjectName("rootPath");
+    input_->setAccessibleName("包含目录路径");
+    input_->setPlaceholderText("输入目录路径，回车添加");
+    auto *add = new QPushButton("添加");
+    add->setObjectName("addRoot");
+    add->setEnabled(false);
+    auto *browse = new QPushButton("浏览…");
+    row->addWidget(input_, 1);
+    row->addWidget(add);
+    row->addWidget(browse);
+    layout->addLayout(row);
+    error_ = plainLabel({}, "rootFeedback");
+    error_->hide();
+    layout->addWidget(error_);
+    list_ = new QTreeWidget;
+    list_->setRootIsDecorated(false);
+    list_->setObjectName(firstRun ? "scopeChoices" : "includedRoots");
+    list_->setHeaderLabels({"包含目录", "包含隐藏目录"});
+    list_->headerItem()->setTextAlignment(1, Qt::AlignCenter);
+    list_->header()->setSectionsMovable(false);
+    list_->header()->setStretchLastSection(false);
+    list_->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    list_->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    list_->setTextElideMode(Qt::ElideMiddle);
+    list_->setMinimumHeight(list_->fontMetrics().height() * 3 + 16);
+    layout->addWidget(list_, 1);
+    for (const auto &path : current.paths())
+        append(path, true, !current.skipHiddenRoots.contains(path));
+    if (list_->topLevelItemCount())
+        list_->setCurrentItem(list_->topLevelItem(0));
+    if (firstRun) {
+        list_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Ignored);
+        append(QFile::encodeName(QDir::homePath()), current.root.isEmpty());
+        const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+        if (!documents.isEmpty() && QDir(documents).exists())
+            append(QFile::encodeName(documents), false);
+        connect(list_, &QTreeWidget::itemChanged, this, [this](QTreeWidgetItem *item) {
+            if (auto *box = list_->itemWidget(item, 1))
+                box->setEnabled(item->checkState(0) == Qt::Checked);
+        });
+    } else {
+        auto *remove = new QPushButton("移出");
+        row->addWidget(remove);
+        remove->setEnabled(list_->currentItem());
+        connect(list_, &QTreeWidget::currentItemChanged, remove,
+                [remove](QTreeWidgetItem *item) { remove->setEnabled(item); });
+        connect(remove, &QPushButton::clicked, this, [this] {
+            auto *item = list_->currentItem();
+            if (item && confirmChange(window(), "移出查找范围",
+                                      displayPath(item->data(0, Qt::UserRole).toByteArray()) +
+                                          "\n\n保存后停止收录此范围，磁盘文件会保留。", "移出范围"))
+                delete item;
+        });
+    }
+    connect(input_, &QLineEdit::textChanged, this, [this, add](const QString &text) {
+        add->setEnabled(!text.isEmpty());
+        error_->hide();
+    });
+    // Return adds a row without also triggering the dialog's default button.
+    for (auto key : {Qt::Key_Return, Qt::Key_Enter}) {
+        auto *shortcut = new QShortcut(QKeySequence(key), input_);
+        shortcut->setContext(Qt::WidgetShortcut);
+        connect(shortcut, &QShortcut::activated, this, &RootEditor::addPending);
+    }
+    connect(add, &QPushButton::clicked, this, &RootEditor::addPending);
+    connect(browse, &QPushButton::clicked, this, [this] {
+        const auto *item = list_->currentItem();
+        const auto path = QFileDialog::getExistingDirectory(
+            window(), "添加本地目录",
+            item ? QFile::decodeName(item->data(0, Qt::UserRole).toByteArray()) : QDir::homePath(),
+            QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
+        if (!path.isEmpty()) {
+            input_->setText(path);
+            addPending();
+        }
+    });
+}
+void RootEditor::append(const QByteArray &path, bool selected, bool includeHidden) {
+    for (int i = 0; i < list_->topLevelItemCount(); ++i) {
+        auto *item = list_->topLevelItem(i);
+        if (item->data(0, Qt::UserRole).toByteArray() == path) {
+            if (selected) {
+                list_->setCurrentItem(item);
+                if (firstRun_)
+                    item->setCheckState(0, Qt::Checked);
+            }
+            return;
+        }
+    }
+    auto *item = new QTreeWidgetItem(list_);
+    const auto label = displayPath(path);
+    item->setData(0, Qt::UserRole, path);
+    item->setText(0, firstRun_ ? label : label + "\n保存后校验");
+    item->setToolTip(0, label);
+    if (firstRun_)
+        item->setCheckState(0, selected ? Qt::Checked : Qt::Unchecked);
+    auto *box = toggleSwitch(label + " 包含隐藏目录", includeHidden, "includeHiddenDirectories");
+    box->setEnabled(selected);
+    item->setSizeHint(1, box->sizeHint() + QSize(0, 6));
+    list_->setItemWidget(item, 1, box);
+    connect(box, &QCheckBox::clicked, list_, [this, item] { list_->setCurrentItem(item); });
+    if (selected)
+        list_->setCurrentItem(item);
+}
+bool RootEditor::addPending() {
+    QString path = input_->text();
+    if (path.isEmpty())
+        return true;
+    if (path == "~" || path.startsWith("~/"))
+        path.replace(0, 1, QDir::homePath());
+    const auto raw = QFile::encodeName(QDir::cleanPath(path));
+    if (!raw.startsWith('/') || raw.contains('\0')) {
+        error_->setText("请输入以 / 或 ~/ 开头的目录路径。");
+    } else {
+        const int fd = localIndexLocation(raw) ? openWatchPath(raw) : -1;
+        const bool accessible = fd >= 0 && !::faccessat(fd, ".", R_OK | X_OK, 0);
+        if (fd >= 0)
+            ::close(fd);
+        if (accessible) {
+            append(raw, true);
+            input_->clear();
+            input_->setFocus();
+            return true;
+        }
+        error_->setText("请选择可读的本地目录，路径不能经过符号链接。");
+    }
+    error_->show();
+    input_->setFocus();
+    return false;
+}
+Scope RootEditor::scope() const {
+    Scope result;
+    QVector<QByteArray> paths;
+    for (int i = 0; i < list_->topLevelItemCount(); ++i) {
+        auto *item = list_->topLevelItem(i);
+        if (firstRun_ && item->checkState(0) != Qt::Checked)
+            continue;
+        const auto path = item->data(0, Qt::UserRole).toByteArray();
+        paths.append(path);
+        const auto *box = qobject_cast<QCheckBox *>(list_->itemWidget(item, 1));
+        if (box && !box->isChecked())
+            result.skipHiddenRoots.append(path);
+    }
+    result.setPaths(paths);
+    return result;
+}
+void RootEditor::bindStartButton(QPushButton *button) {
+    auto update = [this, button] {
+        button->setEnabled(!input_->text().isEmpty() || !scope().root.isEmpty());
+    };
+    connect(list_, &QTreeWidget::itemChanged, button, update);
+    connect(input_, &QLineEdit::textChanged, button, update);
+    update();
+}
 std::optional<Scope> chooseScope(QWidget *parent, const Scope &current) {
     QDialog dlg(parent);
     dlg.setObjectName("scopeDialog");
     dlg.setWindowTitle("选择查找范围");
-    dlg.resize(480, 330);
-    auto *layout = new QVBoxLayout(&dlg);
-    layout->setContentsMargins(18, 16, 18, 14);
-    dialogHeading(layout, "选择查找范围", "勾选要查的目录。只查一个子目录时，请取消勾选主目录。");
-    auto *list = new QListWidget;
-    list->setObjectName("scopeChoices");
-    layout->addWidget(list, 1);
-    auto add = [list](const QByteArray &path, bool checked) {
-        if (path.isEmpty())
-            return;
-        for (int i = 0; i < list->count(); ++i)
-            if (list->item(i)->data(Qt::UserRole).toByteArray() == path) {
-                if (checked)
-                    list->item(i)->setCheckState(Qt::Checked);
-                return;
-            }
-        auto *item = new QListWidgetItem(displayPath(path), list);
-        item->setData(Qt::UserRole, path);
-        item->setCheckState(checked ? Qt::Checked : Qt::Unchecked);
-        item->setToolTip(displayPath(path));
-    };
-    for (const auto &path : current.paths())
-        add(path, true);
-    add(QFile::encodeName(QDir::homePath()), current.root.isEmpty());
-    const auto documents = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
-    if (QDir(documents).exists())
-        add(QFile::encodeName(documents), false);
-    auto *browse = new QPushButton("添加其他本地目录…");
-    layout->addWidget(browse);
-    QObject::connect(browse, &QPushButton::clicked, &dlg, [&] {
-        const auto path = QFileDialog::getExistingDirectory(&dlg, "添加本地目录", QDir::homePath(),
-                                                            QFileDialog::ShowDirsOnly |
-                                                                QFileDialog::DontResolveSymlinks);
-        if (!path.isEmpty())
-            add(QFile::encodeName(path), true);
-    });
-    layout->addWidget(plainLabel("仅在本机读取名称和必要属性，跳过隐藏项和未选择的挂载点。", "note"));
-    auto *buttons = footer(dlg, layout, "开始查找");
+    dlg.resize(520, qMax(375, 10 * dlg.fontMetrics().height() + 100));
+    auto *outer = new QVBoxLayout(&dlg);
+    outer->setContentsMargins(18, 16, 18, 14);
+    auto *layout = scrollingDetails(outer);
+    dialogHeading(layout, "选择查找范围", "只查子目录时，请取消勾选主目录。");
+    auto *editor = new RootEditor(current, true);
+    layout->addWidget(editor, 1);
+    layout->addWidget(plainLabel("仅在本机索引名称和属性，跳过未选挂载点。", "note"));
+    auto *buttons = footer(dlg, outer, "开始查找", false);
     auto *later = buttons->addButton(QDialogButtonBox::Cancel);
     later->setIcon(QIcon());
     later->setText("稍后设置");
-    auto selected = [&] {
-        QVector<QByteArray> paths;
-        for (int i = 0; i < list->count(); ++i)
-            if (list->item(i)->checkState() == Qt::Checked)
-                paths.append(list->item(i)->data(Qt::UserRole).toByteArray());
-        return paths;
-    };
-    QObject::connect(list, &QListWidget::itemChanged, &dlg,
-                     [&] { buttons->button(QDialogButtonBox::Ok)->setEnabled(!selected().isEmpty()); });
+    editor->bindStartButton(buttons->button(QDialogButtonBox::Ok));
+    QObject::connect(buttons, &QDialogButtonBox::accepted, &dlg, [&] {
+        if (editor->addPending())
+            dlg.accept();
+    });
     if (dlg.exec() != QDialog::Accepted)
         return {};
-    auto result = current;
-    result.setPaths(selected());
+    auto result = editor->scope();
+    result.excludes = current.excludes;
     return result;
 }
 CoverageChoice coverageDialog(QWidget *parent, const Scope &scope, const Snapshot &snap, bool verifying, const QString &cacheError) {
@@ -238,7 +407,7 @@ PropertyChoice propertiesDialog(QWidget *parent, const Entry &e) {
 }
 void aboutDialog(QWidget *parent) {
     QDialog dlg(parent);
-    dlg.setWindowTitle("关于 SlothFind");
+    dlg.setWindowTitle("关于");
     auto *layout = new QVBoxLayout(&dlg);
     layout->setContentsMargins(24, 18, 24, 16);
     auto *logo = new QLabel;

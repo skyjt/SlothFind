@@ -12,7 +12,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
-#include <QPainter>
+#include <QTreeWidget>
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
@@ -81,33 +81,6 @@ void Preferences::save(QSettings &s) const {
         QFile::remove(historyFile(s));
 }
 namespace {
-class Switch final : public QCheckBox {
-  public:
-    QSize sizeHint() const override {
-        return {40, 24};
-    }
-
-  protected:
-    bool hitButton(const QPoint &pos) const override {
-        return rect().contains(pos);
-    }
-    void paintEvent(QPaintEvent *) override {
-        QPainter p(this);
-        p.setRenderHint(QPainter::Antialiasing);
-        const QRectF track(3, (height() - 16) / 2.0, 32, 16);
-        p.setPen(Qt::NoPen);
-        p.setBrush(isChecked() ? palette().link() : palette().dark());
-        p.drawRoundedRect(track, 8, 8);
-        p.setBrush(palette().base().color().lightness() < 128 ? QBrush(QColor("#172552"))
-                                                              : QBrush(Qt::white));
-        p.drawEllipse(QRectF(track.x() + (isChecked() ? 17 : 3), track.y() + 2, 12, 12));
-        if (hasFocus()) {
-            p.setBrush(Qt::NoBrush);
-            p.setPen(QPen(palette().link(), 1, Qt::DashLine));
-            p.drawRoundedRect(track.adjusted(-2, -2, 2, 2), 10, 10);
-        }
-    }
-};
 void settingRow(QVBoxLayout *page, const QString &title, const QString &detail, QWidget *control) {
     auto *row = new QHBoxLayout;
     auto *labels = new QVBoxLayout;
@@ -126,11 +99,8 @@ void settingRow(QVBoxLayout *page, const QString &title, const QString &detail, 
 }
 QCheckBox *check(QVBoxLayout *page, const QString &label, const QString &detail, bool enabled,
                  const char *name) {
-    auto *box = new Switch;
-    box->setObjectName(name);
-    box->setAccessibleName(label);
+    auto *box = toggleSwitch(label, enabled, name);
     box->setFixedSize(box->sizeHint());
-    box->setChecked(enabled);
     settingRow(page, label, detail, box);
     return box;
 }
@@ -148,18 +118,17 @@ QVBoxLayout *addPage(QStackedWidget *stack, const QString &title) {
     stack->addWidget(scroll);
     return layout;
 }
-QListWidget *directoryList(QVBoxLayout *layout, const QString &label, const QVector<QByteArray> &paths,
-                           bool included, QWidget *parent) {
+QListWidget *exclusionList(QVBoxLayout *layout, const QVector<QByteArray> &paths, QWidget *parent) {
     auto *row = new QHBoxLayout;
-    auto *caption = plainLabel(label);
+    auto *caption = plainLabel("排除目录");
     row->addWidget(caption, 1);
-    auto *add = new QPushButton(included ? "添加目录…" : "添加排除…");
+    auto *add = new QPushButton("添加排除…");
     auto *remove = new QPushButton("移出");
     row->addWidget(add);
     row->addWidget(remove);
     layout->addLayout(row);
     auto *list = new QListWidget;
-    list->setObjectName(included ? "includedRoots" : "excludedPaths");
+    list->setObjectName("excludedPaths");
     list->setSelectionMode(QAbstractItemView::SingleSelection);
     list->setMinimumHeight(40);
     list->setMaximumHeight(72);
@@ -183,20 +152,13 @@ QListWidget *directoryList(QVBoxLayout *layout, const QString &label, const QVec
     QObject::connect(add, &QPushButton::clicked, list, [=] {
         const auto selected = list->currentItem();
         const auto path = QFileDialog::getExistingDirectory(
-            parent, label,
+            parent, "排除目录",
             selected ? QFile::decodeName(selected->data(Qt::UserRole).toByteArray()) : QDir::homePath(),
             QFileDialog::ShowDirsOnly | QFileDialog::DontResolveSymlinks);
         if (!path.isEmpty())
             append(QFile::encodeName(path));
     });
-    QObject::connect(remove, &QPushButton::clicked, list, [=] {
-        const auto *item = list->currentItem();
-        if (!item)
-            return;
-        if (included &&
-            !confirmChange(parent, "移出查找范围",
-                           displayPath(item->data(Qt::UserRole).toByteArray()) + "\n\n保存后停止收录此范围，磁盘文件会保留。", "移出范围"))
-            return;
+    QObject::connect(remove, &QPushButton::clicked, list, [list] {
         delete list->takeItem(list->currentRow());
     });
     return list;
@@ -213,7 +175,7 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
                              Page start, QWidget *parent)
     : QDialog(parent) {
     setObjectName("optionsDialog");
-    setWindowTitle("SlothFind 选项");
+    setWindowTitle("选项");
     resize(760, 485);
     fitDesktop(this);
     auto *outer = new QVBoxLayout(this);
@@ -225,13 +187,16 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     nav_ = new QListWidget;
     nav_->setObjectName("optionsNav");
     nav_->setAccessibleName("设置分类");
-    nav_->setFixedWidth(qMax(136, nav_->fontMetrics().horizontalAdvance("快捷键与后台") + 54));
+    nav_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     nav_->addItems({"常规", "索引范围", "搜索", "快捷键与后台"});
     body->addWidget(nav_);
     const bool dark = parent->palette().base().color().lightness() < 128;
     for (int i = 0; i < nav_->count(); ++i)
         nav_->item(i)->setIcon(controlIcon(ControlGlyph(i), dark));
     nav_->setIconSize(QSize(17, 17));
+    // Account for the actual style's icon spacing and selected-item border.
+    nav_->ensurePolished();
+    nav_->setFixedWidth(qMax(136, nav_->sizeHintForColumn(0) + 16));
     auto *pages = new QStackedWidget;
     body->addWidget(pages, 1);
     auto *general = addPage(pages, "常规设置");
@@ -257,15 +222,17 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     });
     general->addStretch();
     auto *index = addPage(pages, "索引范围");
+    index->setSpacing(6);
     summary_ = plainLabel("", "note");
     index->addWidget(summary_);
-    roots_ = directoryList(index, "包含目录", scope.paths(), true, this);
-    const bool compact = height() < 470 || fontMetrics().height() > 17;
-    roots_->setMaximumHeight(compact ? 82 : 114);
+    roots_ = new RootEditor(scope, false);
+    index->addWidget(roots_);
+    // Keep the column labels and two roots with their coverage details visible at normal scale.
+    roots_->list()->setMaximumHeight(qMax(140, 5 * fontMetrics().height() + 16));
     setSnapshot(snap);
-    excludes_ = directoryList(index, "排除目录", scope.excludes, false, this);
-    if (compact)
-        excludes_->setMaximumHeight(56);
+    excludes_ = exclusionList(index, scope.excludes, this);
+    if (height() < 470 || fontMetrics().height() > 17)
+        excludes_->setMaximumHeight(44);
     auto *scanButtons = new QHBoxLayout;
     index->addLayout(scanButtons);
     auto *refresh = new QPushButton("重新校验当前范围");
@@ -318,14 +285,18 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     error_->setVisible(!error.isEmpty());
     keys->addWidget(error_);
     auto *shortcuts = new QFormLayout;
+    shortcuts->setVerticalSpacing(8);
     for (const auto &entry :
          QVector<QPair<QString, QString>>{{"聚焦搜索框", "Ctrl+F / F3"},
                                           {"打开 / 在父目录中定位", "Enter / Ctrl+Enter"},
                                           {"复制文件 / 复制路径", "Ctrl+C / Ctrl+Shift+C"},
                                           {"属性 / 刷新", "Alt+Enter / F5"},
                                           {"返回搜索框 / 隐藏窗口", "Esc"},
-                                          {"退出 SlothFind", "Ctrl+Q"}})
-        shortcuts->addRow(plainLabel(entry.first), plainLabel(entry.second, "secondary"));
+                                          {"退出 SlothFind", "Ctrl+Q"}}) {
+        auto *label = plainLabel(entry.first);
+        label->setWordWrap(false);
+        shortcuts->addRow(label, plainLabel(entry.second, "secondary"));
+    }
     keys->addLayout(shortcuts);
     keys->addStretch();
     auto *bottom = new QHBoxLayout;
@@ -343,15 +314,21 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
         button->style()->unpolish(button);
         button->style()->polish(button);
     }
-    connect(buttons, &QDialogButtonBox::accepted, this, &OptionsDialog::saveRequested);
+    connect(buttons, &QDialogButtonBox::accepted, this, [this] {
+        if (roots_->addPending())
+            emit saveRequested();
+        else
+            nav_->setCurrentRow(Index);
+    });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(nav_, &QListWidget::currentRowChanged, pages, &QStackedWidget::setCurrentIndex);
     nav_->setCurrentRow(start);
 }
 void OptionsDialog::setSnapshot(const Snapshot &s) {
-    for (int i = 0; i < roots_->count(); ++i) {
-        auto *item = roots_->item(i);
-        const auto root = item->data(Qt::UserRole).toByteArray();
+    auto *list = roots_->list();
+    for (int i = 0; i < list->topLevelItemCount(); ++i) {
+        auto *item = list->topLevelItem(i);
+        const auto root = item->data(0, Qt::UserRole).toByteArray();
         QString details;
         if (s && s->status.contains(root)) {
             const auto info = s->status.value(root);
@@ -370,8 +347,8 @@ void OptionsDialog::setSnapshot(const Snapshot &s) {
         } else
             details = s && !s->partial ? "保存后校验" : "等待校验";
         const auto text = displayPath(root) + '\n' + details;
-        item->setText(text);
-        item->setToolTip(text.toHtmlEscaped().replace("\n", "<br>"));
+        item->setText(0, text);
+        item->setToolTip(0, text.toHtmlEscaped().replace("\n", "<br>"));
     }
     summary_->setText(s && s->partial ? QString("正在校验索引 · %1 项已核验").arg(s->entries.size())
                         : s ? QString("已收录 %1 项　·　未覆盖 %2 处　·　最近校验 %3")
@@ -397,8 +374,7 @@ Preferences OptionsDialog::preferences() const {
     return p;
 }
 Scope OptionsDialog::scope() const {
-    Scope s;
-    s.setPaths(pathsFrom(roots_));
+    auto s = roots_->scope();
     s.excludes = pathsFrom(excludes_);
     return s;
 }

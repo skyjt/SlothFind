@@ -8,6 +8,9 @@ namespace {
 constexpr uint32_t events = IN_CREATE | IN_CLOSE_WRITE | IN_MODIFY | IN_ATTRIB | IN_DELETE |
                             IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF | IN_UNMOUNT;
 constexpr int maxChangedPaths = 4096;
+QByteArray parentOf(const QByteArray &path) {
+    return path.left(qMax(1, path.lastIndexOf('/')));
+}
 // Internal backpressure still has complete path information. Keep a bounded
 // set of affected parents, without broadening an event to a whole watched root.
 // An actual kernel overflow bypasses this and requires a full refresh.
@@ -16,7 +19,7 @@ void collapseBranches(FileChanges &batch, const QVector<QByteArray> &roots = {})
     FileChanges compact;
     compact.retry = batch.retry;
     for (const auto &path : qAsConst(batch.paths)) {
-        const auto parent = path.left(qMax(1, path.lastIndexOf('/')));
+        const auto parent = parentOf(path);
         if (path != "/" && underChangedTree(parent, batch.subtrees))
             continue;
         // Preserve existing branch boundaries, explicit root entries and guards.
@@ -182,19 +185,27 @@ void IndexWatcher::drain(FileChanges &changes) {
                 changes.add(path, true, true);
                 continue;
             }
-            if (!it->contents || name.startsWith('.'))
+            const bool hidden = name.startsWith('.');
+            if (!it->contents || (hidden && !(event.mask & IN_ISDIR)))
                 continue;
+            const bool changedName = event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO);
+            if (hidden && !scope_.allowsHiddenDirectory(it->base, name)) {
+                // Creating/removing a skipped directory changes its visible parent's identity.
+                // Reconcile just the parent row, without visiting or watching the hidden tree.
+                if (changedName && it->base != "/" && !scope_.rootFor(parentOf(it->base)).isEmpty())
+                    changes.add(path, false);
+                continue;
+            }
             bool ignored = false;
-            for (const auto &excluded : excludes_)
+            for (const auto &excluded : qAsConst(scope_.excludes))
                 if (within(path, excluded)) {
                     ignored = true;
                     break;
                 }
             if (!ignored) {
                 if (changes.paths.size() == maxChangedPaths && !changes.paths.contains(path))
-                    collapseBranches(changes, roots_);
-                changes.add(path, event.mask & IN_ISDIR,
-                            event.mask & (IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO));
+                    collapseBranches(changes, scope_.paths());
+                changes.add(path, event.mask & IN_ISDIR, changedName);
                 if (event.mask & (IN_MOVED_FROM | IN_MOVED_TO))
                     changes.move(path, event.cookie, event.mask & IN_MOVED_FROM);
             }
@@ -256,7 +267,7 @@ void IndexWatcher::retryWatches(const Scope &scope, FileChanges &batch, const Ca
     for (const auto &gap : failedWatches_) {
         if (batch.rebuild || (cancel && cancel()))
             return;
-        if (gap != "/" && underChangedTree(gap.left(qMax(1, gap.lastIndexOf('/'))), failedWatches_))
+        if (gap != "/" && underChangedTree(parentOf(gap), failedWatches_))
             continue;
         for (const auto &root : roots) {
             if (within(gap, root))
@@ -357,6 +368,7 @@ Snapshot LiveIndex::changeScope(const Scope &scope, FileChanges batch, const Can
     };
     diff(snapshot_->scope.paths(), next.paths());
     diff(snapshot_->scope.excludes, next.excludes);
+    diff(snapshot_->scope.skipHiddenRoots, next.skipHiddenRoots);
     if (batch.rebuild)
         return refresh(cancel);
     lastFull_ = false;

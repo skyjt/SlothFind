@@ -38,10 +38,11 @@ class CoreTest : public QObject {
         QVERIFY(temp.isValid());
         root = QFile::encodeName(temp.path());
         QDir d(temp.path());
-        for (auto name : {"A", "B", "C", "D", "skip", ".hidden", "资料.pdf"})
+        for (auto name : {"A", "B", "C", "D", "skip", ".hidden", ".Trash", ".Trash-1000", "资料.pdf"})
             QVERIFY(d.mkdir(name));
         for (auto name : {"A/年度报告.pdf", "B/年度报告.pdf", "季度报告草稿.docx", "Straße", "ß.txt",
-                          "é.txt", "A|B!.txt", "star*.txt", "two words", "skip/报告", ".hidden/报告"})
+                          "é.txt", "A|B!.txt", "star*.txt", "two words", "skip/报告", ".hidden/报告",
+                          ".hidden/.dotfile", ".Trash/报告", ".Trash-1000/报告"})
             put(name);
         put(raw);
         put("big.bin", QByteArray(1025, 'x'));
@@ -225,8 +226,27 @@ class CoreTest : public QObject {
         QCOMPARE(paths("size:>1kb"), QSet<QByteArray>{"big.bin"});
         QVERIFY(paths("报").contains(raw));
         QVERIFY(!paths("").contains("link/年度报告.pdf"));
-        QVERIFY(!paths("").contains(".hidden/报告"));
         QVERIFY(!paths("").contains("skip/报告"));
+    }
+    void hiddenDirectories() {
+        QCOMPARE(paths("folder:.hidden"), QSet<QByteArray>{".hidden"});
+        QCOMPARE(paths("path:.hidden 报告"), QSet<QByteArray>{".hidden/报告"});
+        QVERIFY(paths("dotfile|path:.Trash").isEmpty());
+        const auto hidden = root + "/.hidden";
+        const sf::Scope skip{root, {}, {}, {root}};
+        const auto skipped = sf::scan(skip);
+        QVERIFY(!skipped->directories.contains(hidden));
+        QVERIFY(!skipped->entries.findPath(hidden));
+        QVERIFY(!skipped->entries.findPath(hidden + "/报告"));
+        QVERIFY(skipped->entries.findPath(root + "/A/年度报告.pdf"));
+        const auto explicitRoot = sf::scan({hidden, {}, {}, {hidden}});
+        QCOMPARE(explicitRoot->entries.size(), 1);
+        QCOMPARE(explicitRoot->entries.first().path(), hidden + "/报告");
+        QVERIFY(sf::currentEntry(*explicitRoot, explicitRoot->entries.first()));
+        const auto excluded = sf::scan({root, {hidden}, {hidden}});
+        QVERIFY(!excluded->rootIds.contains(hidden));
+        QVERIFY(!excluded->entries.findPath(hidden + "/报告"));
+        QVERIFY(!sf::scan({root + "/.Trash-1000", {}})->available);
     }
     void compoundSearch() {
         QCOMPARE(paths("*报告*.pdf"), paths("报告 ext:pdf"));

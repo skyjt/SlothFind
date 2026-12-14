@@ -29,8 +29,7 @@ class IndexWatcher {
     int count() const { return watches_.size(); }
     QString error() const { return error_; }
     void setScope(const Scope &scope) {
-        roots_ = scope.paths();
-        excludes_ = scope.excludes;
+        scope_ = scope;
     }
     // An empty child watches these directory contents. A named child guards one root ancestor.
     void observe(int directoryFd, const QByteArray &base, const QByteArray &child = {});
@@ -51,7 +50,7 @@ class IndexWatcher {
     QHash<int, Watch> watches_;
     QSet<int> retired_;
     QSet<QByteArray> failedWatches_;
-    QVector<QByteArray> roots_, excludes_;
+    Scope scope_;
 };
 
 // The caller serializes reads and updates. While the worker runs, new changes queue in the kernel.

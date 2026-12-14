@@ -1,7 +1,10 @@
 #pragma once
 #include "core/catalog.h"
+#include <QWidget>
 #include <optional>
-class QWidget;
+class QCheckBox;
+class QTreeWidget;
+class QLineEdit;
 class QVBoxLayout;
 class QLabel;
 class QPushButton;
@@ -10,6 +13,22 @@ void fitDesktop(QWidget *window);
 void aboutDialog(QWidget *parent);
 QLabel *plainLabel(const QString &text, const char *name = nullptr);
 void dialogHeading(QVBoxLayout *layout, const QString &title, const QString &detail = {});
+QCheckBox *toggleSwitch(const QString &label, bool enabled, const char *name);
+class RootEditor final : public QWidget {
+  public:
+    RootEditor(const Scope &current, bool firstRun);
+    QTreeWidget *list() const { return list_; }
+    void bindStartButton(QPushButton *button);
+    bool addPending();
+    Scope scope() const;
+
+  private:
+    void append(const QByteArray &path, bool selected, bool includeHidden = true);
+    QTreeWidget *list_;
+    QLineEdit *input_;
+    QLabel *error_;
+    bool firstRun_;
+};
 std::optional<Scope> chooseScope(QWidget *parent, const Scope &current);
 enum class CoverageChoice { Close, Settings, Refresh };
 CoverageChoice coverageDialog(QWidget *parent, const Scope &scope, const Snapshot &snapshot, bool verifying = false, const QString &cacheError = {});

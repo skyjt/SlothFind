@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
+#include <QLineEdit>
 #include <QScrollBar>
 #include <QTableView>
 #include <QTemporaryFile>
@@ -76,6 +77,7 @@ class ListBench {
 
     bool ready(const QByteArray &root) {
         win_.presentSearch();
+        win_.findChild<QLineEdit *>("searchEdit")->setText("*");
         return waitFor([&] { return win_.coverageStatus() == "实时监听" && count_->text() == readyText_; }, 180000)
             && model_.rowCount() == entries_ && model_.shows(win_.snapshot())
             && orderedPaths(*win_.snapshot(), root, manifest_["paths_sha256"].toString().toLatin1());

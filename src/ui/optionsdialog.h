@@ -11,6 +11,7 @@ class QListWidget;
 class QStackedWidget;
 class QPushButton;
 namespace sf {
+class RootEditor;
 QStringList recentQueries(const QSettings &settings);
 bool storeQuery(const QSettings &settings, const QString &text);
 struct Preferences {
@@ -41,7 +42,8 @@ class OptionsDialog final : public QDialog {
     void pauseRequested();
 
   private:
-    QListWidget *nav_, *roots_, *excludes_;
+    QListWidget *nav_, *excludes_;
+    RootEditor *roots_;
     QComboBox *theme_, *sort_, *delay_;
     QCheckBox *login_, *hide_, *geometry_, *case_, *path_, *history_;
     QKeySequenceEdit *key_;

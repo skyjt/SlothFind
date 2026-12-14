@@ -51,13 +51,14 @@ int main(int argc, char **argv) {
                table->model()->rowCount() == expected &&
                count->text().startsWith(QString::number(expected) + " 项结果");
     };
+    edit->setText("*");
     if (!waitFor(all))
         return 1;
     edit->setText("独有验收");
     if (!waitFor(
             [&] { return table->model()->rowCount() == 1 && count->text().startsWith("1 项结果"); }))
         return 1;
-    edit->clear();
+    edit->setText("*");
     if (!waitFor(all))
         return 1;
     auto *header = table->horizontalHeader();

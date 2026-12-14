@@ -42,6 +42,7 @@ class Desktop {
         app_.window = &window_;
     }
     sf::Snapshot ready(int entries) {
+        edit_->setText("*");
         if (waitFor([&] { return window_.coverageStatus() == "实时监听" &&
                                 count_->text() == QString("%1 项结果").arg(entries); }, 180000))
             return window_.snapshot();

@@ -11,7 +11,7 @@ int main(int argc, char **argv) {
     QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
     sf::WidgetApplication app(argc, argv);
     app.setApplicationName("slothfind");
-    app.setApplicationDisplayName("SlothFind");
+    app.setApplicationDisplayName("SlothFind · 树懒查找");
     app.setDesktopFileName("slothfind");
     app.setApplicationVersion(SLOTHFIND_VERSION);
     QCommandLineParser p;
