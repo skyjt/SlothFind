@@ -6,7 +6,7 @@
 
 在统信 UOS 上搜索本地文件和文件夹。输入几个关键词，按 **Ctrl+Enter** 定位到原目录。
 
-**[下载 1.0 Beta 10 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.10/SlothFind-1.0.0-beta.10-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.10) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA10.md)
+**[下载 1.0 Beta 11 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.11/SlothFind-1.0.0-beta.11-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.11) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA11.md)
 
 </div>
 
@@ -17,7 +17,9 @@
 
 遇到同名文件，看「父目录」就能分清。上图把「修改时间」拖到了第二列，选中行的命中词用颜色高亮。
 
-**Beta 10 支持调整列顺序。** 拖动标题换序，拖动右边界调整宽度，重启后保留。单击标题排序，再点一次反向。想看长文件名和路径，按住 **Shift** 在列表上滚动滚轮，向下往右看，向上往左看。
+**Beta 11 修复了「实时监听」时的列表闪白。** 后台程序更新文件夹时间、重复设置相同权限时，列表保持稳定。多次更新同时到达时，避免短暂显示「没有找到匹配项」。[查看逐帧对照](docs/BETA11.md)
+
+拖动标题换序，拖动右边界调整宽度，重启后保留。单击标题排序，再点一次反向。想看长文件名和路径，按住 **Shift** 在列表上滚动滚轮，向下往右看，向上往左看。
 
 启动后就可以搜索。扫描主目录时，桌面、文档、下载等常用位置优先。已核验的匹配项先显示，后续结果分批补齐。窗口底部显示已读取的项目数和当前子目录。
 
@@ -58,7 +60,7 @@
 
 「已找到」只统计当前已显示的匹配项。等进度条收起并显示「实时监听」后，再核对总数。如果仍然找不到文件，请检查类型筛选和索引范围。看到「部分覆盖」或「监听受限」时，点右下角查看原因，恢复权限或缩小范围后按 **F5** 重新校验。
 
-[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 9](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.9) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 10](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.10) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请用样本截图，遮住个人路径。
 
