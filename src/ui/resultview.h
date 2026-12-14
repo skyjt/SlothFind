@@ -17,6 +17,7 @@ class ResultView final : public QTableView {
     void replaceLiveRows(ResultModel &model, Snapshot data, QVector<int> rows, const Search &order,
                          const FileChanges &changes, const QVector<int> &previous);
     void setHighlights(const QueryResult &query);
+    void restoreScrollWidths();
     const QStringList &terms(bool exact) const {
         return exact ? exact_ : folded_;
     }
@@ -28,13 +29,16 @@ class ResultView final : public QTableView {
 
   protected:
     bool viewportEvent(QEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
     void scrollContentsBy(int dx, int dy) override;
     void startDrag(Qt::DropActions) override;
 
   private:
     void hoverRow(int row);
+    void expandClippedColumns();
     int hover_ = -1;
     int pointerY_ = -1;
+    int wheelRemainder_ = 0;
     QStringList exact_, folded_;
 };
 } // namespace sf

@@ -125,7 +125,7 @@ QVariant ResultModel::headerData(int i, Qt::Orientation o, int role) const {
     if (o != Qt::Horizontal)
         return {};
     if (role == Qt::ToolTipRole)
-        return QStringLiteral("点击按%1排序，再点反向。拖动右边界调整列宽。").arg(headers.value(i));
+        return QStringLiteral("点击按%1排序，再点反向。拖动标题换序，拖动右边界调整列宽。").arg(headers.value(i));
     if (role == Qt::AccessibleTextRole && i == sortColumn_)
         return headers.value(i) + (descending_ ? "，降序" : "，升序");
     if (role == Qt::ForegroundRole && i == sortColumn_)

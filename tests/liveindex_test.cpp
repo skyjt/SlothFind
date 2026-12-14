@@ -515,7 +515,7 @@ class LiveIndexTest : public QObject {
         QCOMPARE(errno, EAGAIN);
         compareToDisk(view, scope);
     }
-    void partialCoverageIsLocal() {
+    void deniedChildrenAreSkippedUntilParentReportsRecovery() {
         if (!::geteuid())
             QSKIP("Requires an unprivileged process");
         QTemporaryDir tmp;
@@ -526,18 +526,27 @@ class LiveIndexTest : public QObject {
         QVERIFY(!::chmod(denied, 0000));
         sf::Scope scope{root, {}};
         sf::LiveIndex index(scope);
-        QCOMPARE(index.refresh()->skipped, 1);
+        const auto initial = index.refresh();
+        QCOMPARE(initial->skipped, 0);
+        QCOMPARE(initial->entries.size(), 2);
+        QCOMPARE(initial->status.value(root).watches, 2);
+        QVERIFY(initial->watchError.isEmpty() && initial->failures.isEmpty());
         QFile observations;
         QVERIFY(observations.open(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC), QIODevice::ReadOnly,
                                   QFileDevice::AutoCloseHandle));
         QVERIFY(::inotify_add_watch(observations.handle(), stable, IN_OPEN) >= 0);
-        auto update = [&](int skipped, int count) {
+        auto update = [&](bool visible) {
             sf::FileChanges changes;
             index.drain(changes);
             QVERIFY(!changes.empty());
             auto view = index.update(changes);
-            QCOMPARE(view->skipped, skipped);
-            QCOMPARE(view->entries.size(), count);
+            QCOMPARE(view->skipped, 0);
+            QVERIFY(view->watchError.isEmpty() && view->failures.isEmpty());
+            QCOMPARE(view->entries.size(), visible ? 5 : 3);
+            QCOMPARE(view->status.value(root).watches, visible ? 3 : 2);
+            QCOMPARE(bool(view->entries.findPath(denied)), visible);
+            QCOMPARE(bool(view->entries.findPath(denied + "/report")), visible);
+            QCOMPARE(view->directories.contains(denied), visible);
             char event[1024];
             QCOMPARE(::read(observations.handle(), event, sizeof(event)), ssize_t(-1));
             QCOMPARE(errno, EAGAIN);
@@ -545,16 +554,13 @@ class LiveIndexTest : public QObject {
         };
         sf::FileChanges retry;
         retry.retry = true;
-        auto deniedView = index.update({});
-        QCOMPARE(index.update(retry).get(), deniedView.get());
+        QCOMPARE(index.update(retry).get(), initial.get());
         QVERIFY(put(root + "/new"));
-        update(1, 4);
-        QVERIFY(!::chmod(denied, 0700));
-        update(0, 5);
-        QVERIFY(!::chmod(denied, 0000));
-        update(1, 4);
-        QVERIFY(!::chmod(denied, 0700));
-        update(0, 5);
+        update(false);
+        for (mode_t mode : {0700, 0000, 0700, 0100, 0400, 0700}) {
+            QVERIFY(!::chmod(denied, mode));
+            update(mode == 0700);
+        }
         sf::FileChanges changes;
         index.drain(changes);
         compareToDisk(index.update(changes), scope);

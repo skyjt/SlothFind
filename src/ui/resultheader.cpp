@@ -7,33 +7,58 @@
 
 namespace sf {
 namespace {
-constexpr std::array<const char *, 4> fields{"name", "parent", "size", "modified"};
+const QStringList fields{"name", "parent", "size", "modified"};
 }
 ResultHeader::ResultHeader(const QVariantMap &saved, QWidget *parent)
     : QHeaderView(Qt::Horizontal, parent) {
     setMinimumSectionSize(55);
+    setSectionsMovable(true);
     setSectionResizeMode(QHeaderView::Interactive);
     setStretchLastSection(false);
     setCascadingSectionResizes(false);
     setMouseTracking(true);
-    for (size_t i = 0; i < fields.size(); ++i) {
+    for (int i = 0; i < fields.size(); ++i) {
         bool ok = false;
         const int width = saved.value(fields[i]).toInt(&ok);
         if (ok && width >= minimumSectionSize() && width <= maximumSectionSize())
             preferred_[i] = width;
     }
+    connect(this, &QHeaderView::sectionMoved, this, [this] {
+        hoverDivider_ = -1;
+        if (restoringOrder_ || count() != fields.size())
+            return;
+        QStringList order;
+        for (int visual = 0; visual < count(); ++visual)
+            order.append(fields.at(logicalIndex(visual)));
+        emit orderEdited(order == fields ? QStringList{} : order);
+    });
 }
 void ResultHeader::setModel(QAbstractItemModel *model) {
     QHeaderView::setModel(model);
     applyWidths();
 }
+void ResultHeader::restoreOrder(const QStringList &order) {
+    // Keep widths and sorting keyed by the model's logical columns.
+    if (count() != fields.size() || order.size() != fields.size())
+        return;
+    for (const auto &field : fields)
+        if (!order.contains(field))
+            return;
+    QScopedValueRollback<bool> restoring(restoringOrder_, true);
+    for (int visual = 0; visual < count(); ++visual) {
+        const int from = visualIndex(fields.indexOf(order.at(visual)));
+        if (from != visual)
+            moveSection(from, visual);
+    }
+}
+void ResultHeader::resetOrder() {
+    restoreOrder(fields);
+    emit orderEdited({});
+}
 ResultHeader::Widths ResultHeader::currentWidths() const {
     return {sectionSize(0), sectionSize(1), sectionSize(2), sectionSize(3)};
 }
-void ResultHeader::applyWidths() {
-    if (count() != int(fields.size()) || beforeEdit_ || applying_)
-        return;
-    QScopedValueRollback<bool> guard(applying_, true);
+ResultHeader::Widths ResultHeader::normalWidths() const {
     auto widths = preferred_;
     if (!widths[2] || !widths[3]) {
         auto digits = font();
@@ -50,9 +75,33 @@ void ResultHeader::applyWidths() {
             qMax(minimumSectionSize(), widths[1] ? remaining - widths[1] : remaining * 46 / 100);
     if (!widths[1])
         widths[1] = qMax(minimumSectionSize(), remaining - widths[0]);
-    for (int i = 0; i < count(); ++i)
-        if (sectionSize(i) != widths[i])
-            resizeSection(i, widths[i]);
+    return widths;
+}
+void ResultHeader::applyWidths() {
+    if (count() != fields.size() || beforeEdit_ || applying_)
+        return;
+    QScopedValueRollback<bool> guard(applying_, true);
+    const auto widths = normalWidths();
+    for (int i = 0; i < count(); ++i) {
+        const int width = qMax(widths[i], expanded_[i]);
+        if (sectionSize(i) != width)
+            resizeSection(i, width);
+    }
+}
+void ResultHeader::expandForScroll(int nameWidth, int parentWidth) {
+    if (beforeEdit_ || count() != fields.size())
+        return;
+    if (nameWidth > sectionSize(0))
+        expanded_[0] = qMin(nameWidth, maximumSectionSize());
+    if (parentWidth > sectionSize(1))
+        expanded_[1] = qMin(parentWidth, maximumSectionSize());
+    applyWidths();
+}
+void ResultHeader::restoreWidths() {
+    if (!expanded_[0] && !expanded_[1])
+        return;
+    expanded_.fill(0);
+    applyWidths();
 }
 void ResultHeader::resizeEvent(QResizeEvent *event) {
     QHeaderView::resizeEvent(event);
@@ -82,6 +131,7 @@ void ResultHeader::paintSection(QPainter *p, const QRect &rect, int column) cons
 }
 void ResultHeader::resetWidths() {
     beforeEdit_.reset();
+    expanded_.fill(0);
     preferred_.fill(0);
     applyWidths();
     emit widthsEdited({});
@@ -89,6 +139,7 @@ void ResultHeader::resetWidths() {
 void ResultHeader::contextMenuEvent(QContextMenuEvent *e) {
     QMenu menu(this);
     menu.addAction("重置默认列宽", this, &ResultHeader::resetWidths);
+    menu.addAction("恢复默认列顺序", this, &ResultHeader::resetOrder);
     menu.exec(e->globalPos());
 }
 bool ResultHeader::viewportEvent(QEvent *event) {
@@ -114,7 +165,7 @@ bool ResultHeader::viewportEvent(QEvent *event) {
     const bool release = type == QEvent::MouseButtonRelease;
     const bool left =
         (press || release) && static_cast<QMouseEvent *>(event)->button() == Qt::LeftButton;
-    if (press && left && count() == int(fields.size()))
+    if (press && left && count() == fields.size())
         beforeEdit_ = currentWidths();
     const bool handled = QHeaderView::viewportEvent(event);
     if ((release && left) || type == QEvent::UngrabMouse || type == QEvent::Hide)
@@ -125,17 +176,23 @@ void ResultHeader::finishEdit() {
     if (!beforeEdit_)
         return;
     const auto widths = currentWidths();
-    const bool changed = widths != *beforeEdit_;
+    const auto before = *beforeEdit_;
     beforeEdit_.reset();
-    if (!changed) {
+    if (widths == before) {
         applyWidths();
         return;
     }
-    // Pin the whole layout on a deliberate edit, including the columns beside the dragged divider.
-    preferred_ = widths;
+    // Pin the layout, but never save a neighbouring column's temporary scroll width.
+    preferred_ = normalWidths();
     QVariantMap saved;
-    for (size_t i = 0; i < fields.size(); ++i)
-        saved.insert(fields[i], widths[i]);
+    for (int i = 0; i < fields.size(); ++i) {
+        if (widths[i] != before[i]) {
+            preferred_[i] = widths[i];
+            expanded_[i] = 0;
+        }
+        saved.insert(fields[i], preferred_[i]);
+    }
+    applyWidths();
     emit widthsEdited(saved);
 }
 } // namespace sf

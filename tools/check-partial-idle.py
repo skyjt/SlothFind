@@ -124,7 +124,8 @@ def run(app, corpus, entries, seconds):
         marker = Path(cleanup.enter_context(tempfile.NamedTemporaryFile(dir=str(root))).name)
         opens = directory_observer(corpus, cleanup)
         clients = {}
-        expected = {"normal": entries + 2, "partial": entries + 3}
+        # Neither excluded nor unreadable subdirectories have a visible directory row.
+        expected = {"normal": entries + 2, "partial": entries + 2}
         for case in expected:
             client = Client(app, root, blocked, home / case, case == "normal")
             cleanup.callback(client.stop)
@@ -176,7 +177,7 @@ def run(app, corpus, entries, seconds):
                                 "WHERE d.path=? AND e.name=?", (os.fsencode(blocked), os.fsencode(recovered.name)))
             integrity = client.read("PRAGMA quick_check")
             report(phase="restore", case=name, entries=count, recovered=found, quick_check=integrity)
-            check(count == expected[name] + found and found == int(name == "partial")
+            check(count == expected[name] + 2 * found and found == int(name == "partial")
                   and integrity == "ok", "wrong result after permission recovery")
         restored = opens()
         report(phase="restored", opens=restored)

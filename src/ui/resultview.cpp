@@ -1,6 +1,8 @@
 #include "ui/resultview.h"
+#include "ui/resultheader.h"
 #include "ui/resultmodel.h"
 #include "core/liveindex.h"
+#include <QApplication>
 #include <QBitArray>
 #include <QCache>
 #include <QStaticText>
@@ -12,9 +14,12 @@
 #include <QStyledItemDelegate>
 #include <QTextBoundaryFinder>
 #include <QTextLayout>
+#include <QWheelEvent>
 
 namespace sf {
 namespace {
+constexpr int cellPadding = 8;
+constexpr int nameIconSpace = 23;
 // Map normalized matches back to the displayed UTF-16 ranges, including e.g. ß → ss.
 void markMatches(const QString &text, const QStringList &terms, bool exact,
                  const QTextCharFormat &style, QVector<QTextLayout::FormatRange> &out) {
@@ -67,14 +72,14 @@ class RowDelegate final : public QStyledItemDelegate {
             p->fillRect(o.rect, o.palette.highlight());
         else if (view_->hoveredRow() == idx.row())
             p->fillRect(o.rect, QColor(dark ? "#2b2d36" : "#f4f6fa"));
-        auto area = o.rect.adjusted(8, 0, -8, 0);
+        auto area = o.rect.adjusted(cellPadding, 0, -cellPadding, 0);
         const int col = idx.column();
+        if (selected && view_->horizontalHeader()->visualIndex(col) == 0)
+            p->fillRect(o.rect.left(), o.rect.top(), 3, o.rect.height(), o.palette.link());
         if (col == 0) {
-            if (selected)
-                p->fillRect(o.rect.left(), o.rect.top(), 3, o.rect.height(), o.palette.link());
             const QIcon icon = qvariant_cast<QIcon>(idx.data(Qt::DecorationRole));
             icon.paint(p, QRect(area.left(), area.center().y() - 7, 16, 16));
-            area.adjust(23, 0, 0, 0);
+            area.adjust(nameIconSpace, 0, 0, 0);
         }
         QFont f = o.font;
         if (col >= 2)
@@ -158,8 +163,7 @@ class RowDelegate final : public QStyledItemDelegate {
         if (!view_->terms(false).isEmpty() || !view_->terms(true).isEmpty()) {
             QTextCharFormat emphasis;
             emphasis.setFontWeight(QFont::Bold);
-            emphasis.setForeground(selected ? o.palette.highlightedText() : o.palette.link());
-            emphasis.setFontUnderline(selected);
+            emphasis.setForeground(o.palette.link());
             if (!selected)
                 emphasis.setBackground(QColor(dark ? "#313b60" : "#eef2ff"));
             markMatches(shown, view_->terms(false), false, emphasis, ranges);
@@ -190,6 +194,12 @@ ResultView::ResultView(QWidget *parent) : QTableView(parent) {
     setDragEnabled(true);
     setDragDropMode(QAbstractItemView::DragOnly);
     setItemDelegate(new RowDelegate(this));
+    // Model resets can briefly put the scrollbar at zero before restoring
+    // the old position. Resolve that transition before changing widths.
+    connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, [this](int value) {
+        if (!value && !horizontalScrollBar()->value())
+            restoreScrollWidths();
+    }, Qt::QueuedConnection);
 }
 void ResultView::setHighlights(const QueryResult &r) {
     if (exact_ == r.exactLiterals && folded_ == r.literals)
@@ -221,6 +231,64 @@ bool ResultView::viewportEvent(QEvent *e) {
         hoverRow(pointerY_ < 0 ? -1 : rowAt(pointerY_));
     }
     return QTableView::viewportEvent(e);
+}
+void ResultView::expandClippedColumns() {
+    auto *header = qobject_cast<ResultHeader *>(horizontalHeader());
+    const int first = rowAt(0);
+    if (!header || first < 0)
+        return;
+    // The default header fills the viewport exactly. Measure only the rows
+    // being read, without scanning the catalog or saving wider preferences.
+    auto bold = font();
+    bold.setBold(true);
+    const QFontMetrics names(bold);
+    const auto parents = fontMetrics();
+    int nameWidth = columnWidth(0), parentWidth = columnWidth(1);
+    const int count = model()->rowCount();
+    for (int row = first; row < count && rowViewportPosition(row) < viewport()->height(); ++row) {
+        const auto name = model()->index(row, 0).data().toString();
+        const auto parent = model()->index(row, 1).data().toString();
+        nameWidth = qMax(nameWidth, names.horizontalAdvance(name) + nameIconSpace + 2 * cellPadding);
+        parentWidth = qMax(parentWidth, parents.horizontalAdvance(parent) + 2 * cellPadding);
+    }
+    if (nameWidth > columnWidth(0) || parentWidth > columnWidth(1)) {
+        header->expandForScroll(nameWidth, parentWidth);
+        updateGeometries();
+    }
+}
+void ResultView::restoreScrollWidths() {
+    wheelRemainder_ = 0;
+    if (auto *header = qobject_cast<ResultHeader *>(horizontalHeader()))
+        header->restoreWidths();
+}
+void ResultView::wheelEvent(QWheelEvent *event) {
+    if (!(event->modifiers() & Qt::ShiftModifier)) {
+        wheelRemainder_ = 0;
+        QTableView::wheelEvent(event);
+        return;
+    }
+    // Some platforms already map Shift+wheel to the horizontal axis.
+    const auto delta = [](QPoint d) { return qAbs(d.y()) >= qAbs(d.x()) ? d.y() : d.x(); };
+    int pixels = delta(event->pixelDelta());
+    if (pixels) {
+        wheelRemainder_ = 0;
+    } else {
+        const int angle = delta(event->angleDelta());
+        if (event->phase() == Qt::ScrollBegin || (angle < 0) != (wheelRemainder_ < 0))
+            wheelRemainder_ = 0;
+        const int step = QApplication::wheelScrollLines() * fontMetrics().height();
+        const int units = angle * step + wheelRemainder_;
+        pixels = units / 120;
+        wheelRemainder_ = units % 120;
+    }
+    auto *bar = horizontalScrollBar();
+    if (pixels < 0 && !bar->maximum())
+        expandClippedColumns();
+    else if (pixels > 0 && !bar->maximum())
+        // Manually narrowed columns may still fit even after expansion.
+        restoreScrollWidths();
+    bar->setValue(bar->value() - pixels);
+    event->accept();
 }
 void ResultView::scrollContentsBy(int dx, int dy) {
     QTableView::scrollContentsBy(dx, dy);
@@ -318,8 +386,9 @@ void ResultView::reorderRows(ResultModel &model, QVector<int> rows) {
     if (!all) {
         selected.resize(model.snapshot()->entries.size());
         for (const auto &range : selection)
-            for (int i = range.top(); i <= range.bottom(); ++i)
-                selected.setBit(model.entryIndex(i));
+            if (range.left() == 0)
+                for (int i = range.top(); i <= range.bottom(); ++i)
+                    selected.setBit(model.entryIndex(i));
     }
     // Qt 5 otherwise tracks individual persistent indexes for a multi-row selection during a layout change.
     selectionModel()->clearSelection();
@@ -427,17 +496,23 @@ void ResultView::replaceLiveRows(ResultModel &model, Snapshot data, QVector<int>
     QVector<int> individual;
     if (!selection.isEmpty() && !rows.isEmpty()) {
         if (previous.isEmpty()) {
-            for (const auto &range : selection)
+            for (const auto &range : selection) {
+                // A moved header can split a single selected row into
+                // several logical column ranges. Count it once.
+                if (range.left() != 0)
+                    continue;
                 for (int i = range.top(); i <= range.bottom(); ++i) {
                     const int row = locate(i);
                     if (row >= 0)
                         individual.append(row);
                 }
+            }
             std::sort(individual.begin(), individual.end());
         } else {
             selected.resize(oldRows.size());
             for (const auto &range : selection)
-                selected.fill(true, range.top(), range.bottom()+1);
+                if (range.left() == 0)
+                    selected.fill(true, range.top(), range.bottom()+1);
         }
     }
     model.replace(std::move(data), std::move(rows));

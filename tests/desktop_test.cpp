@@ -27,6 +27,7 @@
 #include <QLineEdit>
 #include <QMenuBar>
 #include <QMouseEvent>
+#include <QWheelEvent>
 #include <QProcess>
 #include <QProgressBar>
 #include <QProgressDialog>
@@ -185,7 +186,7 @@ class DesktopTest : public QObject {
         QVERIFY(missed.remove());
         QTRY_COMPARE(table->model()->rowCount(), 2);
     }
-    void permissionRetryKeepsSelection() {
+    void skippedPermissionsKeepSelection() {
         if (!::geteuid())
             QSKIP("Requires an unprivileged process");
         QTemporaryDir dir;
@@ -201,15 +202,11 @@ class DesktopTest : public QObject {
         auto *table = win.findChild<QTableView *>("resultView");
         win.findChild<QLineEdit *>("searchEdit")->setText("report");
         QTRY_COMPARE(table->model()->rowCount(), 1);
-        QCOMPARE(win.coverageStatus(), QString("部分覆盖"));
+        QCOMPARE(win.coverageStatus(), QString("实时监听"));
+        QCOMPARE(win.snapshot()->entries.size(), 1);
         table->selectRow(0);
-        const auto before = win.snapshot();
         auto *retry = win.findChild<QTimer *>("coverageRetry");
-        QVERIFY(retry && retry->isActive());
-        retry->start(1);
-        QTRY_COMPARE(retry->interval(), 30000);
-        QCOMPARE(win.snapshot().get(), before.get());
-        QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
+        QVERIFY(retry && !retry->isActive());
         QFile file(dir.filePath("another-report"));
         QVERIFY(file.open(QIODevice::WriteOnly));
         file.close();
@@ -221,11 +218,66 @@ class DesktopTest : public QObject {
         QVERIFY(!retry->isActive());
         QVERIFY(!::chmod(denied, 0000));
         QTRY_COMPARE(table->model()->rowCount(), 2);
-        QTRY_COMPARE(win.coverageStatus(), QString("部分覆盖"));
+        QCOMPARE(win.coverageStatus(), QString("实时监听"));
+        QVERIFY(!retry->isActive());
         QCOMPARE(table->selectionModel()->selectedRows().size(), 1);
         QCOMPARE(table->selectionModel()->selectedRows().first().data(Qt::ToolTipRole).toString(),
                  dir.filePath("report"));
         QVERIFY(!::chmod(denied, 0700));
+    }
+    void idlePermissionChangesLeavePromptAlone() {
+        if (!::geteuid())
+            QSKIP("Requires an unprivileged process");
+        QTemporaryDir dir;
+        const auto root = QFile::encodeName(dir.path()), child = root + "/restricted";
+        QVERIFY(!::mkdir(child, 0700));
+        QFile file(dir.filePath("log"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.close();
+        sf::MainWindow win({root, {}});
+        win.show();
+        auto *view = win.findChild<sf::ResultView *>();
+        auto *badge = win.findChild<QToolButton *>("scopeStatus");
+        auto *prompt = win.findChild<QWidget *>("emptyState");
+        auto *progress = win.findChild<QLabel *>("progressText");
+        QTRY_COMPARE(badge->text(), QString("实时监听"));
+        QTRY_VERIFY(prompt->isVisible());
+        QTest::qWait(100);
+        // Ignore the search edit's blinking caret. Watch only the idle UI.
+        struct Activity : QObject {
+            int events = 0;
+            bool eventFilter(QObject *, QEvent *event) override {
+                switch (event->type()) {
+                case QEvent::ToolTipChange:
+                case QEvent::Show:
+                case QEvent::Hide:
+                case QEvent::Paint:
+                    ++events;
+                    break;
+                default:
+                    break;
+                }
+                return false;
+            }
+        } activity;
+        for (auto *widget : QList<QWidget *>{view->viewport(), prompt, badge, progress})
+            widget->installEventFilter(&activity);
+        QSignalSpy resets(view->model(), &QAbstractItemModel::modelReset);
+        for (int i = 0; i < 2; ++i) {
+            QVERIFY(!::chmod(child, 0000));
+            QTRY_COMPARE(win.snapshot()->entries.size(), 1);
+            QCOMPARE(badge->text(), QString("实时监听"));
+            QVERIFY(!win.findChild<QTimer *>("coverageRetry")->isActive());
+            QVERIFY(file.open(QIODevice::Append));
+            QCOMPARE(file.write("x"), qint64(1));
+            file.close();
+            QVERIFY(!::chmod(child, 0700));
+            QTRY_COMPARE(win.snapshot()->entries.size(), 2);
+        }
+        QTest::qWait(500); // Include the coalesced cache write.
+        QCOMPARE(resets.count(), 0);
+        QCOMPARE(activity.events, 0);
+        QCOMPARE(view->model()->rowCount(), 0);
     }
     void idleSearchKeepsLiveIndex() {
         QTemporaryDir dir;
@@ -1289,6 +1341,129 @@ class DesktopTest : public QObject {
         QTRY_COMPARE(table->model()->index(0, 0).data().toString(), QString("B-年度报告.txt"));
         QCOMPARE(openedCount, before + 1);
         QVERIFY(edit->hasFocus());
+    }
+    void moveResultColumns() {
+        QTemporaryDir dir;
+        const sf::Scope scope{QFile::encodeName(dir.path()), {}};
+        for (int i = 1; i <= 3; ++i) {
+            QFile sample(dir.filePath(QString("report-%1.txt").arg(i)));
+            QVERIFY(sample.open(QIODevice::WriteOnly));
+            QCOMPARE(sample.write(QByteArray(i, 'a')), qint64(i));
+        }
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind");
+        const QString key = "resultColumnOrder";
+        const QStringList order{"modified", "name", "parent", "size"};
+        settings.setValue(key, QStringList{"size", "size", "parent", "name"});
+        {
+            sf::MainWindow win(scope);
+            win.show();
+            auto *view = win.findChild<sf::ResultView *>();
+            auto *head = view->horizontalHeader();
+            win.findChild<QLineEdit *>("searchEdit")->setText("report");
+            QTRY_COMPARE(view->model()->rowCount(), 3);
+            QCOMPARE(head->logicalIndex(0), 0); // Ignore invalid saved layouts.
+            dragDivider(head, 0, 180);
+            const auto widths = columnWidths(head);
+            auto *vp = head->viewport();
+            const QPoint from(head->sectionViewportPosition(3) + head->sectionSize(3) / 2, vp->height() / 2);
+            const QPoint to(10, from.y());
+            QTest::mousePress(vp, Qt::LeftButton, {}, from);
+            for (int step = 1; step <= 12; ++step) {
+                const auto pos = from + (to - from) * step / 12;
+                QMouseEvent move(QEvent::MouseMove, pos, vp->mapToGlobal(pos), Qt::NoButton,
+                                 Qt::LeftButton, Qt::NoModifier);
+                QApplication::sendEvent(vp, &move);
+            }
+            QTest::mouseRelease(vp, Qt::LeftButton, {}, to);
+            QCOMPARE(head->logicalIndex(0), 3);
+            QCOMPARE(head->sortIndicatorSection(), 0);
+            QCOMPARE(columnWidths(head), widths);
+            QCOMPARE(settings.value(key).toStringList(), order);
+            for (int row : {0, 1})
+                QTest::mouseClick(view->viewport(), Qt::LeftButton, row ? Qt::ShiftModifier : Qt::NoModifier,
+                                  view->visualRect(view->model()->index(row, 3)).center());
+            QCOMPARE(view->selectionModel()->selectedRows().size(), 2);
+            QTest::mouseClick(vp, Qt::LeftButton, {}, QPoint(head->sectionViewportPosition(2) + 15, from.y()));
+            QTRY_COMPARE(view->model()->index(0, 0).data().toString(), QString("report-3.txt"));
+            QCOMPARE(head->sortIndicatorSection(), 2);
+            QCOMPARE(view->selectionModel()->selectedRows().size(), 2);
+            QTest::keyClick(view, Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+            QTRY_COMPARE(QApplication::clipboard()->text(), dir.filePath("report-2.txt") + "\n" +
+                                                           dir.filePath("report-1.txt"));
+        }
+        sf::MainWindow reopened(scope);
+        reopened.show();
+        auto *head = reopened.findChild<sf::ResultHeader *>();
+        QVERIFY(head);
+        QCOMPARE(head->logicalIndex(0), 3);
+        QCOMPARE(head->sectionSize(0), 180);
+        head->resetOrder();
+        QVERIFY(!settings.contains(key));
+        for (int i = 0; i < 4; ++i)
+            QCOMPARE(head->logicalIndex(i), i);
+        QCOMPARE(head->sectionSize(0), 180);
+    }
+    void shiftWheelRevealsLongNames() {
+        QTemporaryDir dir;
+        const QString stem(140, 'm');
+        for (int i = 0; i < 50; ++i) {
+            QFile sample(dir.filePath(stem + QString::number(i) + ".txt"));
+            QVERIFY(sample.open(QIODevice::WriteOnly));
+        }
+        QSettings settings(QSettings::IniFormat, QSettings::UserScope, "slothfind", "slothfind");
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.resize(680, 340);
+        win.show();
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        auto *view = win.findChild<sf::ResultView *>();
+        auto *head = view->horizontalHeader();
+        auto *x = view->horizontalScrollBar(), *y = view->verticalScrollBar();
+        auto *vp = view->viewport();
+        const auto wheel = [&](QPoint angle, QPoint pixel = {}, Qt::KeyboardModifiers mods = Qt::ShiftModifier) {
+            const auto pos = vp->rect().center();
+#if QT_VERSION >= QT_VERSION_CHECK(5, 15, 0)
+            QWheelEvent event(pos, vp->mapToGlobal(pos), pixel, angle, Qt::NoButton, mods,
+                              Qt::NoScrollPhase, false);
+#else
+            QWheelEvent event(pos, vp->mapToGlobal(pos), pixel, angle,
+                              angle.y() ? angle.y() : angle.x(), angle.x() ? Qt::Horizontal : Qt::Vertical,
+                              Qt::NoButton, mods);
+#endif
+            QApplication::sendEvent(vp, &event);
+        };
+        edit->setText("txt");
+        QTRY_COMPARE(view->model()->rowCount(), 50);
+        QTRY_VERIFY(y->maximum() > 0 && head->length() == vp->width());
+        const auto widths = columnWidths(head);
+        QCOMPARE(x->maximum(), 0);
+        wheel({0, -120});
+        QVERIFY(x->value() > 0 && head->sectionSize(0) > widths.at(0));
+        QCOMPARE(y->value(), 0);
+        wheel({0, 120});
+        QTRY_COMPARE(columnWidths(head), widths);
+        QCOMPARE(x->value(), 0);
+        QVERIFY(!settings.contains("resultColumnWidths"));
+        wheel({}, {0, -13});
+        QCOMPARE(x->value(), 13);
+        edit->setText(stem + "1.");
+        QTRY_COMPARE(view->model()->rowCount(), 1);
+        QTRY_COMPARE(head->length(), vp->width());
+        QCOMPARE(x->value(), 0);
+        edit->setText("txt");
+        QTRY_COMPARE(view->model()->rowCount(), 50);
+        QTRY_COMPARE(columnWidths(head), widths);
+        dragDivider(head, 0, widths.at(0) + 180);
+        QTRY_VERIFY(x->maximum() >= 180);
+        const auto manual = columnWidths(head);
+        wheel({-120, 0});
+        QVERIFY(x->value() > 0);
+        QCOMPARE(y->value(), 0);
+        wheel({0, 120});
+        QCOMPARE(x->value(), 0);
+        wheel({0, -120}, {}, Qt::NoModifier);
+        QTRY_VERIFY(y->value() > 0);
+        QCOMPARE(columnWidths(head), manual);
+        QCOMPARE(x->value(), 0);
     }
     void rememberManualColumnWidths() {
         QTemporaryDir dir;

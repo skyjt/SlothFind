@@ -1,5 +1,6 @@
 #pragma once
 #include <QHeaderView>
+#include <QStringList>
 #include <QVariantMap>
 #include <array>
 #include <optional>
@@ -10,9 +11,14 @@ class ResultHeader final : public QHeaderView {
   public:
     explicit ResultHeader(const QVariantMap &saved, QWidget *parent);
     void setModel(QAbstractItemModel *model) override;
+    void restoreOrder(const QStringList &order);
+    void resetOrder();
+    void expandForScroll(int nameWidth, int parentWidth);
+    void restoreWidths();
     void resetWidths();
   signals:
     void widthsEdited(const QVariantMap &widths);
+    void orderEdited(const QStringList &order);
 
   protected:
     bool viewportEvent(QEvent *event) override;
@@ -23,11 +29,14 @@ class ResultHeader final : public QHeaderView {
   private:
     using Widths = std::array<int, 4>;
     Widths currentWidths() const;
+    Widths normalWidths() const;
     void applyWidths();
     void finishEdit();
     Widths preferred_{};
+    Widths expanded_{};
     std::optional<Widths> beforeEdit_;
     bool applying_ = false;
+    bool restoringOrder_ = false;
     int hoverDivider_ = -1;
 };
 } // namespace sf

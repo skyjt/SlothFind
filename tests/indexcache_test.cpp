@@ -173,11 +173,17 @@ class CacheTest : public QObject {
         QVERIFY(cache.open(tree.scope) && cache.store(*sf::scan(tree.scope), all()));
         sf::FileChanges delta;
         delta.add(parent, true);
+        const auto saved = tree.hints();
+        QVERIFY(saved.names.value(tree.root).contains("a"));
         QVERIFY(!::chmod(parent, 0000));
+        sf::IndexWatcher guard;
+        QVERIFY(!sf::verifyHints(tree.scope, saved, guard));
         const auto denied = sf::scan(tree.scope);
+        QCOMPARE(denied->skipped, 1);
+        QVERIFY(denied->failures.contains(nested));
         QVERIFY(!::chmod(parent, 0700));
         QVERIFY(cache.store(*denied, delta));
-        QVERIFY(tree.hints("secret").names.isEmpty());
+        QVERIFY(tree.hints().names.isEmpty());
         const auto recovered = sf::scan(tree.scope);
         QVERIFY(cache.store(*recovered, delta));
         QCOMPARE(tree.hints("secret").names.keys(), QList<QByteArray>{nested});

@@ -836,11 +836,23 @@ class CoreTest : public QObject {
         if (::geteuid() != 0) {
             const auto readable = item("A/accessible");
             QVERIFY(sf::currentEntry(*snap, readable));
-            QVERIFY(!::chmod((root + "/A").constData(), 0000));
-            auto partial = sf::scan({root, {root + "/skip"}});
-            QVERIFY(partial->skipped > 0);
-            QVERIFY(!sf::currentEntry(*snap, readable));
-            QVERIFY(!::chmod((root + "/A").constData(), 0700));
+            const auto blocked = root + "/A";
+            for (mode_t mode : {0000, 0100, 0400}) {
+                QVERIFY(!::chmod(blocked, mode));
+                const auto view = sf::scan({root, {root + "/skip"}}, {}, nullptr,
+                    [&](const sf::Catalog &partial, sf::ScanPhase) {
+                        for (const auto &entry : partial.entries)
+                            QVERIFY(!sf::within(entry.path(), blocked));
+                    });
+                QCOMPARE(view->skipped, 0);
+                QVERIFY(view->available && view->failures.isEmpty() && view->issues.isEmpty());
+                QVERIFY(!view->directories.contains(blocked) && !view->entries.findPath(blocked));
+                QVERIFY(!view->entries.findPath(readable.path()));
+                QVERIFY(!sf::currentEntry(*snap, readable));
+                const auto explicitRoot = sf::scan({blocked, {}});
+                QVERIFY(!explicitRoot->available && explicitRoot->failures.contains(blocked));
+            }
+            QVERIFY(!::chmod(blocked, 0700));
         }
     }
     void cleanupTestCase() {

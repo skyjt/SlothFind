@@ -40,6 +40,16 @@ class Fd {
     int value;
 };
 const int directoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+bool permissionDenied(int error) {
+    return error == EACCES || error == EPERM;
+}
+bool skipChildError(int error) {
+    // Temporary directories can disappear between readdir, fstatat and openat.
+    return error == ENOENT || permissionDenied(error);
+}
+bool inspectDirectory(int fd, struct stat &st) {
+    return fd >= 0 && !::faccessat(fd, ".", R_OK | X_OK, 0) && !::fstat(fd, &st);
+}
 Identity identity(const struct stat &s) {
     return {quint64(s.st_dev), quint64(s.st_ino), quint32(s.st_mode), qint32(s.st_ctim.tv_nsec),
             s.st_ctim.tv_sec};
@@ -117,7 +127,7 @@ int walkPath(const QByteArray &path, IndexWatcher *watcher, bool *readableAncest
         // An explicit root may be searchable through a parent we cannot list or watch.
         // Keep this gap local to the root. Preview verification still requires every guard.
         const bool denied = readableAncestors && ::faccessat(parent.get(), ".", R_OK, 0) &&
-                            (errno == EACCES || errno == EPERM);
+                            permissionDenied(errno);
         if (denied)
             *readableAncestors = false;
         if (watcher) {
@@ -180,17 +190,34 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
         return;
     struct stat st {};
     if (::fstatat(fd, name.constData(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
-        if (errno != ENOENT)
+        if (!skipChildError(errno))
             problem(c, path, QStringLiteral("无法读取属性"));
         return;
     }
     if (quint64(st.st_dev) != device || (hidden && !S_ISDIR(st.st_mode)))
         return;
-    // A regular file or a link named e.g. node_modules is still searchable.
-    if (!hidden && S_ISDIR(st.st_mode) && !c.scope.allowsDirectory(base, name))
-        return;
-    if (!S_ISDIR(st.st_mode) && st.st_nlink > 1)
+    Fd child;
+    if (S_ISDIR(st.st_mode)) {
+        // A regular file or a link named e.g. node_modules is still searchable.
+        if (!hidden && !c.scope.allowsDirectory(base, name))
+            return;
+        // Check before publishing even a preview row. A denied child is outside
+        // the visible tree until its parent reports a permission change.
+        child.replace(::openat(fd, name.constData(), directoryFlags));
+        struct stat opened {};
+        if (!inspectDirectory(child.get(), opened)) {
+            if (!skipChildError(errno))
+                problem(c, path, QStringLiteral("无法进入目录"));
+            return;
+        }
+        if (st.st_ino != opened.st_ino || st.st_dev != opened.st_dev) {
+            problem(c, path, QStringLiteral("枚举期间目录已变化"));
+            return;
+        }
+        st = opened;
+    } else if (st.st_nlink > 1) {
         c.hardLinks.insert(path);
+    }
     c.entries.building().append(siblings.make(
         name, identity(st), S_ISDIR(st.st_mode) ? -1 : qint64(st.st_size), st.st_mtim.tv_sec));
     // A long run of nearly empty directories can take longer than many files.
@@ -198,19 +225,8 @@ void readChild(Catalog &c, int fd, DirectoryEntries &siblings, const QByteArray 
         progress(c, ScanPhase::Reading);
     if (!descend || !S_ISDIR(st.st_mode) || path == c.scope.root || c.scope.extraRoots.contains(path))
         return;
-    const int child = ::openat(fd, name.constData(), directoryFlags);
-    struct stat opened {};
-    if (child < 0) {
-        problem(c, path, QStringLiteral("无法进入目录"));
-        return;
-    }
-    if (::fstat(child, &opened) != 0 || st.st_ino != opened.st_ino || st.st_dev != opened.st_dev) {
-        ::close(child);
-        problem(c, path, QStringLiteral("枚举期间目录已变化"));
-        return;
-    }
-    c.directories.insert(path, identity(opened));
-    enumerate(c, child, path, device, mounts, cancel, watcher, siblings.scanText(), progress);
+    c.directories.insert(path, identity(st));
+    enumerate(c, child.release(), path, device, mounts, cancel, watcher, siblings.scanText(), progress);
 }
 void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, const Mounts &mounts,
                const Cancel &cancel, IndexWatcher *watcher, ScanText *scanText,
@@ -224,10 +240,6 @@ void enumerate(Catalog &c, int owned, const QByteArray &base, quint64 device, co
     auto closeDir = [](DIR *d) { ::closedir(d); };
     std::unique_ptr<DIR, decltype(closeDir)> guard(dir, closeDir);
     const int fd = ::dirfd(dir);
-    if (::faccessat(fd, ".", R_OK | X_OK, 0) != 0) {
-        problem(c, base, QStringLiteral("缺少列举或进入权限"));
-        return;
-    }
     if (watcher)
         watcher->observe(fd, base);
     DirectoryEntries siblings(base, scanText);
@@ -429,7 +441,7 @@ void scanRoot(Catalog &c, const QByteArray &root, const Mounts &mounts,
     bool readableAncestors = true;
     const int fd = openRoot(root, watcher, &readableAncestors);
     struct stat st {};
-    if (fd < 0 || ::fstat(fd, &st) != 0 || ::faccessat(fd, ".", R_OK | X_OK, 0) != 0) {
+    if (!inspectDirectory(fd, st)) {
         if (fd >= 0)
             ::close(fd);
         problem(c, root, QStringLiteral("目录不可访问或经过符号链接"));
@@ -546,8 +558,15 @@ bool currentWithMounts(const Catalog &c, const Entry &e, const Mounts &mounts) {
     quint64 device;
     Fd dir(openCatalogDirectory(c, e.rawParent(), mounts, device));
     struct stat st {};
-    if (dir.get() < 0 || ::fstatat(dir.get(), name, &st, AT_SYMLINK_NOFOLLOW))
+    if (dir.get() < 0)
         return false;
+    if (e.directory()) {
+        Fd child(::openat(dir.get(), name, directoryFlags));
+        if (!inspectDirectory(child.get(), st))
+            return false;
+    } else if (::fstatat(dir.get(), name, &st, AT_SYMLINK_NOFOLLOW)) {
+        return false;
+    }
     const auto now = identity(st);
     const auto recorded = e.identity();
     return sameObject(now, recorded) && now.changeSec == recorded.changeSec &&
@@ -655,7 +674,7 @@ void retryFailedPaths(const Catalog &view, FileChanges &batch, const Cancel &can
             batch.add(path, true);
             continue;
         }
-        if (dir.get() < 0 && (errno == EACCES || errno == EPERM))
+        if (dir.get() < 0 && permissionDenied(errno))
             continue;
         if (dir.get() >= 0 && ::faccessat(dir.get(), ".", R_OK | X_OK, 0))
             continue;

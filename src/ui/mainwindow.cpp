@@ -295,15 +295,22 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     table_->verticalHeader()->hide();
     auto *head = new ResultHeader(settings_.value("resultColumnWidths").toMap(), table_);
     table_->setHorizontalHeader(head);
+    head->restoreOrder(settings_.value("resultColumnOrder").toStringList());
     table_->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
-    connect(head, &ResultHeader::widthsEdited, &settings_, [this](const QVariantMap &widths) {
-        if (widths.isEmpty())
-            settings_.remove("resultColumnWidths");
+    const auto saveColumns = [this](const QString &key, const auto &value) {
+        if (value.isEmpty())
+            settings_.remove(key);
         else
-            settings_.setValue("resultColumnWidths", widths);
+            settings_.setValue(key, value);
         settings_.sync();
         if (settings_.status() != QSettings::NoError)
-            statusBar()->showMessage("无法保存列宽，请检查用户配置目录的写入权限。", 8000);
+            statusBar()->showMessage("无法保存列设置，请检查用户配置目录的写入权限。", 8000);
+    };
+    connect(head, &ResultHeader::widthsEdited, this, [saveColumns](const QVariantMap &widths) {
+        saveColumns("resultColumnWidths", widths);
+    });
+    connect(head, &ResultHeader::orderEdited, this, [saveColumns](const QStringList &order) {
+        saveColumns("resultColumnOrder", order);
     });
     head->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     head->setSectionsClickable(true);
@@ -497,19 +504,23 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
             [this](quint64 epoch, bool usable, bool rotational, const QString &error) {
         if (epoch != scanSeq_)
             return;
+        const bool changed = hasCache_ != usable || (!error.isEmpty() && cacheError_ != error);
         hasCache_ = usable;
         rotationalCache_ = rotational;
-        cacheError_ = error;
+        // Reopening a failed cache doesn't prove writes work yet. Wait for saved().
+        if (!error.isEmpty())
+            cacheError_ = error;
         if (usable && scanning() && isVisible() && hasSearch() && !previewGuard_ && !previewRunning_) {
             // The cache takes over the first lookup. A miss must restart from
             // the beginning, even if the scanner already queued some hits.
             cancelPreviewRequest();
             previewTimer_.start(35);
         }
-        status();
+        if (changed)
+            status();
     });
     connect(&cacheWriter_, &CacheWriter::saved, this, [this](quint64 epoch, const QString &error) {
-        if (epoch != scanSeq_)
+        if (epoch != scanSeq_ || cacheError_ == error)
             return;
         cacheError_ = error;
         status();
@@ -826,6 +837,7 @@ bool MainWindow::hasSearch() const {
     return spec_.type != Type::All || !spec_.text.trimmed().isEmpty();
 }
 void MainWindow::clearResults() {
+    table_->restoreScrollWidths();
     ++querySeq_;
     invalidateAction();
     if (queryStop_)
@@ -1431,6 +1443,8 @@ void MainWindow::queryFinished() {
 void MainWindow::displayQuery(QueryResult result, const QVector<int> &previousRows, SortGroups groups,
                               bool unchanged) {
     visibleGroups_ = std::move(groups);
+    if (inputPending_)
+        table_->restoreScrollWidths();
     pending_ = inputPending_ = false;
     error_ = result.error.isEmpty() ? QString() : errorMessage(result);
     if (sortOnly_) {
@@ -1500,6 +1514,8 @@ void MainWindow::updateProgress() {
     keyHints_->setVisible(!show && model_->rowCount() && width() >= 720 &&
                           freeWidth >= keyHints_->sizeHint().width());
     if (!show) {
+        if (scanLine_->isHidden() && progressText_->isHidden())
+            return;
         scanLine_->hide();
         scanLine_->setAccessibleName({});
         progressText_->hide();
@@ -1557,10 +1573,12 @@ void MainWindow::updateProgress() {
                 text = prefix + metrics.elidedText(directory, Qt::ElideMiddle, room);
         }
     }
-    scanLine_->setAccessibleName(detail);
+    if (scanLine_->accessibleName() != detail)
+        scanLine_->setAccessibleName(detail);
     scanLine_->show();
     progressText_->setText(metrics.elidedText(text, Qt::ElideRight, available));
-    progressText_->setToolTip(detail);
+    if (progressText_->toolTip() != detail)
+        progressText_->setToolTip(detail);
     progressText_->show();
 }
 void MainWindow::status() {
@@ -1588,9 +1606,11 @@ void MainWindow::status() {
         count += QStringLiteral(" · 已选 %1 项").arg(selected);
     count_->setText(count);
     const auto coverage = coverageStatus();
-    coverage_->setToolTip(snapshot_ && !snapshot_->watchError.isEmpty()
-                              ? snapshot_->watchError + " 部分变化可能未更新，按 F5 重新校验。"
-                              : cacheError_.isEmpty() ? shownRoot(scope_) : cacheError_);
+    const auto tip = snapshot_ && !snapshot_->watchError.isEmpty()
+                         ? snapshot_->watchError + " 部分变化可能未更新，按 F5 重新校验。"
+                         : cacheError_.isEmpty() ? shownRoot(scope_) : cacheError_;
+    if (coverage_->toolTip() != tip)
+        coverage_->setToolTip(tip);
     coverage_->setText(coverage);
     const bool dark = palette().base().color().lightness() < 128;
     const auto color = (!snapshot_ || scanning() || (!snapshot_->skipped && snapshot_->watchError.isEmpty())) ? palette().link().color()
@@ -1607,8 +1627,10 @@ void MainWindow::status() {
     updateSearchFrame();
     if (!empty)
         return;
-    const bool issue = !error_.isEmpty() ||
-                       (snapshot_ && (snapshot_->skipped || !snapshot_->watchError.isEmpty()));
+    // Partial coverage is already shown in the status bar. Keep the idle
+    // prompt stationary while individual directories come and go.
+    const bool issue = !error_.isEmpty() || (snapshot_ && (!snapshot_->available ||
+                       (hasSearch() && (snapshot_->skipped || !snapshot_->watchError.isEmpty()))));
     const int iconState = int(issue) + 2 * int(dark);
     if (stateIcon_->property("iconState") != iconState) {
         stateIcon_->setPixmap(
@@ -1640,10 +1662,6 @@ void MainWindow::status() {
         title = "输入关键词开始查找";
         detail = spec_.matchPath ? "也可以选择文件类型，或输入 wfn:* 查看全部。"
                                  : "也可以选择文件类型，或输入 * 查看全部。";
-        if (snapshot_->skipped || !snapshot_->watchError.isEmpty()) {
-            detail = snapshot_->skipped ? "部分目录未能读取。" : "部分目录的变化可能未更新。";
-            action = "查看覆盖详情";
-        }
     } else if (snapshot_->skipped) {
         title = "已收录范围内无匹配";
         detail = "部分目录未能读取，可查看覆盖详情。";

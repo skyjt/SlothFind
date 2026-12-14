@@ -29,6 +29,18 @@ with tempfile.TemporaryDirectory() as directory:
     assert len(output(["报告"])) == 3
     assert output(["--type", "folder", "file:"]) == []
     assert subprocess.run(args + ["size:>bad"], stderr=subprocess.PIPE).returncode == 2
+    if os.geteuid():
+        blocked = os.path.join(root, b"B")
+        expected = [path for path in actual if path != blocked and not path.startswith(blocked + b"/")]
+        try:
+            for mode in (0, 0o100, 0o400):
+                os.chmod(blocked, mode)
+                result = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True)
+                assert not result.stderr and result.stdout.rstrip(b"\0").split(b"\0") == expected
+                explicit = subprocess.run([cli, "--root", blocked], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                assert explicit.returncode == 1 and not explicit.stdout and blocked in explicit.stderr
+        finally:
+            os.chmod(blocked, 0o700)
 
     # The CLI combines explicit exclusions with the GUI's saved scope, even for a single item.
     config = os.path.join(os.environ["XDG_CONFIG_HOME"], "slothfind")
