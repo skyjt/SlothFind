@@ -59,6 +59,7 @@ void dialogHeading(QVBoxLayout *layout, const QString &title, const QString &det
     auto font = heading->font();
     if (font.pointSizeF() > 0)
         font.setPointSizeF(font.pointSizeF() + 3);
+    font.setWeight(QFont::Medium);
     heading->setFont(font);
     layout->addWidget(heading);
     if (!detail.isEmpty())

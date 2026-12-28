@@ -95,6 +95,12 @@ int main(int argc, char **argv) {
         combo->setCurrentIndex(3);
         QTest::qWait(180);
         capture(&win,mode+"Filter");
+        if (!small) {
+            combo->showPopup();
+            QTest::qWait(180);
+            capture(combo->view()->window(),"types");
+            combo->hidePopup();
+        }
         edit->setText("abcd-missing");
         QTest::qWait(200);
         capture(&win,mode+"None");

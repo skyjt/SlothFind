@@ -223,7 +223,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto *bar = new QHBoxLayout;
-    bar->setContentsMargins(12, 4, 12, 9);
+    bar->setContentsMargins(12, 2, 12, 7);
     bar->setSpacing(8);
     searchFrame_ = new QFrame;
     searchFrame_->setObjectName("searchFrame");
@@ -351,6 +351,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     auto titleFont = stateTitle_->font();
     if (titleFont.pointSizeF() > 0)
         titleFont.setPointSizeF(titleFont.pointSizeF() + 3);
+    titleFont.setWeight(QFont::Medium);
     stateTitle_->setFont(titleFont);
     stateTitle_->setAlignment(Qt::AlignCenter);
     state->addWidget(stateTitle_);

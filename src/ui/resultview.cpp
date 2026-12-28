@@ -77,8 +77,7 @@ class RowDelegate final : public QStyledItemDelegate {
         if (!selected) {
             auto rule = o.palette.midlight().color();
             rule.setAlpha(120);
-            p->setPen(rule);
-            p->drawLine(o.rect.bottomLeft(), o.rect.bottomRight());
+            p->fillRect(o.rect.left(), o.rect.bottom(), o.rect.width(), 1, rule);
         }
         auto area = o.rect.adjusted(cellPadding, 0, -cellPadding, 0);
         const int col = idx.column();
