@@ -13,7 +13,19 @@
 
 原设计的 960 × 485 是初始参考尺寸。小屏下主窗口和选项按桌面可用区域收窄，优先保留结果数、监听状态及保存按钮。结果列使用默认宽度时自适应。窄父目录列保留路径末尾，悬停可读完整路径。选中行使用色块和左边线，命中词用颜色和字重高亮。拖动标题可调整顺序，右键表头可分别恢复默认顺序和列宽。Shift 加滚轮横向查看长名称和路径。长属性和目录覆盖详情可单独滚动。
 
-16、20、24 像素图标使用 [小尺寸树懒](../assets/slothfind-small.svg)，加大眼睛和鼻子，保留一道速度线。32、48、128 像素使用[原图](../assets/slothfind.svg)。PNG 随程序和 hicolor 图标主题安装，运行时不需要 SVG 插件。可用 `rsvg-convert -w 16 -h 16 assets/slothfind-small.svg -o assets/slothfind-16.png` 按尺寸重新导出。
+Beta 15 的树懒图标用青绿色放大镜框住画面右侧的眼睛。16、20、24 像素使用[小尺寸图稿](../assets/slothfind-small.svg)，加粗镜圈、简化眼睛，保留鼻子和微笑。32、48、128 像素使用[标准图稿](../assets/slothfind.svg)，加入眼神光和蓝色渐变。[查看实际尺寸和窗口截图](../docs/BETA15.md)
+
+PNG 随 Qt 资源和 hicolor 图标主题安装。运行时无需 SVG 插件。修改图稿后在仓库根目录用 `rsvg-convert` 重新导出。发布构建会对照源码核验安装包里的六张图片。
+
+```sh
+for size in 16 20 24 32 48 128; do
+    src=assets/slothfind.svg
+    out="assets/slothfind-$size.png"
+    if [ "$size" -lt 32 ]; then src=assets/slothfind-small.svg; fi
+    if [ "$size" = 128 ]; then out=assets/slothfind.png; fi
+    rsvg-convert -w "$size" -h "$size" "$src" -o "$out"
+done
+```
 
 ## 01　设计目标与工程边界
 
