@@ -71,7 +71,7 @@ class RowDelegate final : public QStyledItemDelegate {
         if (selected)
             p->fillRect(o.rect, o.palette.highlight());
         else if (view_->hoveredRow() == idx.row())
-            p->fillRect(o.rect, QColor(dark ? "#2b2d36" : "#f4f6fa"));
+            p->fillRect(o.rect, o.palette.alternateBase());
         auto area = o.rect.adjusted(cellPadding, 0, -cellPadding, 0);
         const int col = idx.column();
         if (col == 0) {
@@ -91,10 +91,6 @@ class RowDelegate final : public QStyledItemDelegate {
             paintName(p, area, text, o, selected, dark);
         else
             labels_[col - 1].paint(p, area, text, col);
-        if (!selected) {
-            p->setPen(o.palette.midlight().color());
-            p->drawLine(o.rect.bottomLeft(), o.rect.bottomRight());
-        }
         p->restore();
     }
 
@@ -170,10 +166,8 @@ class RowDelegate final : public QStyledItemDelegate {
         QVector<QTextLayout::FormatRange> ranges;
         if (!view_->terms(false).isEmpty() || !view_->terms(true).isEmpty()) {
             QTextCharFormat emphasis;
-            emphasis.setForeground(selected ? QColor(dark ? "#c0ceff" : "#2549b9")
+            emphasis.setForeground(selected ? QColor(dark ? "#c1dafe" : "#2549b9")
                                             : o.palette.link().color());
-            if (!selected)
-                emphasis.setBackground(QColor(dark ? "#313b60" : "#eef2ff"));
             markMatches(shown, view_->terms(false), false, emphasis, ranges);
             markMatches(shown, view_->terms(true), true, emphasis, ranges);
         }

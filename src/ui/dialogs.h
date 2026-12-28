@@ -9,6 +9,7 @@ class QVBoxLayout;
 class QLabel;
 class QPushButton;
 namespace sf {
+void updateStyleFlag(QWidget *widget, const char *name, bool value);
 void fitDesktop(QWidget *window);
 void aboutDialog(QWidget *parent);
 QLabel *plainLabel(const QString &text, const char *name = nullptr);

@@ -15,8 +15,8 @@ def run(args, **kwargs):
                           check=True, **kwargs).stdout.decode().strip()
 
 
-def wait_for(check, what):
-    until = time.monotonic() + 5
+def wait_for(check, what, timeout=5):
+    until = time.monotonic() + timeout
     while time.monotonic() < until:
         value = check()
         if value:

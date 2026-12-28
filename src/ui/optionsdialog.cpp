@@ -89,8 +89,6 @@ void separator(QVBoxLayout *page) {
     page->addWidget(line);
 }
 void settingRow(QVBoxLayout *page, const QString &title, const QString &detail, QWidget *control) {
-    if (page->count() > 1)
-        separator(page);
     auto *row = new QHBoxLayout;
     auto *labels = new QVBoxLayout;
     labels->setSpacing(3);
@@ -104,7 +102,7 @@ void settingRow(QVBoxLayout *page, const QString &title, const QString &detail, 
     page->addLayout(row);
     if (auto *choice = qobject_cast<QComboBox *>(control)) {
         choice->setAccessibleName(title);
-        choice->setMinimumHeight(qMax(28, choice->fontMetrics().height() + 10));
+        choice->setMinimumHeight(qMax(30, choice->fontMetrics().height() + 12));
     }
 }
 QCheckBox *check(QVBoxLayout *page, const QString &label, const QString &detail, bool enabled,
@@ -122,7 +120,7 @@ QVBoxLayout *addPage(QStackedWidget *stack, const QString &title) {
     page->setObjectName("optionsPage");
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(20, 16, 20, 14);
-    layout->setSpacing(12);
+    layout->setSpacing(16);
     dialogHeading(layout, title);
     scroll->setWidget(page);
     stack->addWidget(scroll);
@@ -209,9 +207,9 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     for (int i = 0; i < nav_->count(); ++i)
         nav_->item(i)->setIcon(controlIcon(ControlGlyph(i), dark));
     nav_->setIconSize(QSize(17, 17));
-    // Account for the actual style's icon spacing and selected-item border.
+    // Account for the actual style's icon spacing and list margins.
     nav_->ensurePolished();
-    nav_->setFixedWidth(qMax(136, nav_->sizeHintForColumn(0) + 16));
+    nav_->setFixedWidth(qMax(148, nav_->sizeHintForColumn(0) + 20));
     auto *pages = new QStackedWidget;
     body->addWidget(pages, 1);
     auto *general = addPage(pages, "常规设置");
@@ -228,6 +226,7 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
                   prefs.hideOnClose, "hideOnClose");
     geometry_ = check(general, "记住窗口大小和位置", "再次启动时在可用屏幕内恢复窗口。", prefs.geometry,
                       "rememberWindow");
+    separator(general);
     auto *reset = new QPushButton("恢复默认列宽");
     settingRow(general, "结果列表", "恢复列宽时保留当前列顺序。", reset);
     connect(reset, &QPushButton::clicked, this, [this, reset] {
@@ -265,6 +264,7 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     history_ = check(search, "记住最近使用的查询",
                      "在「编辑 → 最近查询」查看按 Enter 确认的查询。关闭并保存后清除记录。",
                      prefs.history, "rememberSearches");
+    separator(search);
     sort_ = new QComboBox;
     sort_->setObjectName("defaultOrder");
     sort_->addItems({"名称升序", "父目录升序", "大小从大到小", "修改时间从新到旧"});
@@ -331,7 +331,7 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     keys->addLayout(shortcuts);
     keys->addStretch();
     auto *bottom = new QHBoxLayout;
-    bottom->setContentsMargins(14, 8, 14, 8);
+    bottom->setContentsMargins(16, 10, 16, 10);
     outer->addLayout(bottom);
     bottom->addWidget(plainLabel("设置仅对当前用户生效。", "secondary"), 1);
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
