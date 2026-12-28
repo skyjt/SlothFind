@@ -36,9 +36,9 @@ def main(app, receiver):
         time.sleep(0.4)
 
         def drag_over_target():
-            run(["xdotool", "mousemove", "--window", window, "70", "105", "mousedown", "1", "sleep", ".12",
-                 "mousemove", "--window", window, "110", "106", "sleep", ".2",
-                 "mousemove", "--window", window, "160", "108", "sleep", ".08",
+            run(["xdotool", "mousemove", "--window", window, "70", "114", "mousedown", "1", "sleep", ".12",
+                 "mousemove", "--window", window, "110", "115", "sleep", ".2",
+                 "mousemove", "--window", window, "160", "117", "sleep", ".08",
                  "mousemove", "--window", target, "100", "78", "sleep", ".15",
                  "mousemove", "--window", target, "110", "79", "sleep", ".08"])
 
@@ -62,7 +62,7 @@ def main(app, receiver):
         check_drop(samples[:1])
         # Include selected rows that are scrolled out of view. A plain drag
         # on the first one must not disclose any of the others to the target.
-        run(["xdotool", "mousemove", "--window", window, "70", "105", "click", "1"])
+        run(["xdotool", "mousemove", "--window", window, "70", "114", "click", "1"])
         key("ctrl+a")
         time.sleep(.5)
         check_drop(samples[:1])
@@ -72,7 +72,7 @@ def main(app, receiver):
             check_drop(samples)
             # Remove an interior row and check both encodings again. Ctrl
             # must not add an unchecked file to the transfer.
-            run(["xdotool", "mousemove", "--window", window, "70", "129", "click", "1"])
+            run(["xdotool", "mousemove", "--window", window, "70", "137", "click", "1"])
             check_drop(samples[:1] + samples[2:])
         finally:
             run(["xdotool", "keyup", "Control_L"])
