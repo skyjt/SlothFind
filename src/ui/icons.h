@@ -6,5 +6,7 @@ enum class ControlGlyph { Settings, Drive, Search, Keyboard, Error };
 QIcon controlIcon(ControlGlyph glyph, bool dark);
 QIcon searchIcon(bool dark);
 QIcon clearIcon(bool dark);
+QIcon pathIcon(bool dark);
+QPixmap emptySearchIcon(bool dark);
 QIcon fileIcon(const Entry &entry, bool dark);
 } // namespace sf

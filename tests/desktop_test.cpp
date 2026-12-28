@@ -1160,6 +1160,11 @@ class DesktopTest : public QObject {
             }
             QCOMPARE(frame->geometry().top(), type->geometry().top());
             QCOMPARE(frame->height(), type->height());
+            auto *path = win.findChild<QToolButton *>("pathButton");
+            auto *aa = win.findChild<QToolButton *>("caseButton");
+            QVERIFY(path && !path->icon().isNull() && aa);
+            QCOMPARE(aa->size(), path->size());
+            QCOMPARE(aa->geometry().center().y(), path->geometry().center().y());
         }
     }
     void smallDesktopLayout() {
@@ -1215,11 +1220,18 @@ class DesktopTest : public QObject {
             QVERIFY(chosen != actions.end());
             (*chosen)->trigger();
             const bool dark = mode == "深色";
-            QVERIFY2(win.styleSheet().contains(dark ? "#222329" : "#ffffff"), qPrintable(mode));
+            auto *view = win.findChild<QTableView *>("resultView");
+            QVERIFY(view);
+            const auto palette = view->palette();
+            QCOMPARE(palette.base().color().lightness() < 128, dark);
+            QVERIFY(palette.highlight().color() != palette.base().color());
             const auto readable = [dark](QColor fg, QColor bg) {
                 return dark ? fg.lightness() - bg.lightness() > 95
                             : bg.lightness() - fg.lightness() > 95;
             };
+            QVERIFY(readable(palette.text().color(), palette.base().color()));
+            QVERIFY(readable(palette.highlightedText().color(), palette.highlight().color()));
+            QVERIFY(readable(palette.color(QPalette::Dark), palette.base().color()));
             QTRY_VERIFY2(readable(edit->palette().text().color(), edit->palette().base().color()),
                          qPrintable(mode + " edit " + edit->palette().text().color().name() + " / " +
                                     edit->palette().base().color().name()));

@@ -226,17 +226,18 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     if (prefs_.geometry)
         restoreGeometry(settings_.value("windowGeometry").toByteArray());
     auto *body = new QWidget(this);
+    body->setObjectName("searchBody");
     auto *v = new QVBoxLayout(body);
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto *bar = new QHBoxLayout;
-    bar->setContentsMargins(8, 4, 8, 5);
-    bar->setSpacing(5);
+    bar->setContentsMargins(12, 2, 12, 8);
+    bar->setSpacing(8);
     searchFrame_ = new QFrame;
     searchFrame_->setObjectName("searchFrame");
     auto *field = new QHBoxLayout(searchFrame_);
     field->setSpacing(2);
-    field->setContentsMargins(3, 0, 4, 0);
+    field->setContentsMargins(4, 0, 5, 0);
     edit_ = new QLineEdit;
     edit_->setObjectName("searchEdit");
     edit_->setPlaceholderText(QStringLiteral("搜索文件或文件夹"));
@@ -246,7 +247,8 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     caseButton_ = new QToolButton;
     pathButton_ = new QToolButton;
     for (auto *button : {caseButton_, pathButton_}) {
-        button->setObjectName("modeButton");
+        button->setFixedSize(qMax(30, button->fontMetrics().horizontalAdvance("Aa") + 10),
+                             qMax(24, button->fontMetrics().height() + 4));
         button->setAutoRaise(true);
         button->setFocusPolicy(Qt::NoFocus);
         field->addWidget(button);
@@ -259,9 +261,14 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     clearButton_->setFocusPolicy(Qt::NoFocus);
     clearButton_->setAccessibleName("清空查询");
     clearButton_->setToolTip("清空查询");
-    clearButton_->setIconSize(QSize(15, 15));
+    clearButton_->setIconSize(QSize(17, 17));
+    clearButton_->setFixedSize(24, 24);
     clearButton_->hide();
-    field->addWidget(clearButton_);
+    field->insertWidget(1, clearButton_);
+    auto *separator = new QFrame;
+    separator->setObjectName("searchDivider");
+    separator->setFixedSize(1, 14);
+    field->insertWidget(2, separator, 0, Qt::AlignVCenter);
     connect(clearButton_, &QToolButton::clicked, this, [this] {
         edit_->clear();
         focusSearch();
@@ -269,9 +276,9 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     type_ = new QComboBox;
     type_->setObjectName("typeCombo");
     type_->setAccessibleName("文件类型");
-    type_->setMinimumWidth(qMax(105, type_->fontMetrics().horizontalAdvance("全部类型") + 38));
+    type_->setMinimumWidth(qMax(110, type_->fontMetrics().horizontalAdvance("全部类型") + 44));
     type_->addItems({"全部类型", "文件", "文件夹", "文档", "图片", "音频", "视频", "压缩包"});
-    const int fieldHeight = qMax(30, edit_->fontMetrics().height() + 10);
+    const int fieldHeight = qMax(34, edit_->fontMetrics().height() + 12);
     searchFrame_->setFixedHeight(fieldHeight);
     type_->setFixedHeight(fieldHeight);
     bar->addWidget(searchFrame_, 1);
@@ -299,7 +306,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     table_->setWordWrap(false);
     table_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     table_->verticalHeader()->setMinimumSectionSize(18);
-    table_->verticalHeader()->setDefaultSectionSize(qMax(22, table_->fontMetrics().height() + 1));
+    table_->verticalHeader()->setDefaultSectionSize(qMax(23, table_->fontMetrics().height() + 3));
     table_->verticalHeader()->hide();
     auto *head = new ResultHeader(settings_.value("resultColumnWidths").toMap(), table_);
     table_->setHorizontalHeader(head);
@@ -320,6 +327,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     connect(head, &ResultHeader::orderEdited, this, [saveColumns](const QStringList &order) {
         saveColumns("resultColumnOrder", order);
     });
+    head->setFixedHeight(qMax(26, head->fontMetrics().height() + 6));
     head->setDefaultAlignment(Qt::AlignLeft | Qt::AlignVCenter);
     head->setSectionsClickable(true);
     head->setHighlightSections(false);
@@ -336,10 +344,15 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     emptyState_->setObjectName("emptyState");
     auto *state = new QVBoxLayout(emptyState_);
     state->setContentsMargins(0, 0, 0, 0);
-    state->setSpacing(4);
+    state->setSpacing(6);
     stateIcon_ = new QLabel;
+    stateIcon_->setObjectName("stateIcon");
     state->addWidget(stateIcon_, 0, Qt::AlignHCenter);
     stateTitle_ = plainLabel("", "stateTitle");
+    auto titleFont = stateTitle_->font();
+    if (titleFont.pointSizeF() > 0)
+        titleFont.setPointSizeF(titleFont.pointSizeF() + 1);
+    stateTitle_->setFont(titleFont);
     stateTitle_->setAlignment(Qt::AlignCenter);
     state->addWidget(stateTitle_);
     stateDetail_ = plainLabel("", "secondary");
@@ -405,13 +418,13 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     auto *hints = new QHBoxLayout(keyHints_);
     hints->setAlignment(Qt::AlignCenter);
     hints->setContentsMargins(0, 0, 0, 0);
-    hints->setSpacing(9);
+    hints->setSpacing(16);
     for (const auto &entry : QVector<QPair<QString, QString>>{
              {"Enter", "打开"}, {"Ctrl+Enter", "定位"}, {"Ctrl+C", "复制"}}) {
         auto *group = new QWidget;
         auto *pair = new QHBoxLayout(group);
         pair->setContentsMargins(0, 0, 0, 0);
-        pair->setSpacing(4);
+        pair->setSpacing(6);
         auto *key = plainLabel(entry.first, "keycap");
         key->setWordWrap(false);
         pair->addWidget(key);
@@ -432,8 +445,8 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     shortcutNotice_->setAutoRaise(true);
     shortcutNotice_->hide();
     connect(shortcutNotice_, &QToolButton::clicked, this, &MainWindow::shortcutSettingsRequested);
-    statusBar()->setMinimumHeight(22);
-    statusBar()->setContentsMargins(5, 0, 5, 0);
+    statusBar()->setMinimumHeight(28);
+    statusBar()->setContentsMargins(9, 0, 7, 0);
     statusBar()->addWidget(count_);
     scanLine_ = new QProgressBar;
     scanLine_->setObjectName("scanLine");
@@ -605,7 +618,7 @@ void MainWindow::makeMenus() {
     auto *strip = new QFrame;
     strip->setObjectName("menuStrip");
     auto *row = new QHBoxLayout(strip);
-    row->setContentsMargins(9, 1, 8, 1);
+    row->setContentsMargins(12, 3, 9, 3);
     row->setSpacing(6);
     auto *mark = new QLabel;
     mark->setObjectName("brandIcon");
@@ -617,7 +630,7 @@ void MainWindow::makeMenus() {
     name->setFont(font);
     row->addWidget(mark, 0, Qt::AlignVCenter);
     row->addWidget(name, 0, Qt::AlignVCenter);
-    row->addSpacing(3);
+    row->addSpacing(6);
     auto *divider = new QFrame;
     divider->setObjectName("menuDivider");
     divider->setFixedSize(1, 14);
@@ -631,7 +644,7 @@ void MainWindow::makeMenus() {
     settingsButton_->setAccessibleName("选项");
     settingsButton_->setAutoRaise(true);
     settingsButton_->setFixedSize(28, 26);
-    settingsButton_->setIconSize(QSize(16, 16));
+    settingsButton_->setIconSize(QSize(18, 18));
     row->addWidget(settingsButton_, 0, Qt::AlignVCenter);
     setMenuWidget(strip);
     connect(settingsButton_, &QToolButton::clicked, this,
@@ -699,7 +712,8 @@ void MainWindow::makeMenus() {
     caseButton_->setAccessibleName("区分大小写");
     caseButton_->setToolTip("区分大小写（Ctrl+I）");
     pathButton_->setDefaultAction(matchPath);
-    pathButton_->setText("/");
+    pathButton_->setIconSize(QSize(17, 17));
+    matchPath->setIconVisibleInMenu(false);
     pathButton_->setAccessibleName("匹配完整路径");
     pathButton_->setToolTip("匹配完整路径（Ctrl+U）");
     caseButton_->setObjectName("caseButton");
@@ -1669,9 +1683,12 @@ void MainWindow::status() {
             shortcutNotice_->setProperty("dot", warning);
         }
     }
-    const auto color = (!snapshot_ || scanning() || (!snapshot_->skipped && snapshot_->watchError.isEmpty())) ? palette().link().color()
-                       : !snapshot_->available ? QColor(dark ? "#ffa4b0" : "#a12c3b")
-                                               : QColor(dark ? "#ecc275" : "#805515");
+    const auto color = !snapshot_ || scanning() || lostEvents_ || previewGuard_ || paused_
+                           ? palette().link().color()
+                       : !snapshot_->available ? QColor(dark ? "#ff9da4" : "#b93140")
+                       : snapshot_->skipped || !snapshot_->watchError.isEmpty()
+                           ? QColor(dark ? "#eec16a" : "#a8670e")
+                           : QColor(dark ? "#51d6ad" : "#149972");
     if (coverage_->property("dot") != color) {
         coverage_->setIcon(statusDot(color));
         coverage_->setIconSize(QSize(10, 10));
@@ -1689,8 +1706,8 @@ void MainWindow::status() {
                        (hasSearch() && (snapshot_->skipped || !snapshot_->watchError.isEmpty()))));
     const int iconState = int(issue) + 2 * int(dark);
     if (stateIcon_->property("iconState") != iconState) {
-        stateIcon_->setPixmap(
-            controlIcon(issue ? ControlGlyph::Error : ControlGlyph::Search, dark).pixmap(28, 28));
+        stateIcon_->setPixmap(issue ? controlIcon(ControlGlyph::Error, dark).pixmap(32, 32)
+                                    : emptySearchIcon(dark));
         stateIcon_->setProperty("iconState", iconState);
     }
     QString title, detail, action;

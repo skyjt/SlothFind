@@ -18,6 +18,7 @@
 #include <QScrollArea>
 #include <QShortcut>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QTextEdit>
 #include <QTreeWidget>
 #include <QWindow>
@@ -86,11 +87,11 @@ class Switch final : public QCheckBox {
             p.setOpacity(0.45);
         const QRectF track((width() - 32) / 2.0, (height() - 16) / 2.0, 32, 16);
         p.setPen(Qt::NoPen);
-        p.setBrush(isChecked() ? palette().link() : palette().dark());
+        const bool dark = palette().base().color().lightness() < 128;
+        p.setBrush(isChecked() ? palette().link().color() : QColor(dark ? "#66758c" : "#9aa9be"));
         p.drawRoundedRect(track, 8, 8);
-        p.setBrush(palette().base().color().lightness() < 128 ? QBrush(QColor("#172552"))
-                                                              : QBrush(Qt::white));
-        p.drawEllipse(QRectF(track.x() + (isChecked() ? 17 : 3), track.y() + 2, 12, 12));
+        p.setBrush(dark && isChecked() ? QColor("#122c54") : QColor(Qt::white));
+        p.drawEllipse(QRectF(track.x() + (isChecked() ? 18 : 2), track.y() + 2, 12, 12));
         if (hasFocus()) {
             p.setBrush(Qt::NoBrush);
             p.setPen(QPen(palette().link(), 1, Qt::DashLine));
@@ -195,6 +196,10 @@ RootEditor::RootEditor(const Scope &current, bool firstRun)
     add->setObjectName("addRoot");
     add->setEnabled(false);
     auto *browse = new QPushButton("浏览…");
+    const int fieldHeight = qMax(30, input_->fontMetrics().height() + 12);
+    input_->setMinimumHeight(fieldHeight);
+    add->setMinimumHeight(fieldHeight);
+    browse->setMinimumHeight(fieldHeight);
     row->addWidget(input_, 1);
     row->addWidget(add);
     row->addWidget(browse);
@@ -240,6 +245,7 @@ RootEditor::RootEditor(const Scope &current, bool firstRun)
         });
     } else {
         auto *remove = new QPushButton("移出");
+        remove->setMinimumHeight(fieldHeight);
         row->addWidget(remove);
         remove->setEnabled(list_->currentItem());
         connect(list_, &QTreeWidget::currentItemChanged, remove,
@@ -254,7 +260,12 @@ RootEditor::RootEditor(const Scope &current, bool firstRun)
     }
     connect(input_, &QLineEdit::textChanged, this, [this, add](const QString &text) {
         add->setEnabled(!text.isEmpty());
-        error_->hide();
+        if (!error_->isHidden()) {
+            error_->hide();
+            input_->setProperty("invalid", false);
+            input_->style()->unpolish(input_);
+            input_->style()->polish(input_);
+        }
     });
     // Return adds a row without also triggering the dialog's default button.
     for (auto key : {Qt::Key_Return, Qt::Key_Enter}) {
@@ -281,7 +292,7 @@ void RootEditor::updateDefaultExclusionsButton() {
     for (const auto &key : keys)
         if (!disabledDefaultExclusions_.contains(key))
             ++enabled;
-    defaults_->setText(QString("默认排除（%1/%2）…").arg(enabled).arg(keys.size()));
+    defaults_->setText(QString("默认排除 %1/%2…").arg(enabled).arg(keys.size()));
 }
 void RootEditor::editDefaultExclusions() {
     QDialog dlg(window());
@@ -375,6 +386,9 @@ bool RootEditor::addPending() {
         error_->setText("请填写可读的本地目录，软链接请改用实际路径。");
     }
     error_->show();
+    input_->setProperty("invalid", true);
+    input_->style()->unpolish(input_);
+    input_->style()->polish(input_);
     input_->setFocus();
     return false;
 }
@@ -407,7 +421,7 @@ std::optional<Scope> chooseScope(QWidget *parent, const Scope &current) {
     QDialog dlg(parent);
     dlg.setObjectName("scopeDialog");
     dlg.setWindowTitle("选择查找范围");
-    dlg.resize(dialogWidth(dlg, 520, 32), qMax(350, 11 * dlg.fontMetrics().height() + 122));
+    dlg.resize(dialogWidth(dlg, 540, 32), qMax(374, 11 * dlg.fontMetrics().height() + 134));
     auto *outer = new QVBoxLayout(&dlg);
     outer->setContentsMargins(18, 16, 18, 14);
     auto *layout = scrollingDetails(outer);

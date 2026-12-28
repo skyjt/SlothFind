@@ -1,12 +1,13 @@
 #include "ui/icons.h"
 #include <QHash>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <array>
 
 namespace sf {
 namespace {
-// Tiles use the same Lucide artwork and color roles as the approved design.
+// The strip supplies the Lucide glyphs for media, links and archives.
 enum Glyph {
     File,
     Folder,
@@ -32,9 +33,65 @@ template <size_t N> std::array<QIcon, N> loadIcons(const QString &resource) {
     }
     return icons;
 }
+QIcon pageIcon(Glyph glyph, const QColor &fill) {
+    QPixmap pix(32, 32);
+    pix.setDevicePixelRatio(2);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(fill);
+    QPainterPath page;
+    page.moveTo(4, 1);
+    page.lineTo(10, 1);
+    page.lineTo(14, 5);
+    page.lineTo(14, 13.5);
+    page.quadTo(14, 15, 12.5, 15);
+    page.lineTo(3.5, 15);
+    page.quadTo(2, 15, 2, 13.5);
+    page.lineTo(2, 2.5);
+    page.quadTo(2, 1, 4, 1);
+    p.drawPath(page);
+    p.setBrush(QColor(255, 255, 255, 135));
+    p.drawPolygon(QPolygonF() << QPointF(10, 1) << QPointF(10, 5) << QPointF(14, 5));
+    p.setPen(QPen(Qt::white, 1.1, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    p.setBrush(Qt::NoBrush);
+    if (glyph == Sheet) {
+        p.drawRect(QRectF(4.5, 6.5, 7, 6));
+        p.drawLine(QLineF(8, 7, 8, 12));
+        p.drawLine(QLineF(5, 9.5, 11, 9.5));
+    } else if (glyph == Slides) {
+        p.setBrush(Qt::white);
+        p.setPen(Qt::NoPen);
+        p.drawPie(QRectF(4.5, 6.5, 6.5, 6.5), 90 * 16, 270 * 16);
+        p.drawPie(QRectF(5.5, 5.5, 6.5, 6.5), 0, 90 * 16);
+    } else if (glyph == Pdf) {
+        QPainterPath mark;
+        mark.moveTo(4.5, 12);
+        mark.cubicTo(7, 10, 8.5, 4.5, 7, 6);
+        mark.cubicTo(6, 7.5, 10, 12, 11.5, 10.5);
+        mark.cubicTo(11.5, 9, 6.5, 10, 4.5, 12);
+        p.drawPath(mark);
+    } else {
+        p.drawLine(QLineF(5, 7, 11, 7));
+        p.drawLine(QLineF(5, 9.5, 11, 9.5));
+        p.drawLine(QLineF(5, 12, 8, 12));
+    }
+    p.end();
+    return QIcon(pix);
+}
+std::array<QIcon, Count> fileIcons(bool dark) {
+    auto set = loadIcons<Count>(dark ? ":/glyphs-dark.png" : ":/glyphs-light.png");
+    // Render at the list's logical size once. No file or theme lookups per row.
+    set[Pdf] = pageIcon(Pdf, dark ? "#de625a" : "#e15049");
+    set[Sheet] = pageIcon(Sheet, dark ? "#279876" : "#199268");
+    set[Document] = pageIcon(Document, dark ? "#548cf1" : "#3976dc");
+    set[Slides] = pageIcon(Slides, dark ? "#d58637" : "#de7b26");
+    return set;
+}
 const std::array<QIcon, Count> &icons(bool dark) {
-    static const auto light = loadIcons<Count>(":/glyphs-light.png");
-    static const auto night = loadIcons<Count>(":/glyphs-dark.png");
+    static const auto light = fileIcons(false);
+    static const auto night = fileIcons(true);
     return dark ? night : light;
 }
 } // namespace
@@ -44,8 +101,70 @@ QIcon controlIcon(ControlGlyph glyph, bool dark) {
     return (dark ? night : light)[size_t(glyph)];
 }
 QIcon searchIcon(bool dark) {
-    return icons(dark)[SearchGlyph];
+    return controlIcon(ControlGlyph::Search, dark);
 }
+QIcon pathIcon(bool dark) {
+    QIcon icon;
+    for (auto state : {QIcon::Off, QIcon::On}) {
+        QPixmap pix(36, 36);
+        pix.setDevicePixelRatio(2);
+        pix.fill(Qt::transparent);
+        QPainter p(&pix);
+        p.setRenderHint(QPainter::Antialiasing);
+        QColor line = state == QIcon::On ? (dark ? "#b8d8ff" : "#1754c5")
+                                         : (dark ? "#acb7cb" : "#59687c");
+        p.setPen(QPen(line, 1.45, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        QPainterPath folder;
+        folder.moveTo(2, 6);
+        folder.quadTo(2, 3.5, 4, 3.5);
+        folder.lineTo(7, 3.5);
+        folder.lineTo(9, 5.5);
+        folder.lineTo(14, 5.5);
+        folder.quadTo(16, 5.5, 16, 7.5);
+        folder.lineTo(16, 13);
+        folder.quadTo(16, 15, 14, 15);
+        folder.lineTo(4, 15);
+        folder.quadTo(2, 15, 2, 13);
+        folder.closeSubpath();
+        p.drawPath(folder);
+        p.end();
+        icon.addPixmap(pix, QIcon::Normal, state);
+    }
+    return icon;
+}
+
+QPixmap emptySearchIcon(bool dark) {
+    QPixmap pix(176, 120);
+    pix.setDevicePixelRatio(2);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    const QColor accent(dark ? "#9ec6ff" : "#326ad9");
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(dark ? "#304a70" : "#a2c3ff"));
+    p.drawRoundedRect(QRectF(15, 9, 24, 19), 4, 4);
+    p.drawRoundedRect(QRectF(15, 14, 54, 35), 5, 5);
+    p.save();
+    p.translate(42, 26);
+    p.rotate(-8);
+    p.setBrush(QColor(dark ? "#637eaa" : "#dae8ff"));
+    p.drawRoundedRect(QRectF(-21, -17, 42, 31), 3, 3);
+    p.rotate(14);
+    p.setBrush(QColor(dark ? "#b6cdf0" : "#ffffff"));
+    p.drawRoundedRect(QRectF(-18, -15, 38, 26), 3, 3);
+    p.restore();
+    p.setBrush(QColor(dark ? "#416399" : "#c5ddff"));
+    p.drawRoundedRect(QRectF(15, 21, 54, 28), 5, 5);
+    p.setBrush(QColor(dark ? "#253951" : "#f5f9ff"));
+    p.setPen(QPen(accent, 3.5, Qt::SolidLine, Qt::RoundCap));
+    p.drawLine(QLineF(65, 44, 74, 53));
+    p.drawEllipse(QPointF(58, 37), 11, 11);
+    p.setPen(QPen(accent, 1.8, Qt::SolidLine, Qt::RoundCap));
+    p.drawArc(QRectF(52, 31, 12, 12), 98 * 16, 68 * 16);
+    p.end();
+    return pix;
+}
+
 QIcon clearIcon(bool dark) {
     QPixmap pixmap(40, 40);
     pixmap.fill(Qt::transparent);

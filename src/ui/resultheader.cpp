@@ -121,16 +121,35 @@ void ResultHeader::paintSection(QPainter *p, const QRect &rect, int column) cons
     p->save();
     const auto pal = palette();
     p->fillRect(rect, pal.window());
-    p->setPen(pal.mid().color());
+    p->setPen(pal.midlight().color());
+    p->drawLine(rect.topLeft(), rect.topRight());
     p->drawLine(rect.bottomLeft(), rect.bottomRight());
     const int x = rect.right(), y = rect.center().y();
     p->setPen(column == hoverDivider_ ? pal.link().color() : pal.mid().color());
-    p->drawLine(x, y - 6, x, y + 6);
+    if (x < viewport()->width() - 1 || column == hoverDivider_)
+        p->drawLine(x, y - 5, x, y + 6);
     const bool active = column == sortIndicatorSection();
     p->setFont(font());
     p->setPen(active ? pal.link().color() : pal.color(QPalette::Dark));
-    const auto inner = rect.adjusted(8, 0, -8, -1);
-    const auto title = model()->headerData(column, Qt::Horizontal).toString();
+    auto inner = rect.adjusted(8, 0, -8, 0);
+    auto title = model()->headerData(column, Qt::Horizontal).toString();
+    // Keep the model's textual direction for accessibility. Draw a chevron
+    // here so its stroke and baseline are consistent across CJK fonts.
+    const bool arrow = active && (title.endsWith(" ↑") || title.endsWith(" ↓"));
+    if (arrow) {
+        const bool up = title.endsWith(" ↑");
+        title.chop(2);
+        const int offset = qMin(inner.width() - 5, p->fontMetrics().horizontalAdvance(title) + 10);
+        const int cx = column == 2 ? inner.right() - 4 : inner.left() + offset;
+        const int dy = up ? 2 : -2;
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->setPen(QPen(pal.link(), 1.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p->drawPolyline(QPolygon() << QPoint(cx - 4, y + dy) << QPoint(cx, y - dy)
+                                   << QPoint(cx + 4, y + dy));
+        p->restore();
+        inner.adjust(0, 0, -15, 0);
+    }
     p->drawText(inner, (column == 2 ? Qt::AlignRight : Qt::AlignLeft) | Qt::AlignVCenter,
                 p->fontMetrics().elidedText(title, Qt::ElideRight, qMax(0, inner.width())));
     p->restore();
