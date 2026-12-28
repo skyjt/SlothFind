@@ -1,0 +1,36 @@
+name: Inspect the Qt interface
+on:
+  push:
+    branches: ['test/ui-polish-beta14']
+permissions:
+  contents: read
+jobs:
+  screens:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [light, bench]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Capture native windows from isolated sample data
+        env:
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -e
+          docker build -q --target toolchain -f packaging/release.Dockerfile -t slothfind-ui .
+          docker run --rm -e MODE --network none --mount "type=bind,src=$PWD,dst=/source,readonly" -i slothfind-ui bash -se <<'SCRIPT'
+          set -e
+          cp -R /source /home/builder/sf
+          cd sf
+          printf '\nadd_executable(screen-test tools/screen-test.cpp assets/assets.qrc)\ntarget_link_libraries(screen-test PRIVATE slothfind_ui Qt5::Test)\n' >> CMakeLists.txt
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --target screen-test -- -j3
+          if [ "$MODE" = small ]; then export QT_SCALE_FACTOR=1.25; fi
+          mkdir -m700 /home/builder/runtime
+          export XDG_RUNTIME_DIR=/home/builder/runtime
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1800x1200x24' sh -c 'openbox & sleep 0.5; build/screen-test "$MODE"'
+          SCRIPT
