@@ -59,6 +59,7 @@ void dialogHeading(QVBoxLayout *layout, const QString &title, const QString &det
     auto font = heading->font();
     if (font.pointSizeF() > 0)
         font.setPointSizeF(font.pointSizeF() + 3);
+    font.setWeight(QFont::Medium);
     heading->setFont(font);
     layout->addWidget(heading);
     if (!detail.isEmpty())
@@ -198,7 +199,7 @@ RootEditor::RootEditor(const Scope &current, bool firstRun)
     input_ = new QLineEdit;
     input_->setObjectName("rootPath");
     input_->setAccessibleName("包含目录路径");
-    input_->setPlaceholderText("输入目录路径，回车添加");
+    input_->setPlaceholderText("输入目录路径，按回车添加");
     auto *add = new QPushButton("添加");
     add->setObjectName("addRoot");
     add->setEnabled(false);
@@ -428,7 +429,7 @@ std::optional<Scope> chooseScope(QWidget *parent, const Scope &current) {
     auto *outer = new QVBoxLayout(&dlg);
     outer->setContentsMargins(18, 16, 18, 14);
     auto *layout = scrollingDetails(outer);
-    dialogHeading(layout, "选择查找范围", "仅在本机索引名称和属性。只查子目录时，请取消勾选主目录。");
+    dialogHeading(layout, "选择查找范围", "索引只保存在本机。只查子目录时，请取消勾选主目录。");
     auto *editor = new RootEditor(current, true);
     layout->addWidget(editor, 1);
     auto *buttons = footer(dlg, outer, "开始查找", false);

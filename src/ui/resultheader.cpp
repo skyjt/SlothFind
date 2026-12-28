@@ -76,7 +76,7 @@ ResultHeader::Widths ResultHeader::normalWidths() const {
         const auto fm = fontMetrics();
         const int minName = 39 + fm.horizontalAdvance("文件….docx");
         const int minParent = 16 + fm.horizontalAdvance("父目录");
-        const int target = qMax(remaining * 46 / 100, qMin(160, remaining * 56 / 100));
+        const int target = qMax(remaining * 46 / 100, qMin(185, remaining * 61 / 100));
         widths[0] = qMax(minName, qMin(target, remaining - minParent));
         widths[1] = qMax(minParent, remaining - widths[0]);
     } else if (!widths[0])
@@ -122,15 +122,16 @@ void ResultHeader::paintSection(QPainter *p, const QRect &rect, int column) cons
     const auto pal = palette();
     p->fillRect(rect, pal.window());
     p->setPen(pal.midlight().color());
-    p->drawLine(rect.topLeft(), rect.topRight());
     p->drawLine(rect.bottomLeft(), rect.bottomRight());
     const int x = rect.right(), y = rect.center().y();
     p->setPen(column == hoverDivider_ ? pal.link().color() : pal.mid().color());
     if (x < viewport()->width() - 1 || column == hoverDivider_)
         p->drawLine(x, y - 5, x, y + 6);
     const bool active = column == sortIndicatorSection();
-    p->setFont(font());
-    p->setPen(active ? pal.link().color() : pal.color(QPalette::Dark));
+    auto labelFont = font();
+    labelFont.setWeight(QFont::Medium);
+    p->setFont(labelFont);
+    p->setPen(active ? pal.link().color() : pal.text().color());
     auto inner = rect.adjusted(8, 0, -8, 0);
     auto title = model()->headerData(column, Qt::Horizontal).toString();
     // Keep the model's textual direction for accessibility. Draw a chevron

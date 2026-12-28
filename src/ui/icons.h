@@ -4,6 +4,10 @@
 namespace sf {
 enum class ControlGlyph { Settings, Drive, Search, Keyboard, Error };
 QIcon controlIcon(ControlGlyph glyph, bool dark);
+enum class Type;
+QIcon filterIcon(Type type, bool dark);
+enum class QuickSearch { Today, Pdf, All };
+QIcon quickSearchIcon(QuickSearch search, bool dark);
 QIcon searchIcon(bool dark);
 QIcon clearIcon(bool dark);
 QIcon pathIcon(bool dark);
