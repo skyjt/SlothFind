@@ -1176,8 +1176,17 @@ class DesktopTest : public QObject {
         win.show();
         const auto screen = QGuiApplication::primaryScreen()->availableGeometry().size();
         QVERIFY(win.width() <= screen.width() && win.height() <= screen.height());
-        for (int size : {16, 20, 24, 32, 48, 128})
+        for (int size : {16, 20, 24, 32, 48, 128}) {
             QVERIFY(win.windowIcon().availableSizes().contains(QSize(size, size)));
+            const auto path = size == 128 ? QStringLiteral(":/slothfind.png")
+                                          : QStringLiteral(":/slothfind-%1.png").arg(size);
+            const QImage icon(path);
+            QCOMPARE(icon.size(), QSize(size, size));
+            for (int x : {0, size - 1})
+                for (int y : {0, size - 1})
+                    QVERIFY2(icon.pixelColor(x, y).alpha() == 0, qPrintable(path));
+            QVERIFY2(icon.pixelColor(size / 2, size / 2).alpha() == 255, qPrintable(path));
+        }
         win.resize(488, 328);
         auto *view = win.findChild<QTableView *>("resultView");
         QTRY_COMPARE(view->horizontalHeader()->length(), view->viewport()->width());
