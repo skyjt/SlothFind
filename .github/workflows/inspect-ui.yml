@@ -1,0 +1,28 @@
+name: Inspect SlothFind application icons
+on:
+  push:
+    branches: ['test/sloth-logo-beta16']
+permissions:
+  contents: read
+jobs:
+  icons:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Render the six native application sizes
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends librsvg2-bin
+          rsvg-convert --version
+          for size in 16 20 24 32 48 128; do
+            src=assets/slothfind.svg
+            if [ "$size" -lt 32 ]; then src=assets/slothfind-small.svg; fi
+            rsvg-convert -w "$size" -h "$size" "$src" -o "logo-$size.png"
+            base64 -w 4800 "logo-$size.png" | sed "s/^/SHOT_icon$size /"
+          done
+          rsvg-convert -w 320 -h 320 assets/slothfind.svg | base64 -w 4800 | sed 's/^/SHOT_lg /'
+          rsvg-convert -w 160 -h 160 assets/slothfind-small.svg | base64 -w 4800 | sed 's/^/SHOT_sm /'
