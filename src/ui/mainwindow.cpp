@@ -485,6 +485,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     connect(table_, &QTableView::doubleClicked, this, [this] { execute(Action::Open); });
     connect(table_, &QWidget::customContextMenuRequested, this, &MainWindow::contextMenu);
     connect(table_->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this] {
+        approvedDrag_.reset();
         if (!restoringSelection_)
             invalidateAction();
         status();
@@ -813,6 +814,7 @@ void MainWindow::showEvent(QShowEvent *event) {
     edit_->setFocus();
 }
 void MainWindow::hideEvent(QHideEvent *event) {
+    approvedDrag_.reset();
     if (scanGate_)
         scanGate_->hidden.store(true);
     midnight_.stop();
@@ -1643,8 +1645,10 @@ void MainWindow::status() {
     if (selected)
         count += QStringLiteral(" · 已选 %1 项").arg(selected);
     count_->setText(count);
-    count_->setToolTip(selected > 1 ? QStringLiteral("直接拖动只带一项。按住 Ctrl 从已选行拖动，可带上全部已选项。")
-                                    : QString());
+    const auto dragHint = selected > 1 ? QStringLiteral("直接拖动只带一项。按住 Ctrl 从已选行拖动，可带上全部已选项。")
+                                       : QString();
+    if (count_->toolTip() != dragHint)
+        count_->setToolTip(dragHint);
     const auto coverage = coverageStatus();
     const auto tip = snapshot_ && !snapshot_->watchError.isEmpty()
                          ? snapshot_->watchError + " 部分变化可能未更新，按 F5 重新校验。"
@@ -1859,7 +1863,19 @@ void MainWindow::showCoverage() {
         break;
     }
 }
+void MainWindow::confirmLargeDrag(const Snapshot &data, int count) {
+    // The dialog ends the mouse gesture. Consent applies only to the next
+    // Ctrl-drag of the same selection, never to a later, unrelated press.
+    invalidateAction();
+    const auto seq = actionSeq_;
+    if (confirmChange(this, QString("允许批量拖出 %1 项？").arg(count),
+                      "文件数量超过 1 万项或路径数据超过 8 MiB。确认后，请按住 Ctrl 再拖一次。更改选择后需要重新确认。",
+                      "允许下一次拖动") &&
+        seq == actionSeq_ && data == model_->snapshot())
+        approvedDrag_ = data;
+}
 void MainWindow::invalidateAction() {
+    approvedDrag_.reset();
     ++actionSeq_;
     if (actionStop_)
         actionStop_->store(true);
@@ -1909,6 +1925,13 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
     const auto revoked = model_->withheld() | withheld_;
     const auto clipSeq = clipboardSeq_;
     const bool large = count > 10000;
+    if (action == Action::Drag && count > 1) {
+        sizeConfirmed = approvedDrag_.lock() == data;
+        if (large && !sizeConfirmed) {
+            confirmLargeDrag(data, count);
+            return;
+        }
+    }
     if (!sizeConfirmed && (large || (action == Action::Open && count > 5))) {
         const auto previous = actionSeq_;
         const bool open = action == Action::Open;
@@ -1936,7 +1959,7 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
     const auto stop = actionStop_;
     const auto cancelled = [stop] { return stop->load(); };
     QProgressDialog *progress = nullptr;
-    if ((large || sizeConfirmed) && action != Action::Properties) {
+    if ((large || sizeConfirmed) && action != Action::Properties && action != Action::Drag) {
         progress = new QProgressDialog(QString("正在准备选中的 %1 项…").arg(count), "取消", 0, 0, this);
         progress->setWindowTitle("准备文件操作");
         progress->setMinimumDuration(0);
@@ -1959,6 +1982,13 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
                 return;
             if (expiredDrag()) {
                 invalidateAction();
+                return;
+            }
+            if (action == Action::Drag && result.error.isEmpty() && result.oversized) {
+                if (data == model_->snapshot())
+                    confirmLargeDrag(data, count);
+                else
+                    invalidateAction();
                 return;
             }
             if (result.error.isEmpty() && (result.oversized || result.skipped)) {

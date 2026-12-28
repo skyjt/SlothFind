@@ -157,12 +157,6 @@ Transfer prepareSelection(const Snapshot &snap, const SelectedRows &selection, A
             }
         }
     }
-    // Drag is all-or-nothing. Only an oversized transfer needs a second
-    // pass, and it must use exactly the IDs we just verified.
-    if (action == Action::Drag && result.oversized)
-        for (const auto &range : selection.ranges)
-            for (int row = range.first; row <= range.second; ++row)
-                result.validIds.append(selection.order.at(row));
     if (result.skipped && result.validIds.isEmpty())
         result.error = failure;
     return result;

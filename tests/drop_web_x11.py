@@ -39,8 +39,12 @@ window.ondrop = e => {
         wait_for(lambda: "window id" in run(["xprop", "-root", "_NET_SUPPORTING_WM_CHECK"]), "WM")
         stack.enter_context(child([browser, "--no-first-run", "--no-default-browser-check",
                                    "--disable-background-networking", "--disable-sync", "--ozone-platform=x11",
-                                   "--user-data-dir=" + str(base / "profile"), "--app=" + page.as_uri()]))
-        target = wait_for(lambda: visible("DropCheck-0"), "browser receiver")[0]
+                                   "--user-data-dir=" + str(base / "profile"), "--new-window", page.as_uri()]))
+        try:
+            target = wait_for(lambda: visible("DropCheck-0"), "browser receiver")[0]
+        except AssertionError:
+            print(run(["xwininfo", "-root", "-tree"])[:3000], flush=True)
+            raise
         run(["xdotool", "windowsize", target, "550", "520", "windowmove", target, "1190", "120"])
         owner = stack.enter_context(child([app, "--root", str(docs)]))
         window = wait_for(visible, "file search")[0]
@@ -66,10 +70,14 @@ window.ondrop = e => {
                 if ctrl:
                     run(["xdotool", "keyup", "Control_L"])
             marker = "DropCheck-{}-".format(number)
-            title = wait_for(lambda: visible(marker), "drop " + marker)[0]
+            try:
+                title = wait_for(lambda: visible(marker), "drop " + marker)[0]
+            except AssertionError:
+                print(run(["xwininfo", "-root", "-tree"])[:4500], flush=True)
+                raise
             actual = run(["xdotool", "getwindowname", title])
             print("Ctrl" if ctrl else "Plain", actual, flush=True)
-            assert marker + ",".join(expected) == actual, actual
+            assert actual.split(" - ")[0] == marker + ",".join(expected), actual
 
         drop(1, False, names[:1])
         drop(2, True, names)

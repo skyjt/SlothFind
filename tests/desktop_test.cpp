@@ -1027,16 +1027,6 @@ class DesktopTest : public QObject {
         QTRY_VERIFY(clip->mimeData()->hasUrls());
         QVERIFY(clip->mimeData()->data("text/uri-list").size() > 8 * 1024 * 1024);
         QCOMPARE(clip->mimeData()->urls(), expected);
-
-        // The oversized drag retry must use the original subset, never a
-        // later selection. Exclude the first and last rows deliberately.
-        auto *model = static_cast<sf::ResultModel *>(table->model());
-        const auto order = model->rows();
-        const auto transfer = sf::prepareSelection(model->snapshot(), {order, {{1, count - 2}}},
-                                                   sf::Action::Drag, {});
-        QVERIFY(transfer.oversized);
-        QVERIFY(transfer.uriList.isEmpty());
-        QCOMPARE(transfer.validIds, order.mid(1, count - 2));
     }
     void cancelledFirstScope() {
         sf::MainWindow win;

@@ -70,6 +70,10 @@ def main(app, receiver):
         run(["xdotool", "keydown", "Control_L"])
         try:
             check_drop(samples)
+            # Remove an interior row and check both encodings again. Ctrl
+            # must not add an unchecked file to the transfer.
+            run(["xdotool", "mousemove", "--window", window, "70", "129", "click", "1"])
+            check_drop(samples[:1] + samples[2:])
         finally:
             run(["xdotool", "keyup", "Control_L"])
         # A previous Ctrl drag must not opt the next press into batch mode.
