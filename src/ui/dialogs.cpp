@@ -26,6 +26,14 @@
 #include <unistd.h>
 
 namespace sf {
+void updateStyleFlag(QWidget *widget, const char *name, bool value) {
+    if (widget->property(name).isValid() && widget->property(name).toBool() == value)
+        return;
+    widget->setProperty(name, value);
+    widget->style()->unpolish(widget);
+    widget->style()->polish(widget);
+    widget->update();
+}
 void fitDesktop(QWidget *window) {
     // All measurements are logical pixels. Leave room for the window manager frame.
     const auto *owner = window->parentWidget() ? window->parentWidget()->window() : window;
@@ -49,9 +57,8 @@ QLabel *plainLabel(const QString &text, const char *name) {
 void dialogHeading(QVBoxLayout *layout, const QString &title, const QString &detail) {
     auto *heading = plainLabel(title, "dialogHeading");
     auto font = heading->font();
-    font.setBold(true);
     if (font.pointSizeF() > 0)
-        font.setPointSizeF(font.pointSizeF() + 2);
+        font.setPointSizeF(font.pointSizeF() + 3);
     heading->setFont(font);
     layout->addWidget(heading);
     if (!detail.isEmpty())
@@ -262,9 +269,7 @@ RootEditor::RootEditor(const Scope &current, bool firstRun)
         add->setEnabled(!text.isEmpty());
         if (!error_->isHidden()) {
             error_->hide();
-            input_->setProperty("invalid", false);
-            input_->style()->unpolish(input_);
-            input_->style()->polish(input_);
+            updateStyleFlag(input_, "invalid", false);
         }
     });
     // Return adds a row without also triggering the dialog's default button.
@@ -386,9 +391,7 @@ bool RootEditor::addPending() {
         error_->setText("请填写可读的本地目录，软链接请改用实际路径。");
     }
     error_->show();
-    input_->setProperty("invalid", true);
-    input_->style()->unpolish(input_);
-    input_->style()->polish(input_);
+    updateStyleFlag(input_, "invalid", true);
     input_->setFocus();
     return false;
 }

@@ -155,14 +155,6 @@ QVariantList storedPaths(const QVector<QByteArray> &paths) {
         list.append(p);
     return list;
 }
-void updateStyleFlag(QWidget *widget, const char *name, bool value) {
-    if (widget->property(name).isValid() && widget->property(name).toBool() == value)
-        return;
-    widget->setProperty(name, value);
-    widget->style()->unpolish(widget);
-    widget->style()->polish(widget);
-    widget->update();
-}
 bool changedDirectory(const FileChanges &changes, const Snapshot &snapshot) {
     if (!snapshot)
         return false;
@@ -306,7 +298,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     table_->setWordWrap(false);
     table_->verticalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     table_->verticalHeader()->setMinimumSectionSize(18);
-    table_->verticalHeader()->setDefaultSectionSize(qMax(23, table_->fontMetrics().height() + 3));
+    table_->verticalHeader()->setDefaultSectionSize(qMax(23, table_->fontMetrics().height() + 2));
     table_->verticalHeader()->hide();
     auto *head = new ResultHeader(settings_.value("resultColumnWidths").toMap(), table_);
     table_->setHorizontalHeader(head);
@@ -351,7 +343,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     stateTitle_ = plainLabel("", "stateTitle");
     auto titleFont = stateTitle_->font();
     if (titleFont.pointSizeF() > 0)
-        titleFont.setPointSizeF(titleFont.pointSizeF() + 1);
+        titleFont.setPointSizeF(titleFont.pointSizeF() + 3);
     stateTitle_->setFont(titleFont);
     stateTitle_->setAlignment(Qt::AlignCenter);
     state->addWidget(stateTitle_);

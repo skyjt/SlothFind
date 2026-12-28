@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [light, dark, small, bench]
+        mode: [light, dark, small]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,3 +58,35 @@ jobs:
           cmake -B build -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
           cmake --build build --target slothfind --parallel 3
           dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' python3 tests/drop_web_x11.py build/slothfind google-chrome
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: old
+          ref: '2b9392a13529586a7378a010ac4b2c5695d2a5093b2272c2ecbd39eb57234877'
+          persist-credentials: false
+      - name: Compare the same synthetic file list on Qt 5.11
+        run: |
+          docker build -q --target toolchain -f new/packaging/release.Dockerfile -t slothfind-ui new
+          docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" -i slothfind-ui bash -se <<'SCRIPT'
+          set -e
+          mkdir -m700 /home/builder/runtime
+          export XDG_RUNTIME_DIR=/home/builder/runtime
+          for v in old new; do
+              cp -R /source/$v "$v"
+              cp /source/new/tools/screen-test.cpp "$v/tools/screen-test.cpp"
+              printf '\nadd_executable(screen-test tools/screen-test.cpp assets/assets.qrc)\ntarget_link_libraries(screen-test PRIVATE slothfind_ui Qt5::Test)\n' >> "$v/CMakeLists.txt"
+              cmake -S "$v" -B "$v/build" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+              cmake --build "$v/build" --target screen-test -- -j3
+          done
+          for v in old new new old; do
+              echo MEASURE "$v"
+              dbus-run-session -- xvfb-run -a -s '-screen 0 1800x1200x24' sh -c "openbox & sleep .5; $v/build/screen-test bench"
+          done
+          SCRIPT

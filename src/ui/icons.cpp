@@ -20,7 +20,6 @@ enum Glyph {
     Link,
     Audio,
     Video,
-    SearchGlyph,
     Count
 };
 template <size_t N> std::array<QIcon, N> loadIcons(const QString &resource) {
