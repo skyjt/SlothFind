@@ -2,7 +2,7 @@
 
 | Beta 14 | Beta 15 |
 | :---: | :---: |
-| ![旧图标，蓝底与两道速度线](images/beta14-logo.png) | ![新图标，眼前有青绿色放大镜的微笑树懒](../assets/slothfind.png) |
+| ![旧图标，蓝底与两道速度线](images/beta14-logo.png) | ![新图标，眼前有青绿色放大镜的微笑树懒](images/beta15-logo.png) |
 
 蓝色底和树懒保留下来。脸部更宽，眼斑沿脸颊展开，嘴角微微上扬。原来左上角的速度线缩小后很难辨认，现在改用眼前的一枚放大镜表示“查找”。
 
@@ -10,9 +10,9 @@
 
 | 16 px | 20 px | 24 px | 32 px | 48 px | 128 px |
 | :---: | :---: | :---: | :---: | :---: | :---: |
-| ![16](../assets/slothfind-16.png) | ![20](../assets/slothfind-20.png) | ![24](../assets/slothfind-24.png) | ![32](../assets/slothfind-32.png) | ![48](../assets/slothfind-48.png) | ![128](../assets/slothfind.png) |
+| ![16](images/beta15-logo-16.png) | ![20](images/beta15-logo-20.png) | ![24](images/beta15-logo-24.png) | ![32](images/beta15-logo-32.png) | ![48](images/beta15-logo-48.png) | ![128](images/beta15-logo.png) |
 
-16、20、24 像素使用[小尺寸图稿](../assets/slothfind-small.svg)，用白点表现眼睛，加粗镜圈。32、48、128 像素使用[标准图稿](../assets/slothfind.svg)，保留瞳孔、眼神光和蓝色渐变。程序和桌面主题使用同一组 PNG。
+16、20、24 像素使用[小尺寸图稿](images/beta15-logo-small.svg)，用白点表现眼睛，加粗镜圈。32、48、128 像素使用[标准图稿](images/beta15-logo.svg)，保留瞳孔、眼神光和蓝色渐变。程序和桌面主题使用同一组 PNG。
 
 ## 菜单栏
 

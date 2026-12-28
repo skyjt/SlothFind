@@ -1,21 +1,21 @@
 <div align="center">
 
-<img src="assets/slothfind.png" width="80" height="80" alt="带着青绿色放大镜的树懒">
+<img src="assets/slothfind.png" width="80" height="80" alt="从蓝色文件夹里探头的树懒">
 
 # SlothFind · 树懒查找
 
 在统信 UOS 上搜索本地文件和文件夹。输入几个关键词，按 **Ctrl+Enter** 定位到原目录。
 
-**[下载 1.0 Beta 15 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.15/SlothFind-1.0.0-beta.15-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.15) · [使用指南](docs/QUICKSTART.md) · [新版图标与实测](docs/BETA15.md)
+**[下载 1.0 Beta 16 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.16/SlothFind-1.0.0-beta.16-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.16) · [使用指南](docs/QUICKSTART.md) · [新版图标与实测](docs/BETA16.md)
 
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta15-dark.png">
-  <img src="docs/images/beta15-main.png" alt="搜索报告，父目录列显示两份同名的季度报告分别在研发部和财务部">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta16-dark.png">
+  <img src="docs/images/beta16-main.png" alt="搜索报告，父目录列显示两份同名的季度报告分别在研发部和财务部">
 </picture>
 
-**Beta 15 换上了带放大镜的微笑树懒。** [查看六个尺寸的图标及深浅色对照](docs/BETA15.md)
+**Beta 16 的树懒从蓝色文件夹里探出了头。** [查看六个尺寸的图标及深浅色对照](docs/BETA16.md)
 
 搜索框右侧的 **Aa** 切换大小写匹配，文件夹图标切换完整路径匹配。蓝色底表示已开启。[查看新旧界面对比和小窗口截图](docs/BETA14.md)
 
@@ -64,7 +64,7 @@
 
 「已找到」只统计当前已显示的匹配项。等进度条收起并显示「实时监听」后，再核对总数。如果仍然找不到文件，请检查类型筛选和索引范围。看到「部分覆盖」或「监听受限」时，点右下角查看原因，恢复权限或缩小范围后按 **F5** 重新校验。
 
-[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 14](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.14) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 15](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.15) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请用样本截图，遮住个人路径。
 
