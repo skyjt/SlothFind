@@ -91,7 +91,7 @@ void separator(QVBoxLayout *page) {
 void settingRow(QVBoxLayout *page, const QString &title, const QString &detail, QWidget *control) {
     auto *row = new QHBoxLayout;
     auto *labels = new QVBoxLayout;
-    labels->setSpacing(3);
+    labels->setSpacing(4);
     auto *label = plainLabel(title, "settingTitle");
     label->setBuddy(control);
     labels->addWidget(label);
@@ -120,7 +120,7 @@ QVBoxLayout *addPage(QStackedWidget *stack, const QString &title) {
     page->setObjectName("optionsPage");
     auto *layout = new QVBoxLayout(page);
     layout->setContentsMargins(20, 16, 20, 14);
-    layout->setSpacing(16);
+    layout->setSpacing(18);
     dialogHeading(layout, title);
     scroll->setWidget(page);
     stack->addWidget(scroll);
@@ -128,7 +128,7 @@ QVBoxLayout *addPage(QStackedWidget *stack, const QString &title) {
 }
 QListWidget *exclusionList(QVBoxLayout *layout, const QVector<QByteArray> &paths, QWidget *parent) {
     auto *row = new QHBoxLayout;
-    auto *caption = plainLabel("排除目录");
+    auto *caption = plainLabel("排除目录", "settingTitle");
     row->addWidget(caption, 1);
     auto *add = new QPushButton("添加排除…");
     auto *remove = new QPushButton("移出");
@@ -219,7 +219,8 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     theme_->addItem("浅色", "light");
     theme_->addItem("深色", "dark");
     theme_->setCurrentIndex(qMax(0, theme_->findData(prefs.appearance)));
-    settingRow(general, "外观", "跟随系统明暗，也可固定为浅色或深色。", theme_);
+    settingRow(general, "外观", "跟随系统或固定使用浅色、深色。", theme_);
+    separator(general);
     login_ = check(general, "登录时自动启动", "在后台运行，按快捷键唤起窗口。", autostart,
                    "loginStartup");
     hide_ = check(general, "关闭窗口时隐藏到托盘", "后台继续监听，Ctrl+Q 可完全退出。",
@@ -236,7 +237,7 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     });
     general->addStretch();
     auto *index = addPage(pages, "索引范围");
-    index->setSpacing(6);
+    index->setSpacing(8);
     summary_ = plainLabel("", "note");
     index->addWidget(summary_);
     roots_ = new RootEditor(scope, false);
@@ -261,8 +262,9 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
                   "defaultCase");
     path_ = check(search, "默认匹配完整路径", "关闭时，普通关键词匹配文件名。", prefs.matchPath,
                   "defaultPath");
+    separator(search);
     history_ = check(search, "记住最近使用的查询",
-                     "在「编辑 → 最近查询」查看按 Enter 确认的查询。关闭并保存后清除记录。",
+                     "按 Enter 后记录到「编辑 → 最近查询」。关闭并保存后清除记录。",
                      prefs.history, "rememberSearches");
     separator(search);
     sort_ = new QComboBox;
@@ -330,6 +332,7 @@ OptionsDialog::OptionsDialog(const Preferences &prefs, const Scope &scope, const
     }
     keys->addLayout(shortcuts);
     keys->addStretch();
+    separator(outer);
     auto *bottom = new QHBoxLayout;
     bottom->setContentsMargins(16, 10, 16, 10);
     outer->addLayout(bottom);

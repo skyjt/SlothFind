@@ -223,7 +223,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     v->setContentsMargins(0, 0, 0, 0);
     v->setSpacing(0);
     auto *bar = new QHBoxLayout;
-    bar->setContentsMargins(12, 2, 12, 8);
+    bar->setContentsMargins(12, 4, 12, 9);
     bar->setSpacing(8);
     searchFrame_ = new QFrame;
     searchFrame_->setObjectName("searchFrame");
@@ -234,6 +234,12 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     edit_->setObjectName("searchEdit");
     edit_->setPlaceholderText(QStringLiteral("搜索文件或文件夹"));
     edit_->setAccessibleName("搜索文件或文件夹");
+    auto queryFont = edit_->font();
+    if (queryFont.pointSizeF() > 0)
+        queryFont.setPointSizeF(queryFont.pointSizeF() + 1);
+    else if (queryFont.pixelSize() > 0)
+        queryFont.setPixelSize(queryFont.pixelSize() + 1);
+    edit_->setFont(queryFont);
     edit_->setMinimumHeight(24);
     field->addWidget(edit_, 1);
     caseButton_ = new QToolButton;
@@ -268,9 +274,10 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     type_ = new QComboBox;
     type_->setObjectName("typeCombo");
     type_->setAccessibleName("文件类型");
-    type_->setMinimumWidth(qMax(110, type_->fontMetrics().horizontalAdvance("全部类型") + 44));
+    type_->setIconSize(QSize(16, 16));
+    type_->setMinimumWidth(qMax(124, type_->fontMetrics().horizontalAdvance("全部类型") + 64));
     type_->addItems({"全部类型", "文件", "文件夹", "文档", "图片", "音频", "视频", "压缩包"});
-    const int fieldHeight = qMax(34, edit_->fontMetrics().height() + 12);
+    const int fieldHeight = qMax(36, edit_->fontMetrics().height() + 11);
     searchFrame_->setFixedHeight(fieldHeight);
     type_->setFixedHeight(fieldHeight);
     bar->addWidget(searchFrame_, 1);
@@ -336,7 +343,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     emptyState_->setObjectName("emptyState");
     auto *state = new QVBoxLayout(emptyState_);
     state->setContentsMargins(0, 0, 0, 0);
-    state->setSpacing(6);
+    state->setSpacing(9);
     stateIcon_ = new QLabel;
     stateIcon_->setObjectName("stateIcon");
     state->addWidget(stateIcon_, 0, Qt::AlignHCenter);
@@ -350,6 +357,30 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     stateDetail_ = plainLabel("", "secondary");
     stateDetail_->setAlignment(Qt::AlignCenter);
     state->addWidget(stateDetail_);
+    quickSearches_ = new QWidget;
+    quickSearches_->setObjectName("quickSearches");
+    auto *examples = new QHBoxLayout(quickSearches_);
+    examples->setContentsMargins(0, 4, 0, 0);
+    examples->setSpacing(8);
+    const auto example = [this, examples](const char *name, const QString &label, const QString &query) {
+        auto *button = new QPushButton(label);
+        button->setObjectName(name);
+        button->setAutoDefault(false);
+        button->setIconSize(QSize(16, 16));
+        button->setToolTip(query);
+        examples->addWidget(button);
+        connect(button, &QPushButton::clicked, this, [this, button, query] {
+            // Use the same parser and live results as a typed query.
+            edit_->setText(button == findAll_ && spec_.matchPath ? QStringLiteral("wfn:*") : query);
+            focusSearch();
+        });
+        return button;
+    };
+    findToday_ = example("findToday", "今天修改", "dm:today");
+    findPdf_ = example("findPdf", "PDF 文档", "ext:pdf");
+    findAll_ = example("findAll", "查看全部", "*");
+    findAll_->setToolTip(spec_.matchPath ? "wfn:*" : "*");
+    state->addWidget(quickSearches_, 0, Qt::AlignHCenter);
     stateAction_ = new QPushButton;
     stateAction_->setObjectName("stateAction");
     state->addWidget(stateAction_, 0, Qt::AlignHCenter);
@@ -475,6 +506,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     });
     connect(type_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int i) {
         spec_.type = Type(i);
+        updateStyleFlag(type_, "filtered", spec_.type != Type::All);
         requestQuery();
     });
     const auto sortColumn = [this, head](int i) {
@@ -695,6 +727,7 @@ void MainWindow::makeMenus() {
     matchPath->setShortcut(QKeySequence("Ctrl+U"));
     connect(matchPath, &QAction::toggled, this, [this](bool b) {
         spec_.matchPath = b;
+        findAll_->setToolTip(b ? "wfn:*" : "*");
         requestQuery();
     });
     matchCase->setIconText("Aa");
@@ -1696,9 +1729,13 @@ void MainWindow::status() {
     // prompt stationary while individual directories come and go.
     const bool issue = !error_.isEmpty() || (snapshot_ && (!snapshot_->available ||
                        (hasSearch() && (snapshot_->skipped || !snapshot_->watchError.isEmpty()))));
-    const int iconState = int(issue) + 2 * int(dark);
+    const bool idle = !paused_ && !hasSearch() && !scope_.root.isEmpty() && !issue &&
+                      (scanning() || (snapshot_ && snapshot_->available));
+    quickSearches_->setVisible(idle);
+    const int iconState = int(issue) + 2 * int(dark) + 4 * int(idle);
     if (stateIcon_->property("iconState") != iconState) {
-        stateIcon_->setPixmap(issue ? controlIcon(ControlGlyph::Error, dark).pixmap(32, 32)
+        stateIcon_->setPixmap(idle ? windowIcon().pixmap(48, 48)
+                                    : issue ? controlIcon(ControlGlyph::Error, dark).pixmap(32, 32)
                                     : emptySearchIcon(dark));
         stateIcon_->setProperty("iconState", iconState);
     }
@@ -1707,6 +1744,8 @@ void MainWindow::status() {
         title = "扫描已暂停";
         detail = "继续后将从当前位置读取目录。";
         action = "继续扫描";
+    } else if (idle) {
+        title = "输入关键词开始查找";
     } else if (scanning()) {
         title = hasSearch() ? "正在查找" : "输入关键词开始查找";
         detail = hasSearch() ? "后台正在核对目录，找到匹配项后会先显示已核验的结果。"
@@ -1723,10 +1762,6 @@ void MainWindow::status() {
         title = "目录暂不可用";
         detail = "请检查目录和读取权限，或重新选择查找范围。";
         action = "查看覆盖详情";
-    } else if (!hasSearch()) {
-        title = "输入关键词开始查找";
-        detail = spec_.matchPath ? "也可以选择文件类型，或输入 wfn:* 查看全部。"
-                                 : "也可以选择文件类型，或输入 * 查看全部。";
     } else if (snapshot_->skipped) {
         title = "已收录范围内无匹配";
         detail = "部分目录未能读取，可查看覆盖详情。";
@@ -1742,6 +1777,7 @@ void MainWindow::status() {
     }
     stateTitle_->setText(title);
     stateDetail_->setText(detail);
+    stateDetail_->setVisible(!detail.isEmpty());
     stateAction_->setText(action);
     stateAction_->setVisible(!action.isEmpty());
 }

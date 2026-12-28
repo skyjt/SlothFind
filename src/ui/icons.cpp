@@ -1,4 +1,5 @@
 #include "ui/icons.h"
+#include "core/query.h"
 #include <QHash>
 #include <QPainter>
 #include <QPainterPath>
@@ -100,7 +101,50 @@ QIcon controlIcon(ControlGlyph glyph, bool dark) {
     return (dark ? night : light)[size_t(glyph)];
 }
 QIcon searchIcon(bool dark) {
-    return controlIcon(ControlGlyph::Search, dark);
+    QPixmap pix(36, 36);
+    pix.setDevicePixelRatio(2);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor(dark ? "#97bdff" : "#2360cf"), 1.65, Qt::SolidLine, Qt::RoundCap));
+    p.drawEllipse(QPointF(7.6, 7.6), 5.3, 5.3);
+    p.drawLine(QPointF(11.5, 11.5), QPointF(15.7, 15.7));
+    p.end();
+    return QIcon(pix);
+}
+QIcon quickSearchIcon(QuickSearch search, bool dark) {
+    if (search == QuickSearch::Pdf)
+        return icons(dark)[Pdf];
+    QPixmap pix(32, 32);
+    pix.setDevicePixelRatio(2);
+    pix.fill(Qt::transparent);
+    QPainter p(&pix);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(QColor(dark ? "#97bdff" : "#2360cf"), 1.4, Qt::SolidLine, Qt::RoundCap));
+    if (search == QuickSearch::Today) {
+        p.drawEllipse(QPointF(8, 8), 6.1, 6.1);
+        p.drawLine(QPointF(8, 4.5), QPointF(8, 8));
+        p.drawLine(QPointF(8, 8), QPointF(10.5, 9.5));
+    } else {
+        for (int x : {2, 9})
+            for (int y : {2, 9})
+                p.drawRoundedRect(QRectF(x, y, 5, 5), 1.3, 1.3);
+    }
+    p.end();
+    return QIcon(pix);
+}
+QIcon filterIcon(Type type, bool dark) {
+    switch (type) {
+    case Type::All: return quickSearchIcon(QuickSearch::All, dark);
+    case Type::File: return icons(dark)[File];
+    case Type::Folder: return icons(dark)[Folder];
+    case Type::Document: return icons(dark)[Document];
+    case Type::Image: return icons(dark)[Image];
+    case Type::Audio: return icons(dark)[Audio];
+    case Type::Video: return icons(dark)[Video];
+    case Type::Archive: return icons(dark)[Archive];
+    }
+    return {};
 }
 QIcon pathIcon(bool dark) {
     QIcon icon;

@@ -175,7 +175,8 @@ class MainWindow : public QMainWindow {
     QProgressBar *scanLine_;
     QLabel *progressText_;
     QLabel *stateTitle_, *stateDetail_, *stateIcon_;
-    QWidget *keyHints_, *copyHint_;
+    QWidget *keyHints_, *copyHint_, *quickSearches_;
+    QPushButton *findToday_, *findPdf_, *findAll_;
     QPushButton *stateAction_, *retryReveal_;
     quint64 retrySeq_ = 0;
     QToolButton *caseButton_, *pathButton_, *settingsButton_;

@@ -1,36 +1,46 @@
-name: Inspect public design examples for the search UI
+name: Verify compact SlothFind desktop layouts
 on:
   push:
     branches: ['test/compact-ui-beta17']
-permissions: {}
+permissions:
+  contents: read
 jobs:
   screens:
     runs-on: ubuntu-24.04
-    timeout-minutes: 6
+    timeout-minutes: 15
     steps:
-      - name: Inspect public layouts in a fresh browser without project data
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Capture native windows from isolated sample data
         run: |
-          npm install --no-audit --ignore-scripts --no-fund playwright-core@1.56.1
-          node <<'JS'
-          const {chromium}=require('playwright-core');
-          (async()=>{
-            const sites=["https://neaticons.com/icons/category/files","https://theinternetdesigns.com","https://www.cta.gallery/categories/navigation","https://recent.design/app-store-screenshots","https://modulify.ai/templates","https://theinternetdesigns.com/apps"];
-            const browser=await chromium.launch({channel:"chrome",chromiumSandbox:true});
-            async function inspect(site,i){
-              const page=await browser.newPage({viewport:{width:1280,height:820},deviceScaleFactor:0.625,acceptDownloads:false,reducedMotion:"reduce"});
-              try{
-                let result=await page.goto(site,{waitUntil:"domcontentloaded",timeout:22000});
-                await page.waitForTimeout(2400);
-                if(i===1){await page.keyboard.press("Control+k");await page.waitForTimeout(400);}
-                if(i===4){await page.getByText("Sales CRM",{exact:true}).first().click({timeout:2000}).catch(()=>{});await page.waitForTimeout(1800);}
-                const caption=await page.evaluate(()=>[document.title,document.body.innerText.slice(0,660),Array.from(document.links).filter(a=>a.innerText.trim()).filter(a=>/file|crm|dashboard|search|mail|drive|project|folder|linear/i.test(a.innerText)).slice(0,15).map(a=>[a.innerText.trim().slice(0,34),a.href.slice(0,96)])]);
-                console.log("SITE",i,result?.status(),JSON.stringify(caption));
-                const jpeg=(await page.screenshot({type:"jpeg",quality:79,timeout:6500})).toString('base64');
-                for(let j=0;j<jpeg.length;j+=5600)console.log("SHOT_s"+i,jpeg.slice(j,j+5600));
-              }catch(e){console.log("FAILREF",i,JSON.stringify(e.message.slice(0,150)))}
-              finally{await page.close()}
-            }
-            for(let i=0;i<sites.length;i+=3)await Promise.all(sites.slice(i,i+3).map((s,j)=>inspect(s,i+j)));
-            await browser.close();
-          })().catch(e=>{console.error(e);process.exitCode=1});
-          JS
+          set -e
+          docker build -q --target toolchain -f packaging/release.Dockerfile -t slothfind-ui .
+          docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" -i slothfind-ui bash -se <<'SCRIPT'
+          set -e
+          cp -R /source /home/builder/sf
+          cd sf
+          printf '\nadd_executable(screen-test tools/screen-test.cpp assets/assets.qrc)\ntarget_link_libraries(screen-test PRIVATE slothfind_ui Qt5::Test)\n' >> CMakeLists.txt
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --target screen-test -- -j3
+          mkdir -m700 /home/builder/runtime
+          export XDG_RUNTIME_DIR=/home/builder/runtime
+          for MODE in light dark small retina; do
+            case "$MODE" in
+              small) export QT_SCALE_FACTOR=1.25 ;;
+              retina) export QT_SCALE_FACTOR=2 ;;
+              *) export QT_SCALE_FACTOR=1 ;;
+            esac
+            export MODE
+            dbus-run-session -- xvfb-run -a -s '-screen 0 2240x1440x24' sh -c 'openbox & sleep 0.5; build/screen-test "$MODE"'
+          done
+          SCRIPT
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run the Debian 10 suite including the cross-process drag receiver
+        run: docker build --platform linux/amd64 --progress=plain -f packaging/release.Dockerfile --output "type=local,dest=$RUNNER_TEMP/packages" .

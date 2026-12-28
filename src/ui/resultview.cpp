@@ -72,6 +72,14 @@ class RowDelegate final : public QStyledItemDelegate {
             p->fillRect(o.rect, o.palette.highlight());
         else if (view_->hoveredRow() == idx.row())
             p->fillRect(o.rect, o.palette.alternateBase());
+        // A stationary rule helps follow wide rows without alternating the
+        // colors of everything below a newly inserted search result.
+        if (!selected) {
+            auto rule = o.palette.midlight().color();
+            rule.setAlpha(120);
+            p->setPen(rule);
+            p->drawLine(o.rect.bottomLeft(), o.rect.bottomRight());
+        }
         auto area = o.rect.adjusted(cellPadding, 0, -cellPadding, 0);
         const int col = idx.column();
         if (col == 0) {

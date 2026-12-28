@@ -1141,6 +1141,56 @@ class DesktopTest : public QObject {
         item->trigger();
         QCOMPARE(input->text(), text);
     }
+    void idleShortcutsUseSearchField() {
+        QTemporaryDir dir;
+        for (const auto *name : {"report.pdf", "notes.txt"}) {
+            QFile file(dir.filePath(name));
+            QVERIFY(file.open(QIODevice::WriteOnly));
+        }
+        sf::MainWindow win({QFile::encodeName(dir.path()), {}});
+        win.resize(488, 328);
+        win.show();
+        win.activateWindow();
+        auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        auto *view = win.findChild<sf::ResultView *>();
+        auto *choices = win.findChild<QWidget *>("quickSearches");
+        auto *type = win.findChild<QComboBox *>("typeCombo");
+        auto *clear = win.findChild<QToolButton *>("clearSearch");
+        auto *path = win.findChild<QToolButton *>("pathButton");
+        QVERIFY(edit && view && choices && type && clear && path);
+        QTRY_COMPARE(win.coverageStatus(), QString("实时监听"));
+        QCOMPARE(view->model()->rowCount(), 0);
+        const auto check = [&](const char *name, const QString &query, int count) {
+            auto *button = choices->findChild<QPushButton *>(name);
+            QTRY_VERIFY(button && button->isVisible() && !button->icon().isNull());
+            const QRect rect(button->mapTo(view->viewport(), {}), button->size());
+            QVERIFY(view->viewport()->rect().contains(rect));
+            QTest::mouseClick(button, Qt::LeftButton);
+            QCOMPARE(edit->text(), query);
+            QTRY_COMPARE(view->model()->rowCount(), count);
+            QVERIFY(!choices->isVisible());
+            QTest::mouseClick(clear, Qt::LeftButton);
+            QTRY_VERIFY(choices->isVisible());
+            QCOMPARE(view->model()->rowCount(), 0);
+            QVERIFY(edit->hasFocus());
+        };
+        check("findToday", "dm:today", 2);
+        check("findPdf", "ext:pdf", 1);
+        if (path->isChecked())
+            path->click();
+        check("findAll", "*", 2);
+        path->click();
+        check("findAll", "wfn:*", 2);
+        for (int i = 0; i < type->count(); ++i)
+            QVERIFY(!type->itemIcon(i).isNull());
+        type->setCurrentIndex(int(sf::Type::Folder));
+        QTRY_VERIFY(type->property("filtered").toBool());
+        QTRY_COMPARE(win.findChild<QLabel *>("stateTitle")->text(), QString("没有找到匹配项"));
+        QVERIFY(!choices->isVisible());
+        type->setCurrentIndex(0);
+        QTRY_VERIFY(choices->isVisible());
+        QVERIFY(!type->property("filtered").toBool());
+    }
     void menuAndSearchAlignment() {
         QTemporaryDir dir;
         sf::MainWindow win({QFile::encodeName(dir.path()), {}});

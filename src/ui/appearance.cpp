@@ -3,7 +3,9 @@
 #include "ui/resultview.h"
 #include <QAction>
 #include <QApplication>
+#include <QComboBox>
 #include <QLabel>
+#include <QPushButton>
 #include <QToolButton>
 
 namespace sf {
@@ -11,19 +13,19 @@ void MainWindow::setAppearance(const QString &mode) {
     const bool dark = mode == "dark" ||
                       (mode == "system" && systemPalette_.color(QPalette::Window).lightness() < 128);
     auto p = systemPalette_;
-    const QColor paper(dark ? "#1c2028" : "#ffffff"), bar(dark ? "#242934" : "#f5f7fa"),
-        ink(dark ? "#e9edf5" : "#202938"), accent(dark ? "#91baff" : "#245bd6");
+    const QColor paper(dark ? "#191c23" : "#ffffff"), bar(dark ? "#222630" : "#f6f8fc"),
+        ink(dark ? "#e9edf5" : "#1b2435"), accent(dark ? "#99c1ff" : "#225bcf");
     for (auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
         p.setColor(role, ink);
     p.setColor(QPalette::Window, bar);
     p.setColor(QPalette::Button, bar);
     p.setColor(QPalette::Base, paper);
-    p.setColor(QPalette::AlternateBase, dark ? QColor("#282f3c") : QColor("#f3f6fb"));
-    p.setColor(QPalette::Dark, dark ? QColor("#acb7cb") : QColor("#59687c"));
-    p.setColor(QPalette::Mid, dark ? QColor("#3d4656") : QColor("#d7dfe9"));
+    p.setColor(QPalette::AlternateBase, dark ? QColor("#262f40") : QColor("#f1f5fc"));
+    p.setColor(QPalette::Dark, dark ? QColor("#acb7cb") : QColor("#57667b"));
+    p.setColor(QPalette::Mid, dark ? QColor("#404958") : QColor("#d5dee9"));
     p.setColor(QPalette::Link, accent);
-    p.setColor(QPalette::Midlight, dark ? QColor("#303745") : QColor("#e4eaf1"));
-    p.setColor(QPalette::Highlight, dark ? QColor("#2b466b") : QColor("#dceaff"));
+    p.setColor(QPalette::Midlight, dark ? QColor("#303745") : QColor("#e5eaf1"));
+    p.setColor(QPalette::Highlight, dark ? QColor("#293f61") : QColor("#dfebff"));
     p.setColor(QPalette::HighlightedText, dark ? QColor("#f1f6ff") : QColor("#133363"));
     // A desktop theme notification can repeat the existing colors. Avoid
     // unpolishing every widget and invalidating the entire result table.
@@ -38,6 +40,11 @@ void MainWindow::setAppearance(const QString &mode) {
         setStyleSheet({});
     searchGlyph_->setIcon(searchIcon(dark));
     clearButton_->setIcon(clearIcon(dark));
+    for (int i = 0; i < type_->count(); ++i)
+        type_->setItemIcon(i, filterIcon(Type(i), dark));
+    findToday_->setIcon(quickSearchIcon(QuickSearch::Today, dark));
+    findPdf_->setIcon(quickSearchIcon(QuickSearch::Pdf, dark));
+    findAll_->setIcon(type_->itemIcon(int(Type::All)));
     pathAction_->setIcon(pathIcon(dark));
     model_->setDark(dark);
     appliedPalette_ = p;
@@ -53,11 +60,17 @@ void MainWindow::setAppearance(const QString &mode) {
             "QMenu{padding:4px;} QMenu::item{padding:5px 22px 5px 18px;border-radius:4px;}"
             "QMenu::separator{background:palette(midlight);height:1px;margin:4px 8px;}"
             "QMenu::item:disabled{color:%14;} QMenu::item:selected{background:%7;color:%8;} "
-            "QLabel#keycap{font-size:12px;background:%2;color:%5;border:1px solid %1;"
+            "QLabel#keycap{font-size:12px;background:%2;color:%5;border:1px solid palette(midlight);"
             "border-radius:4px;padding:0 4px;}"
             "QFrame#settingRule{background:palette(midlight);}"
-            "QWidget#searchBody{background:%2;}"
-            "QFrame#searchFrame{background:%2;border:1px solid %1;border-radius:7px;}"
+            "QWidget#searchBody,QFrame#menuStrip{background:%4;}"
+            "QWidget#quickSearches QPushButton{background:%2;color:%6;border:1px solid %1;"
+            "border-radius:8px;padding:5px 10px;}"
+            "QWidget#quickSearches QPushButton:hover,QWidget#quickSearches QPushButton:focus{"
+            "border-color:%3;color:%3;background:palette(alternate-base);}"
+            "QWidget#quickSearches QPushButton:pressed{background:%7;}"
+            "QLabel#dialogHeading,QLabel#stateTitle{font-weight:600;}"
+            "QFrame#searchFrame{background:%2;border:1px solid %1;border-radius:8px;}"
             "QFrame#searchFrame[focused=true]{border:1px solid %3;}"
             "QFrame#searchFrame[invalid=true]{border:1px solid %9;}"
             "QLineEdit#searchEdit{background:%2;color:%6;border:0;padding:0 3px;}"
@@ -73,14 +86,16 @@ void MainWindow::setAppearance(const QString &mode) {
             "QToolButton#caseButton:hover,QToolButton#pathButton:hover,QToolButton#clearSearch:hover{"
             "background:palette(midlight);color:%6;}"
             "QToolButton#caseButton:checked,QToolButton#pathButton:checked{background:%7;color:%8;}"
-            "QFrame#menuStrip{background:%2;}"
             "QFrame#menuDivider,QFrame#searchDivider{background:%1;}"
-            "QMenuBar{background:%2;color:%5;border:0;spacing:2px;}"
+            "QMenuBar{background:%4;color:%6;border:0;spacing:2px;}"
             "QMenuBar::item{padding:3px 8px;background:transparent;border-radius:4px;}"
             "QToolButton#settingsButton{border:0;border-radius:4px;}"
             "QMenuBar::item:selected,QToolButton#settingsButton:hover{background:%7;color:%8;}"
             "QComboBox{background:%2;border:1px solid %1;border-radius:6px;padding:0 6px 0 9px;}"
-            "QComboBox#typeCombo{border-radius:7px;}"
+            "QComboBox#typeCombo{border-radius:8px;padding-left:8px;}"
+            "QComboBox#typeCombo[filtered=true]{background:%7;color:%8;border-color:%3;}"
+            "QComboBox#typeCombo QAbstractItemView{padding:3px;outline:0;}"
+            "QComboBox#typeCombo QAbstractItemView::item{min-height:26px;padding:1px 6px;}"
             "QComboBox:hover{background:%4;}"
             "QComboBox:focus{border:1px solid %3;} QComboBox::drop-down{border:0;width:20px;}"
             "QComboBox::down-arrow{image:url(:/chevron-%10.png);width:12px;height:12px;}"
@@ -95,13 +110,15 @@ void MainWindow::setAppearance(const QString &mode) {
             "QToolButton#scopeStatus{color:%5;border:0;border-radius:4px;padding:3px;}"
             "QToolButton#scopeStatus:hover{background:palette(midlight);color:%6;}"
             "QLabel#secondary,QLabel#keyHints{color:%5;}"
+            "QLabel#settingTitle{font-weight:500;}"
+            "QTreeWidget#scopeChoices::item,QTreeWidget#includedRoots::item{padding:1px 4px;}"
             "QFrame#feedbackBar{background:%7;border-left:3px solid %3;}"
             "QFrame#feedbackBar[warning=true],QLabel#shortcutFeedback,QLabel#rootFeedback{"
             "background:%11;color:%12;border-radius:5px;}"
             "QLineEdit#rootPath[invalid=true]{border-color:%12;}"
-            "QListWidget#optionsNav{background:palette(alternate-base);border:0;border-right:1px solid "
+            "QListWidget#optionsNav{background:%4;border:0;border-right:1px solid "
             "palette(midlight);padding:13px 7px;outline:0;}"
-            "QListWidget#optionsNav::item{margin:2px 0;padding:9px 8px;border-radius:6px;color:%5;}"
+            "QListWidget#optionsNav::item{margin:2px 0;padding:8px 9px;border-radius:8px;color:%5;}"
             "QListWidget#optionsNav::item:hover{background:palette(midlight);color:%6;}"
             "QListWidget#optionsNav::item:selected{background:%7;color:%8;}"
             "QWidget#optionsPage{background:%2;} "
@@ -118,14 +135,14 @@ void MainWindow::setAppearance(const QString &mode) {
             "base);}"
             "QProgressBar#scanLine{border:0;border-radius:3px;background:%7;} "
             "QProgressBar#scanLine::chunk{border-radius:3px;background:%3;}")
-            .arg(dark ? "#3d4656" : "#d7dfe9", paper.name(), accent.name(), bar.name(),
-                 dark ? "#acb7cb" : "#59687c", ink.name(), p.color(QPalette::Highlight).name(),
+            .arg(dark ? "#404958" : "#d5dee9", paper.name(), accent.name(), bar.name(),
+                 dark ? "#acb7cb" : "#57667b", ink.name(), p.color(QPalette::Highlight).name(),
                  p.color(QPalette::HighlightedText).name(), dark ? "#ffa4b0" : "#a12c3b")
             .arg(dark ? "dark" : "light")
             .arg(dark ? "#3b3225" : "#faf1df")
             .arg(dark ? "#ecc275" : "#805515")
             .arg(dark ? "#172552" : "#ffffff")
-            .arg(dark ? "#818da3" : "#8b97a9")
+            .arg(dark ? "#818da3" : "#8996a8")
             .arg(dark ? "#abcbff" : "#194ec2"));
     settingsButton_->setIcon(controlIcon(ControlGlyph::Settings, dark));
     status();
