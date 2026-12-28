@@ -67,4 +67,10 @@
 
 两版都保留了原选择，两段静置期各自累计的进程 CPU 时间均小于 0.2 ms。这个样本里新版本的整屏绘制 P95 多了约 0.07 ms。测量仅覆盖列表绘制，不能据此推断搜索延迟或机械硬盘建库速度。未模拟 DDE 合成器和外部文件持续变化。
 
+## 发布包复核
+
+[正式构建](https://github.com/skyjt/SlothFind/actions/runs/52331912759)完成后，重新下载了 [Beta 17](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17) 的六个附件。三组 SHA-256 均通过，完整试用包中的 DEB 与单独下载的安装包一致。
+
+[下载复测](https://github.com/skyjt/SlothFind/actions/runs/52332007137)在断网的 Debian 10 容器内从 Beta 16 升级到 Beta 17，核对权限恢复和查询结果后回退到 Beta 16。另用发布包向本地 Chrome 页面拖动文件。普通拖动收到 1 个，按住 Ctrl 拖动收到选中的 3 个，回到普通拖动后仍为 1 个。
+
 UOS 20 实机、目标 DDE 会话和机械硬盘上的实际表现仍待验证。可按[实机测试](BETA-TESTS.md)记录系统构建号、缩放比例和复现步骤。

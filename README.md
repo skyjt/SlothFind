@@ -6,18 +6,18 @@
 
 在统信 UOS 上搜索本地文件和文件夹。输入几个关键词，按 **Ctrl+Enter** 定位到原目录。
 
-**[下载 1.0 Beta 16 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.16/SlothFind-1.0.0-beta.16-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.16) · [使用指南](docs/QUICKSTART.md) · [新版图标与实测](docs/BETA16.md)
+**[下载 1.0 Beta 17 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.17/SlothFind-1.0.0-beta.17-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17) · [使用指南](docs/QUICKSTART.md) · [新版界面与实测](docs/BETA17.md)
 
 </div>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta16-dark.png">
-  <img src="docs/images/beta16-main.png" alt="搜索报告，父目录列显示两份同名的季度报告分别在研发部和财务部">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/beta17-dark.png">
+  <img src="docs/images/beta17-main.png" alt="搜索报告，父目录列显示两份同名的季度报告分别在研发部和财务部">
 </picture>
 
-**Beta 16 的树懒从蓝色文件夹里探出了头。** [查看六个尺寸的图标及深浅色对照](docs/BETA16.md)
+**Beta 17 可以一键查找今天修改的项目或 PDF 文档。** 选择「全部类型」并清空输入框，就能看到三个常用入口。点击后查询词会显示在搜索框里，可以接着编辑。[查看等待搜索时的窗口](docs/images/beta17-idle.png)
 
-搜索框右侧的 **Aa** 切换大小写匹配，文件夹图标切换完整路径匹配。蓝色底表示已开启。[查看新旧界面对比和小窗口截图](docs/BETA14.md)
+搜索框右侧的 **Aa** 切换大小写匹配，文件夹图标切换完整路径匹配。蓝色底表示已开启。选定某种文件类型时，右侧类型框也会高亮。[查看 125% 缩放下的小窗口](docs/images/beta17-small.png)
 
 **直接拖动只带鼠标按下的那一项。** 需要批量拖到网页或文件管理器时，先核对左下角的已选数量，再按住 **Ctrl** 从已选行拖出。[查看浏览器和跨进程测试](docs/BETA13.md)
 
@@ -64,7 +64,7 @@
 
 「已找到」只统计当前已显示的匹配项。等进度条收起并显示「实时监听」后，再核对总数。如果仍然找不到文件，请检查类型筛选和索引范围。看到「部分覆盖」或「监听受限」时，点右下角查看原因，恢复权限或缩小范围后按 **F5** 重新校验。
 
-[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 15](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.15) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 16](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.16) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请用样本截图，遮住个人路径。
 
