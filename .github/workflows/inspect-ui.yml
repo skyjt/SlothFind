@@ -1,31 +1,34 @@
-name: Check design reference links for SlothFind
+name: Inspect public design examples for the search UI
 on:
   push:
     branches: ['test/compact-ui-beta17']
 permissions: {}
 jobs:
-  sources:
+  screens:
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 6
     steps:
-      - name: Check the public design roundup and extract its reference links
+      - name: Inspect public layouts in a fresh browser without project data
         run: |
-          python3 - <<'PY'
-          from urllib.request import urlopen
-          from urllib.parse import quote
-          import json, re, html
-          article="https://x.com/edosan_ai/status/2137156585520779473"
-          urls=['https://api.fxtwitter.com/edosan_ai/status/2137156585520779473',
-                'https://api.vxtwitter.com/edosan_ai/status/2137156585520779473']
-          for url in urls:
-              try:
-                  with urlopen(url, timeout=14) as f:
-                      data=json.load(f)
-                  post=data.get('tweet',data)
-                  print('Reference', json.dumps(post.get('text',''),ensure_ascii=False)[:5400])
-                  print('Sources', json.dumps(post.get('raw_text',{}).get('facets',[]),ensure_ascii=False)[:3600])
-                  print('Photos',repr([(p.get("width"),p.get("height"),p.get("altText")) for p in post.get("media",{}).get("photos",[])])[:550])
-                  if len(post.get('text',''))>400: break
-              except Exception as e:
-                  print('Unavailable',url.split('/')[2],str(e)[:120])
-          PY
+          npm install --no-audit --ignore-scripts --no-fund playwright-core@1.56.1
+          node <<'JS'
+          const {chromium}=require('playwright-core');
+          (async()=>{
+            const sites=["https://godly.website","https://neaticons.com","https://shotreel.app","https://motionin.design","https://modulify.ai","https://wedoflow.com","https://landdding.com","https://wonderlist.design","https://theinternetdesigns.com","https://cta.gallery","https://modulify.ai/templates"];
+            const browser=await chromium.launch({channel:"chrome",chromiumSandbox:true});
+            async function inspect(site,i){
+              const page=await browser.newPage({viewport:{width:1280,height:820},deviceScaleFactor:0.5,acceptDownloads:false,reducedMotion:"reduce"});
+              try{
+                let result=await page.goto(site,{waitUntil:"domcontentloaded",timeout:22000});
+                await page.waitForTimeout(2400);
+                const caption=await page.evaluate(()=>[document.title,document.body.innerText.slice(0,660),Array.from(document.links).filter(a=>a.innerText.trim()).slice(0,35).map(a=>[a.innerText.trim().slice(0,34),a.href.slice(0,96)])]);
+                console.log("SITE",i,result?.status(),JSON.stringify(caption));
+                const jpeg=(await page.screenshot({type:"jpeg",quality:79,timeout:6500})).toString('base64');
+                for(let j=0;j<jpeg.length;j+=5600)console.log("SHOT_s"+i,jpeg.slice(j,j+5600));
+              }catch(e){console.log("FAILREF",i,JSON.stringify(e.message.slice(0,150)))}
+              finally{await page.close()}
+            }
+            for(let i=0;i<sites.length;i+=3)await Promise.all(sites.slice(i,i+3).map((s,j)=>inspect(s,i+j)));
+            await browser.close();
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          JS
