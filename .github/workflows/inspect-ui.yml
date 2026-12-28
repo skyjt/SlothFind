@@ -102,4 +102,7 @@ jobs:
           echo 'Verified the published GUI and CLI and sample searches.'
           
           google-chrome --version
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' python3 ../tests/drop_web_x11.py "$PWD/unpacked/usr/bin/slothfind" google-chrome
+          for pass in 1 2; do
+            echo "Fresh profile $pass"
+            dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' python3 ../tests/drop_web_x11.py "$PWD/unpacked/usr/bin/slothfind" google-chrome
+          done
