@@ -224,7 +224,40 @@ void ResultView::hoverRow(int row) {
         if (i >= 0 && model() && i < model()->rowCount())
             viewport()->update(0, rowViewportPosition(i), viewport()->width(), rowHeight(i));
 }
+void ResultView::endDragGesture() {
+    dragOrigin_ = QModelIndex();
+    pressedSelection_.clear();
+    dragSubmitted_ = false;
+}
+
 bool ResultView::viewportEvent(QEvent *e) {
+    if (e->type() == QEvent::MouseButtonPress || e->type() == QEvent::MouseButtonDblClick) {
+        endDragGesture();
+        auto *mouse = static_cast<QMouseEvent *>(e);
+        if (e->type() == QEvent::MouseButtonPress && mouse->button() == Qt::LeftButton) {
+            const auto origin = indexAt(mouse->pos());
+            if (origin.isValid() && (origin.flags() & Qt::ItemIsEnabled) &&
+                (origin.flags() & Qt::ItemIsDragEnabled)) {
+                ++dragSequence_;
+                dragOrigin_ = origin;
+                if (mouse->modifiers() == Qt::ControlModifier && selectionModel()->isSelected(origin))
+                    pressedSelection_ = selectionModel()->selection();
+            }
+        }
+    } else if (e->type() == QEvent::MouseButtonRelease) {
+        const bool handled = QTableView::viewportEvent(e);
+        endDragGesture();
+        return handled;
+    } else if (e->type() == QEvent::Hide || e->type() == QEvent::WindowDeactivate ||
+               e->type() == QEvent::UngrabMouse) {
+        endDragGesture();
+    } else if (e->type() == QEvent::MouseMove && dragSubmitted_) {
+        // startDrag returns before the worker finishes. Do not let subsequent
+        // moves turn the same gesture into a rubber-band selection.
+        if (static_cast<QMouseEvent *>(e)->buttons() & Qt::LeftButton)
+            return true;
+        endDragGesture();
+    }
     if (e->type() == QEvent::MouseMove || e->type() == QEvent::Enter ||
         e->type() == QEvent::Wheel || e->type() == QEvent::Leave) {
         if (e->type() == QEvent::MouseMove)
@@ -552,7 +585,33 @@ void ResultView::replaceLiveRows(ResultModel &model, Snapshot data, QVector<int>
     horizontalScrollBar()->setValue(horizontal);
 }
 
+QItemSelectionModel::SelectionFlags ResultView::selectionCommand(const QModelIndex &index,
+                                                               const QEvent *event) const {
+    // Qt normally deselects a Ctrl-clicked row on press. Defer that toggle
+    // until release so Ctrl-drag can include the row under the pointer.
+    if (event && !pressedSelection_.isEmpty() && dragOrigin_ == index && index.isValid()) {
+        if (event->type() == QEvent::MouseButtonPress)
+            return QItemSelectionModel::NoUpdate;
+        if (event->type() == QEvent::MouseButtonRelease && !dragSubmitted_)
+            return QItemSelectionModel::Deselect | QItemSelectionModel::Rows;
+    }
+    return QTableView::selectionCommand(index, event);
+}
+
 void ResultView::startDrag(Qt::DropActions) {
-    emit dragFilesRequested();
+    if (dragSubmitted_ || !dragOrigin_.isValid() || !(dragOrigin_.flags() & Qt::ItemIsEnabled) ||
+        !(dragOrigin_.flags() & Qt::ItemIsDragEnabled) || !selectionModel()->isSelected(dragOrigin_))
+        return;
+    const bool group = !pressedSelection_.isEmpty() &&
+                       QApplication::keyboardModifiers() == Qt::ControlModifier;
+    if (group && pressedSelection_ != selectionModel()->selection())
+        return;
+    dragSubmitted_ = true;
+    if (!group) {
+        pressedSelection_.clear();
+        selectionModel()->select(dragOrigin_, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    }
+    if (dragOrigin_.isValid())
+        emit dragFilesRequested(dragOrigin_.row(), group);
 }
 } // namespace sf

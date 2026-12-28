@@ -25,18 +25,29 @@ class ResultView final : public QTableView {
     int hoveredRow() const {
         return hover_;
     }
+    quint64 dragToken() const {
+        return dragSubmitted_ && dragOrigin_.isValid() ? dragSequence_ : 0;
+    }
+
   signals:
-    void dragFilesRequested();
+    void dragFilesRequested(int row, bool includeSelection);
 
   protected:
     bool viewportEvent(QEvent *event) override;
     void wheelEvent(QWheelEvent *event) override;
     void scrollContentsBy(int dx, int dy) override;
+    QItemSelectionModel::SelectionFlags selectionCommand(const QModelIndex &index,
+                                                        const QEvent *event = nullptr) const override;
     void startDrag(Qt::DropActions) override;
 
   private:
     void hoverRow(int row);
     void expandClippedColumns();
+    void endDragGesture();
+    QPersistentModelIndex dragOrigin_;
+    QItemSelection pressedSelection_;
+    quint64 dragSequence_ = 0;
+    bool dragSubmitted_ = false;
     int hover_ = -1;
     int pointerY_ = -1;
     int wheelRemainder_ = 0;
