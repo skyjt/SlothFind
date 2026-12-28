@@ -24,8 +24,10 @@ class Receiver final : public QLabel {
         if (!out.open(QIODevice::WriteOnly) || e->proposedAction() != Qt::CopyAction)
             return;
         out.write(e->mimeData()->data("x-special/gnome-copied-files"));
-        out.write("\nuri=");
-        out.write(e->mimeData()->urls().value(0).toEncoded());
+        for (const auto &url : e->mimeData()->urls()) {
+            out.write("\nuri=");
+            out.write(url.toEncoded());
+        }
         if (out.commit())
             e->acceptProposedAction();
     }

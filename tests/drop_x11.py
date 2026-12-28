@@ -15,8 +15,9 @@ def main(app, receiver):
         base = Path(temp)
         docs = base / "documents"
         docs.mkdir()
-        sample = docs / "报告.txt"
-        sample.write_text("drag fixture")
+        samples = [docs / f"{i:02d}-报告.txt" for i in range(32)]
+        for sample in samples:
+            sample.write_text("drag fixture")
         runtime = base / "runtime"
         runtime.mkdir(mode=0o700)
         os.environ.update(XDG_CACHE_HOME=str(base / "cache"), XDG_CONFIG_HOME=str(base / "config"), XDG_RUNTIME_DIR=str(runtime),
@@ -33,6 +34,7 @@ def main(app, receiver):
              "windowmove", "--sync", target, "1120", "200"])
         run(["xdotool", "type", "*"])
         time.sleep(0.4)
+
         def drag_over_target():
             run(["xdotool", "mousemove", "--window", window, "70", "105", "mousedown", "1", "sleep", ".12",
                  "mousemove", "--window", window, "110", "106", "sleep", ".2",
@@ -45,13 +47,26 @@ def main(app, receiver):
         run(["xdotool", "mouseup", "1"])
         time.sleep(.15)
         assert not received.exists()
-        assert sample.read_text() == "drag fixture"
-        drag_over_target()
-        run(["xdotool", "mouseup", "1"])
-        wait_for(received.exists, "cross-process file drop")
-        assert received.read_text() == "copy\n" + sample.as_uri() + "\nuri=" + sample.as_uri()
-        assert sample.read_text() == "drag fixture"
-        run(["xdotool", "windowactivate", "--sync", window])
+
+        def check_drop(expected):
+            drag_over_target()
+            run(["xdotool", "mouseup", "1"])
+            wait_for(received.exists, "cross-process file drop")
+            urls = [path.as_uri() for path in expected]
+            payload = "copy\n" + "\n".join(urls) + "".join("\nuri=" + url for url in urls)
+            actual = received.read_text()
+            assert actual == payload, (actual, payload)
+            received.unlink()
+            run(["xdotool", "windowactivate", "--sync", window])
+
+        check_drop(samples[:1])
+        # Include selected rows that are scrolled out of view. A plain drag
+        # on the first one must not disclose any of the others to the target.
+        run(["xdotool", "mousemove", "--window", window, "70", "105", "click", "1"])
+        key("ctrl+a")
+        time.sleep(.5)
+        check_drop(samples[:1])
+        assert all(path.read_text() == "drag fixture" for path in samples)
         key("ctrl+q")
         assert owner.wait(5) == 0
 
