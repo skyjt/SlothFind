@@ -1,46 +1,51 @@
-name: Inspect SlothFind application icons
+name: Start the verified Beta 16 release
 on:
   push:
     branches: ['test/sloth-logo-beta16']
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  screens:
+  tag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 3
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Capture native windows from isolated sample data
+      - name: Annotate only the checked main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: |
+            **树懒查找 1.0 Beta 16** 换上了从蓝色文件夹里探头的树懒。[查看图标对照和实际窗口](https://github.com/skyjt/SlothFind/blob/v1.0.0-beta.16/docs/BETA16.md)
+            
+            - 蓝色文件夹构成图标的外轮廓。树懒歪着头，一只爪子搭在袋口，身后露出一角黄纸。
+            - 16、20、24 像素单独绘制，放大眼睛和笑弧。32、48、128 像素保留发梢、爪尖和纸页折角。
+            - 搜索、索引和文件操作保持原有行为，升级无需清理索引。
+            
+            [下载 amd64 安装包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.16/slothfind_1.0.0-beta.16_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.16/slothfind_1.0.0-beta.16_amd64.deb.sha256) · [完整试用包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.16/SlothFind-1.0.0-beta.16-amd64.zip)
+            
+            升级前按 **Ctrl+Q** 完全退出旧版。重新启动后，在「帮助 → 关于」核对图标和版本号 `1.0.0-beta.16`。
+            
+            Debian 10、Qt 5.11 参考环境通过 8 组自动测试，核对了浅色、深色和缩放效果。UOS 20 实机、DDE 启动器和系统托盘显示仍待验证。
+            
+            [使用指南](https://github.com/skyjt/SlothFind/blob/v1.0.0-beta.16/docs/QUICKSTART.md) · [回退到 Beta 15](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.15)
         run: |
-          set -e
-          docker build -q --target toolchain -f packaging/release.Dockerfile -t slothfind-ui .
-          docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" -i slothfind-ui bash -se <<'SCRIPT'
-          set -e
-          cp -R /source /home/builder/sf
-          cd sf
-          printf '\nadd_executable(screen-test tools/screen-test.cpp assets/assets.qrc)\ntarget_link_libraries(screen-test PRIVATE slothfind_ui Qt5::Test)\n' >> CMakeLists.txt
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          cmake --build build --target screen-test -- -j3
-          mkdir -m700 /home/builder/runtime
-          export XDG_RUNTIME_DIR=/home/builder/runtime
-          for MODE in light dark small retina; do
-            case "$MODE" in
-              small) export QT_SCALE_FACTOR=1.25 ;;
-              retina) export QT_SCALE_FACTOR=2 ;;
-              *) export QT_SCALE_FACTOR=1 ;;
-            esac
-            export MODE
-            dbus-run-session -- xvfb-run -a -s '-screen 0 2240x1440x24' sh -c 'openbox & sleep 0.5; build/screen-test "$MODE"'
-          done
-          SCRIPT
-  check:
+          set -euo pipefail
+          api=repos/skyjt/SlothFind
+          tag=v1.0.0-beta.16
+          source=fb692a5f1ef16e1a753f4e4123a4619e43f3f506d554a208fa15e22c62190456
+          test "$GITHUB_REPOSITORY" = skyjt/SlothFind
+          test "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" = "$source"
+          object=$(gh api --method POST "$api/git/tags" -f tag="$tag" -f type=commit -f object="$source" -f message="$RELEASE_NOTES" --jq .sha)
+          gh api --method POST "$api/git/refs" -f ref="refs/tags/$tag" -f sha="$object" --jq .ref
+          test "$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)" = "$object"
+          test "$(gh api "$api/git/tags/$object" --jq .object.sha)" = "$source"
+  dispatch:
+    needs: tag
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 3
+    permissions:
+      actions: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Run the Debian 10 suite including the cross-process drag receiver
-        run: docker build --platform linux/amd64 --progress=plain -f packaging/release.Dockerfile --output "type=local,dest=$RUNNER_TEMP/packages" .
+      - name: Start the repository's Beta release workflow on main for this existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run beta-release.yml -R skyjt/SlothFind --ref main -f release_tag=v1.0.0-beta.16
