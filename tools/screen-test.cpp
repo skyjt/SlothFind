@@ -69,7 +69,28 @@ int main(int argc, char **argv) {
     QCursor::setPos(12,12);
     QTest::qWait(400);
     
-    if(mode!="retina") capture(&win,mode+"Idle");
+    class Paints : public QObject {
+    public:
+        int count = 0;
+        bool eventFilter(QObject *, QEvent *e) override {
+            if (e->type()==QEvent::Paint) ++count;
+            return false;
+        }
+    } paints;
+    view->viewport()->installEventFilter(&paints);
+    auto idle = [&] (const char *phase) {
+        QTest::qWait(600);
+        paints.count = 0;
+        const auto start = clock();
+        QEventLoop loop;
+        QTimer::singleShot(12100,&loop,&QEventLoop::quit);
+        loop.exec();
+        auto cpu = clock()-start;
+        printf("Measure %s %s paints=%d cpu_us=%lld rows=%d\n",qPrintable(mode),phase,paints.count,
+               (long long)(cpu*1000000/CLOCKS_PER_SEC),view->model()->rowCount());
+    };
+    idle("empty");
+    if(view->model()->rowCount()) qFatal("unexpected rows");
     edit->setText("报告");
     for(int j=0; j<150 && view->model()->rowCount()!=names.size();++j) QTest::qWait(20);
     if (view->model()->rowCount()!=names.size()) qFatal("incomplete");
@@ -77,7 +98,24 @@ int main(int argc, char **argv) {
     view->setFocus();
     QTest::qWait(100);
 
-    if(mode!="retina") capture(&win,mode);
+    idle("results");
+    if(view->model()->rowCount()!=names.size()) qFatal("unexpected rows");
+    printf("Measure %s selected=%d\n", qPrintable(mode), view->currentIndex().row());
+    QImage img(view->viewport()->size(),QImage::Format_RGB32);
+    QVector<qint64> samples;
+    for (int i=0;i<330;++i) {
+        QElapsedTimer t;
+        t.start();
+        view->viewport()->render(&img);
+        if(i>=30)samples.append(t.nsecsElapsed());
+    }
+    std::sort(samples.begin(),samples.end());
+    struct rusage r;
+    getrusage(RUSAGE_SELF,&r);
+    printf("Measure %s p50_us=%lld p95_us=%lld rss_kib=%ld rows=%d\n",qPrintable(mode),
+            (long long)samples[149]/1000,(long long)samples[284]/1000,r.ru_maxrss,
+            view->viewport()->height()/view->rowHeight(0));
+    return 0;
     edit->setFocus();
     if(mode=="retina"){
         QTest::qWait(150);
