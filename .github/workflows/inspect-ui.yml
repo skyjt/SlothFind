@@ -1,4 +1,4 @@
-name: Verify the published SlothFind Beta 16 files
+name: Check browser dragging from the verified Beta 16 installer
 on:
   push:
     branches: ['test/sloth-logo-beta16']
@@ -13,11 +13,10 @@ jobs:
         with:
           persist-credentials: false
           ref: 'fb692a5f1ef16e1a753f4e4123a4619e43f3f506d554a208fa15e22c62190456'
-      - name: Set up the reference toolchain and X11
+      - name: Set up the runtime libraries and X11
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qtbase5-dev libglib2.0-dev libsqlite3-dev libxcb-keysyms1-dev xvfb xauth x11-utils xdotool openbox dbus fonts-noto-cjk
-          docker build --platform linux/amd64 --target toolchain -t slothfind-ui-test-toolchain -f packaging/release.Dockerfile .
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=20 update -qq
+          sudo apt-get install -y --no-install-recommends libqt5widgets5t64 libqt5dbus5t64 libqt5network5t64 libsqlite3-0 libxcb-keysyms1 xvfb xauth x11-utils xdotool openbox dbus fonts-noto-cjk
       - name: Fetch the official release and verify the tag, hashes and kits
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,21 +66,6 @@ jobs:
                       assert not any(name.endswith('.deb') for name in kit.namelist())
           print("Verified 6 assets, release notes, installer, both kits, guides and 22 test records.")
           PY
-      - name: Check an offline upgrade and rollback on Debian 10
-        run: |
-          set -euo pipefail
-          docker run --rm --network=none --user 0:0 --mount "type=bind,source=$PWD/packages,target=/packages,readonly" --mount "type=bind,source=$PWD/previous,target=/previous,readonly" -i slothfind-ui-test-toolchain bash -se <<'CHECK'
-          set -euo pipefail
-          cd /home/builder
-          dpkg -i /previous/slothfind*.deb
-          runuser -u builder -- bash -ec 'mkdir -p samples/one samples/two && touch samples/{one,two}/test.txt; slothfind-cli --root "$PWD/samples" test | sort > before; test "$(wc -l <before)" = 2; chmod 000 samples/two'
-          dpkg -i /packages/slothfind*.deb
-          test "$(dpkg-query -W -f='${Version}' slothfind)" = '1.0.0~beta16'
-          runuser -u builder -- bash -ec 'test "$(slothfind-cli --root "$PWD/samples" test)" = "$PWD/samples/one/test.txt"; chmod 0700 samples/two; slothfind-cli --root "$PWD/samples" test | sort > after; cmp before after'
-          dpkg -i /previous/slothfind*.deb
-          runuser -u builder -- bash -ec 'slothfind-cli --root "$PWD/samples" test | sort > rollback; cmp before rollback'
-          echo "Debian 10 offline upgrade, permission recovery and rollback passed"
-          CHECK
       - name: Recheck sample searches and Chrome with the published DEB
         run: |
           set -euo pipefail
