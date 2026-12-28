@@ -15,19 +15,17 @@ jobs:
           from urllib.parse import quote
           import json, re, html
           article="https://x.com/edosan_ai/status/2137156585520779473"
-          urls=['https://publish.twitter.com/oembed?omit_script=true&url='+quote(article),
-                'https://cdn.syndication.twimg.com/tweet-result?id=2137156585520779473&lang=en&token=0',
-                article]
+          urls=['https://api.fxtwitter.com/edosan_ai/status/2137156585520779473',
+                'https://api.vxtwitter.com/edosan_ai/status/2137156585520779473']
           for url in urls:
               try:
-                  with urlopen(url, timeout=12) as f:
-                      data=f.read(1000000).decode('utf8','replace')
-                  if data.strip().startswith('{'):
-                      info=json.loads(data)
-                      print('Reference',json.dumps([info.get(k) for k in ('html','text','entities','article','card')],ensure_ascii=False)[:4800])
-                  else:
-                      print('Title',re.findall('<title[^>]*>(.*?)</title>',data)[:1])
-                      print('Summary',repr(re.findall('<meta [^>]*(?:description|og:title)[^>]*>',data)[:3])[:500])
+                  with urlopen(url, timeout=14) as f:
+                      data=json.load(f)
+                  post=data.get('tweet',data)
+                  print('Reference', json.dumps(post.get('text',''),ensure_ascii=False)[:5400])
+                  print('Sources', json.dumps(post.get('raw_text',{}).get('facets',[]),ensure_ascii=False)[:3600])
+                  print('Photos',repr([(p.get("width"),p.get("height"),p.get("altText")) for p in post.get("media",{}).get("photos",[])])[:550])
+                  if len(post.get('text',''))>400: break
               except Exception as e:
                   print('Unavailable',url.split('/')[2],str(e)[:120])
           PY
