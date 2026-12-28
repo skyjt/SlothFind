@@ -1,39 +1,52 @@
-name: Compare idle repaints and result rendering on a single X11 runner
+name: Start the verified Beta 17 release
 on:
   push:
     branches: ['test/compact-ui-beta17']
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  compare:
+  tag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 3
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          path: previous
-          ref: '89a72d167a453ad0b18bd99ff7f1f9e64bfb8aeb07c1286427ccd2c74f741319'
-      - name: Run the same window and data on both builds
+      - name: Annotate only the checked main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: |
+            **树懒查找 1.0 Beta 17** 让常用查询和筛选条件更容易找到。[查看新旧界面和实测截图](https://github.com/skyjt/SlothFind/blob/v1.0.0-beta.17/docs/BETA17.md)
+            
+            - 选择「全部类型」并清空输入框时，列表保持空白。点击「今天修改」「PDF 文档」或「查看全部」即可搜索，查询词可以继续编辑。
+            - 放大搜索框文字，为类型选项增加图标。选中的类型、大小写和路径开关都有底色。
+            - 突出当前排序列，用淡分隔线方便核对同名文件的目录和时间。选中行只换颜色，文字保持原来的粗细。
+            - 调整设置页分组和标题，保留紧凑行高。默认窗口在参考环境中可完整显示 15 行。
+            
+            [下载 amd64 安装包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.17/slothfind_1.0.0-beta.17_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.17/slothfind_1.0.0-beta.17_amd64.deb.sha256) · [完整试用包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.17/SlothFind-1.0.0-beta.17-amd64.zip)
+            
+            升级前按 **Ctrl+Q** 完全退出旧版。无需清理索引。重新启动后，在「帮助 → 关于」核对版本号 `1.0.0-beta.17`。
+            
+            Debian 10 amd64、Qt 5.11 参考环境通过 8 组自动测试，已检查浅色、深色、窄窗口和高分屏缩放。UOS 20 实机及目标 DDE 会话仍待验证。
+            
+            [使用指南](https://github.com/skyjt/SlothFind/blob/v1.0.0-beta.17/docs/QUICKSTART.md) · [回退到 Beta 16](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.16)
         run: |
-          set -e
-          docker build -q --target toolchain -f packaging/release.Dockerfile -t slothfind-ui .
-          docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" -i slothfind-ui bash -se <<'SCRIPT'
-          set -e
-          cp -R /source /home/builder/sf
-          cp sf/tools/screen-test.cpp sf/previous/tools/
-          for version in Beta16 Beta17; do
-          cd /home/builder/sf
-          if [ "$version" = Beta16 ]; then cd previous; fi
-          printf '\nadd_executable(screen-test tools/screen-test.cpp assets/assets.qrc)\ntarget_link_libraries(screen-test PRIVATE slothfind_ui Qt5::Test)\n' >> CMakeLists.txt
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          cmake --build build --target screen-test -- -j3
-          mkdir -p -m700 /home/builder/runtime
-          export XDG_RUNTIME_DIR=/home/builder/runtime
-          export version
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' sh -c 'openbox & sleep 0.5; build/screen-test "$version"'
-          done
-          SCRIPT
+          set -euo pipefail
+          api=repos/skyjt/SlothFind
+          tag=v1.0.0-beta.17
+          source=bca9acf4a18e724fabf7da4984f6740dc7d7aa8d372eab38470935ca79e204e1
+          test "$GITHUB_REPOSITORY" = skyjt/SlothFind
+          test "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" = "$source"
+          object=$(gh api --method POST "$api/git/tags" -f tag="$tag" -f type=commit -f object="$source" -f message="$RELEASE_NOTES" --jq .sha)
+          gh api --method POST "$api/git/refs" -f ref="refs/tags/$tag" -f sha="$object" --jq .ref
+          test "$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)" = "$object"
+          test "$(gh api "$api/git/tags/$object" --jq .object.sha)" = "$source"
+  dispatch:
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Start the repository's Beta release workflow on main for this existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run beta-release.yml -R skyjt/SlothFind --ref main -f release_tag=v1.0.0-beta.17
