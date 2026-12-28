@@ -14,14 +14,16 @@ jobs:
           node <<'JS'
           const {chromium}=require('playwright-core');
           (async()=>{
-            const sites=["https://godly.website","https://neaticons.com","https://shotreel.app","https://motionin.design","https://modulify.ai","https://wedoflow.com","https://landdding.com","https://wonderlist.design","https://theinternetdesigns.com","https://cta.gallery","https://modulify.ai/templates"];
+            const sites=["https://neaticons.com/icons/category/files","https://theinternetdesigns.com","https://www.cta.gallery/categories/navigation","https://recent.design/app-store-screenshots","https://modulify.ai/templates","https://theinternetdesigns.com/apps"];
             const browser=await chromium.launch({channel:"chrome",chromiumSandbox:true});
             async function inspect(site,i){
-              const page=await browser.newPage({viewport:{width:1280,height:820},deviceScaleFactor:0.5,acceptDownloads:false,reducedMotion:"reduce"});
+              const page=await browser.newPage({viewport:{width:1280,height:820},deviceScaleFactor:0.625,acceptDownloads:false,reducedMotion:"reduce"});
               try{
                 let result=await page.goto(site,{waitUntil:"domcontentloaded",timeout:22000});
                 await page.waitForTimeout(2400);
-                const caption=await page.evaluate(()=>[document.title,document.body.innerText.slice(0,660),Array.from(document.links).filter(a=>a.innerText.trim()).slice(0,35).map(a=>[a.innerText.trim().slice(0,34),a.href.slice(0,96)])]);
+                if(i===1){await page.keyboard.press("Control+k");await page.waitForTimeout(400);}
+                if(i===4){await page.getByText("Sales CRM",{exact:true}).first().click({timeout:2000}).catch(()=>{});await page.waitForTimeout(1800);}
+                const caption=await page.evaluate(()=>[document.title,document.body.innerText.slice(0,660),Array.from(document.links).filter(a=>a.innerText.trim()).filter(a=>/file|crm|dashboard|search|mail|drive|project|folder|linear/i.test(a.innerText)).slice(0,15).map(a=>[a.innerText.trim().slice(0,34),a.href.slice(0,96)])]);
                 console.log("SITE",i,result?.status(),JSON.stringify(caption));
                 const jpeg=(await page.screenshot({type:"jpeg",quality:79,timeout:6500})).toString('base64');
                 for(let j=0;j<jpeg.length;j+=5600)console.log("SHOT_s"+i,jpeg.slice(j,j+5600));
