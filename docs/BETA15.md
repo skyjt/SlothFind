@@ -37,4 +37,10 @@
 - 六张图标的尺寸、透明角、中心不透明度及 Qt 资源与源文件的一致性均已核对。菜单栏图标在 100%、125%、200% 缩放下分别使用 20、25、40 个物理像素。
 - 8 组自动测试通过。打包流程新增逐文件比对，确认桌面图标主题 hicolor 中的六张 PNG 和源码一致。
 
+## 发布包复核
+
+[正式构建](https://github.com/skyjt/SlothFind/actions/runs/52290971857)完成后，重新下载了 [Beta 15](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.15) 的六个附件。三组 SHA-256 均通过，完整试用包中的 DEB 与单独下载的安装包一致。启动器入口使用 slothfind，安装包内的六张图标分别与该版本源码逐字节一致。
+
+在断网的 Debian 10 容器内从 Beta 14 升级到 Beta 15，并回退到 Beta 14。安装包的版本、样本查询和本地网页拖放均通过[下载复测](https://github.com/skyjt/SlothFind/actions/runs/52291049098)。
+
 UOS 20 实机、DDE 启动器与系统托盘的显示效果仍待[实机验证](BETA-TESTS.md)。
