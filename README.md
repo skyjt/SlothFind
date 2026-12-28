@@ -6,7 +6,7 @@
 
 在统信 UOS 上搜索本地文件和文件夹。输入几个关键词，按 **Ctrl+Enter** 定位到原目录。
 
-**[下载 1.0 Beta 12 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.12/SlothFind-1.0.0-beta.12-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.12) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA12.md)
+**[下载 1.0 Beta 13 完整试用包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.13/SlothFind-1.0.0-beta.13-amd64.zip)** · [其他下载与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.13) · [使用指南](docs/QUICKSTART.md) · [本版实测](docs/BETA13.md)
 
 </div>
 
@@ -15,7 +15,9 @@
   <img src="docs/images/beta12-main.png" alt="搜索报告，父目录列显示两份同名的季度报告分别在研发部和财务部">
 </picture>
 
-**Beta 12 选中文件时只改变颜色。** 文件名和命中词保持原来的粗细，选中前后文字不会移动。长文件名优先保留开头和扩展名。遇到同名文件，看「父目录」就能分清。上图把「修改时间」拖到了第二列。
+**Beta 13 直接拖动只带鼠标按下的那一项。** 需要批量拖到网页或文件管理器时，先核对左下角的已选数量，再按住 **Ctrl** 从已选行拖出。[查看浏览器和跨进程测试](docs/BETA13.md)
+
+[选中文件时只改变颜色](docs/BETA12.md)。 文件名和命中词保持原来的粗细，选中前后文字不会移动。长文件名优先保留开头和扩展名。遇到同名文件，看「父目录」就能分清。上图把「修改时间」拖到了第二列。
 
 拖动标题换序，拖动右边界调整宽度，重启后保留。单击标题排序，再点一次反向。想看长文件名和路径，按住 **Shift** 在列表上滚动滚轮，向下往右看，向上往左看。
 
@@ -58,7 +60,7 @@
 
 「已找到」只统计当前已显示的匹配项。等进度条收起并显示「实时监听」后，再核对总数。如果仍然找不到文件，请检查类型筛选和索引范围。看到「部分覆盖」或「监听受限」时，点右下角查看原因，恢复权限或缩小范围后按 **F5** 重新校验。
 
-[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 11](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.11) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[22 项实机用例](docs/BETA-TESTS.md) · [界面与缩放测试](docs/BETA-UI.md) · [回退到 Beta 12](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.12) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 反馈时请附系统构建号、桌面会话、分辨率、缩放和复现步骤。请用样本截图，遮住个人路径。
 
