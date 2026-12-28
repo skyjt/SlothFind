@@ -2033,6 +2033,7 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
                     execute(Action::Reveal, {first});
             } else if (action == Action::Drag) {
                 if (!(QApplication::mouseButtons() & Qt::LeftButton) || !isVisible() ||
+                    (count > 1 && QApplication::keyboardModifiers() != Qt::ControlModifier) ||
                     QApplication::activeModalWidget())
                     return;
                 // The X11 target can request the payload after exec returns. Qt owns the drag.
@@ -2122,9 +2123,11 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
     auto *key = static_cast<QKeyEvent *>(event);
     const int k = key->key();
     const auto mods = key->modifiers();
+    if (k == Qt::Key_Escape && table_->dragToken() && actionStop_) {
+        invalidateAction();
+        return true;
+    }
     if (!mods && k == Qt::Key_Escape) {
-        if (table_->dragToken())
-            invalidateAction();
         if (obj == table_)
             focusSearch();
         else

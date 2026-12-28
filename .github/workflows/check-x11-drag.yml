@@ -17,3 +17,18 @@ jobs:
           persist-credentials: false
       - name: Run the Debian 10 suite including the cross-process drag receiver
         run: docker build --platform linux/amd64 --progress=plain -f packaging/release.Dockerfile --output "type=local,dest=$RUNNER_TEMP/packages" .
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run the local Chrome drop fixture over X11
+        run: |
+          google-chrome --version
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qtbase5-dev libglib2.0-dev libsqlite3-dev libxcb-keysyms1-dev xvfb xauth x11-utils xdotool openbox dbus fonts-noto-cjk
+          cmake -B build -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --target slothfind --parallel 3
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' python3 tests/drop_web_x11.py build/slothfind google-chrome

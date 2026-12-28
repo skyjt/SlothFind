@@ -1,0 +1,83 @@
+"""Optional end-to-end check in Xvfb. Only synthetic names reach a local HTML page."""
+import contextlib
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+
+sys.dont_write_bytecode = True
+from resident_x11 import active_window, child, key, run, visible, wait_for
+
+
+def main(app, browser):
+    with tempfile.TemporaryDirectory() as temp, contextlib.ExitStack() as stack:
+        base = Path(temp)
+        docs = base / "documents"
+        docs.mkdir()
+        names = ["a.txt", "b.txt", "c.txt"]
+        for name in names:
+            (docs / name).write_text("fixture")
+        page = base / "receiver.html"
+        page.write_text("""<!doctype html><title>DropCheck-0</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'">
+Drop here
+<script>
+let n = 0;
+window.ondragover = e => { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; };
+window.ondrop = e => {
+    e.preventDefault();
+    const files = Array.from(e.dataTransfer.files, f => f.name);
+    document.title = 'DropCheck-' + (++n) + '-' + files.join(',');
+};
+</script>""")
+        runtime = base / "runtime"
+        runtime.mkdir(mode=0o700)
+        os.environ.update(XDG_CACHE_HOME=str(base / "cache"), XDG_CONFIG_HOME=str(base / "config"),
+                          XDG_RUNTIME_DIR=str(runtime), QT_QPA_PLATFORM="xcb", LC_ALL="C.UTF-8")
+        stack.enter_context(child(["openbox"]))
+        wait_for(lambda: "window id" in run(["xprop", "-root", "_NET_SUPPORTING_WM_CHECK"]), "WM")
+        stack.enter_context(child([browser, "--no-first-run", "--no-default-browser-check",
+                                   "--disable-background-networking", "--disable-sync", "--ozone-platform=x11",
+                                   "--user-data-dir=" + str(base / "profile"), "--app=" + page.as_uri()]))
+        target = wait_for(lambda: visible("DropCheck-0"), "browser receiver")[0]
+        run(["xdotool", "windowsize", target, "550", "520", "windowmove", target, "1190", "120"])
+        owner = stack.enter_context(child([app, "--root", str(docs)]))
+        window = wait_for(visible, "file search")[0]
+        wait_for(lambda: active_window() == window, "search focus")
+        run(["xdotool", "windowmove", window, "30", "140", "type", "*"])
+        time.sleep(.7)
+
+        def drop(number, ctrl, expected):
+            run(["xdotool", "windowactivate", "--sync", window, "mousemove", "--window",
+                 window, "70", "105", "click", "1"])
+            key("ctrl+a")
+            time.sleep(.5)
+            if ctrl:
+                run(["xdotool", "keydown", "Control_L"])
+            try:
+                run(["xdotool", "mousemove", "--window", window, "70", "105", "mousedown", "1",
+                     "sleep", ".12", "mousemove", "--window", window, "100", "106",
+                     "sleep", ".1", "mousemove", "--window", window, "150", "106",
+                     "sleep", ".25", "mousemove", "--window", target, "170", "200",
+                     "sleep", ".2", "mousemove", "--window", target, "200", "220",
+                     "sleep", ".15", "mouseup", "1"])
+            finally:
+                if ctrl:
+                    run(["xdotool", "keyup", "Control_L"])
+            marker = "DropCheck-{}-".format(number)
+            title = wait_for(lambda: visible(marker), "drop " + marker)[0]
+            actual = run(["xdotool", "getwindowname", title])
+            print("Ctrl" if ctrl else "Plain", actual, flush=True)
+            assert marker + ",".join(expected) == actual, actual
+
+        drop(1, False, names[:1])
+        drop(2, True, names)
+        drop(3, False, names[:1])
+        run(["xdotool", "windowactivate", "--sync", window])
+        key("ctrl+q")
+        assert owner.wait(5) == 0
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:])
