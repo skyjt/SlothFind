@@ -54,4 +54,12 @@
 | 3 | Beta 14 | 23 px | 15 | 2.608 ms | 51,720 KiB |
 | 4 | Beta 13 | 22 px | 16 | 2.800 ms | 52,276 KiB |
 
+## 发布包复核
+
+[发布构建](https://github.com/skyjt/SlothFind/actions/runs/52283300472)通过后，从 [Beta 14 Release](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.14) 下载 3 个文件及各自的 SHA-256 校验文件。[下载复测](https://github.com/skyjt/SlothFind/actions/runs/52283373566)覆盖以下项目。
+
+- 3 份校验均通过，完整试用包中的 DEB 与单独下载的 DEB 逐字节一致。GUI、CLI、两份指南和测试记录表中的版本均为 `1.0.0-beta.14`。
+- 在断网的 Debian 10 容器中从 Beta 13 升级到 Beta 14，检查目录权限变化，再回退到 Beta 13。权限恢复与回退后的查询结果都与升级前一致。
+- 使用下载的 DEB 和试用包样本查询 `报告`、`季度 报告 !草稿`，分别得到 4 项、2 项。Chrome 本地网页按普通拖动、Ctrl 拖动、再次普通拖动的顺序收到 1、3、1 个文件，文件名逐项一致。
+
 UOS 20 具体构建号、DDE 会话、系统字体及真实显示器仍待[实机验证](BETA-TESTS.md)。
