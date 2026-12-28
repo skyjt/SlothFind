@@ -1027,6 +1027,16 @@ class DesktopTest : public QObject {
         QTRY_VERIFY(clip->mimeData()->hasUrls());
         QVERIFY(clip->mimeData()->data("text/uri-list").size() > 8 * 1024 * 1024);
         QCOMPARE(clip->mimeData()->urls(), expected);
+
+        // The oversized drag retry must use the original subset, never a
+        // later selection. Exclude the first and last rows deliberately.
+        auto *model = static_cast<sf::ResultModel *>(table->model());
+        const auto order = model->rows();
+        const auto transfer = sf::prepareSelection(model->snapshot(), {order, {{1, count - 2}}},
+                                                   sf::Action::Drag, {});
+        QVERIFY(transfer.oversized);
+        QVERIFY(transfer.uriList.isEmpty());
+        QCOMPARE(transfer.validIds, order.mid(1, count - 2));
     }
     void cancelledFirstScope() {
         sf::MainWindow win;
@@ -1227,6 +1237,75 @@ class DesktopTest : public QObject {
             QVERIFY(readable(win.findChild<QMenuBar *>()->palette().windowText().color(),
                              win.palette().window().color()));
         }
+    }
+    void dragIsBoundToOnePress() {
+        sf::ResultModel model;
+        sf::ResultView table;
+        table.setModel(&model);
+        table.setSelectionMode(QAbstractItemView::ExtendedSelection);
+        table.setSelectionBehavior(QAbstractItemView::SelectRows);
+        table.setEditTriggers(QAbstractItemView::NoEditTriggers);
+        auto data = std::make_shared<sf::Catalog>();
+        sf::DirectoryEntries dir("/documents");
+        for (const auto &name : {"one", "two", "three"})
+            data->entries.building().append(dir.make(name, {}, 0, 0));
+        model.replace(data, {0, 1, 2});
+        table.resize(640, 240);
+        table.show();
+        QApplication::processEvents();
+        auto *viewport = table.viewport();
+        table.horizontalHeader()->moveSection(3, 0);
+        const auto origin = table.visualRect(model.index(1, 3)).center();
+        auto move = [&](int dx) {
+            const QPoint pos = origin + QPoint(dx, 0);
+            QMouseEvent event(QEvent::MouseMove, pos, viewport->mapToGlobal(pos), Qt::NoButton,
+                              Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(viewport, &event);
+        };
+        auto drag = [&] {
+            QTest::mousePress(viewport, Qt::LeftButton, {}, origin);
+            move(2);
+            move(QApplication::startDragDistance() + 8);
+        };
+        QSignalSpy requests(&table, &sf::ResultView::dragFilesRequested);
+        table.selectAll();
+        QTest::mouseClick(viewport, Qt::LeftButton, Qt::ControlModifier, origin);
+        QVERIFY(!table.selectionModel()->isRowSelected(1, {}));
+        QCOMPARE(table.selectionModel()->selectedRows().size(), 2);
+        QTest::mouseClick(viewport, Qt::LeftButton, Qt::ControlModifier, origin);
+        QCOMPARE(table.selectionModel()->selectedRows().size(), 3);
+        drag();
+        QCOMPARE(requests.count(), 1);
+        QCOMPARE(requests.first().at(0).toInt(), 1);
+        QVERIFY(!requests.first().at(1).toBool());
+        QCOMPARE(table.selectionModel()->selectedRows().size(), 1);
+        QVERIFY(table.selectionModel()->isRowSelected(1, {}));
+        const auto first = table.dragToken();
+        QVERIFY(first);
+        move(40);
+        QCOMPARE(requests.count(), 1);
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, origin);
+        QVERIFY(!table.dragToken());
+        drag();
+        QVERIFY(table.dragToken() && table.dragToken() != first);
+        QCOMPARE(requests.count(), 2);
+        model.replace(data, {2, 0, 1});
+        QVERIFY(!table.dragToken());
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, origin);
+
+        table.selectAll();
+        QTest::mousePress(viewport, Qt::LeftButton, {}, origin);
+        model.replace(data, {0, 1, 2});
+        table.selectAll();
+        move(2);
+        move(QApplication::startDragDistance() + 8);
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, origin);
+        QCOMPARE(requests.count(), 2);
+        table.selectAll();
+        model.withhold({"/documents"});
+        drag();
+        QTest::mouseRelease(viewport, Qt::LeftButton, {}, origin);
+        QCOMPARE(requests.count(), 2);
     }
     void filenameGeometryStaysFixedOnSelection() {
         sf::ResultModel model;

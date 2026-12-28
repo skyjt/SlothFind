@@ -66,6 +66,14 @@ def main(app, receiver):
         key("ctrl+a")
         time.sleep(.5)
         check_drop(samples[:1])
+        key("ctrl+a")
+        run(["xdotool", "keydown", "Control_L"])
+        try:
+            check_drop(samples)
+        finally:
+            run(["xdotool", "keyup", "Control_L"])
+        # A previous Ctrl drag must not opt the next press into batch mode.
+        check_drop(samples[:1])
         assert all(path.read_text() == "drag fixture" for path in samples)
         key("ctrl+q")
         assert owner.wait(5) == 0

@@ -282,7 +282,15 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     table_->setAccessibleName("搜索结果");
     model_ = new ResultModel(table_);
     table_->setModel(model_);
-    connect(table_, &ResultView::dragFilesRequested, this, [this] { execute(Action::Drag); });
+    connect(table_, &ResultView::dragFilesRequested, this, [this](int row, bool includeSelection) {
+        const int id = model_->entryIndex(row);
+        if (id < 0)
+            return;
+        if (includeSelection)
+            execute(Action::Drag);
+        else
+            execute(Action::Drag, {id});
+    });
     table_->setSelectionBehavior(QAbstractItemView::SelectRows);
     table_->setSelectionMode(QAbstractItemView::ExtendedSelection);
     table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
@@ -1635,6 +1643,8 @@ void MainWindow::status() {
     if (selected)
         count += QStringLiteral(" · 已选 %1 项").arg(selected);
     count_->setText(count);
+    count_->setToolTip(selected > 1 ? QStringLiteral("直接拖动只带一项。按住 Ctrl 从已选行拖动，可带上全部已选项。")
+                                    : QString());
     const auto coverage = coverageStatus();
     const auto tip = snapshot_ && !snapshot_->watchError.isEmpty()
                          ? snapshot_->watchError + " 部分变化可能未更新，按 F5 重新校验。"
@@ -1872,6 +1882,12 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
     const auto data = model_->snapshot();
     if (inputPending_ || !data || (!model_->shows(snapshot_) && !refreshRows_))
         return;
+    const auto gesture = table_->dragToken();
+    const auto expiredDrag = [this, action, gesture] {
+        return action == Action::Drag && (!gesture || gesture != table_->dragToken());
+    };
+    if (expiredDrag())
+        return;
     SelectedRows selected;
     int count = 0;
     if (ids.isEmpty()) {
@@ -1899,7 +1915,7 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
         if (!confirmChange(this, QString(open ? "继续打开选中的 %1 项？" : "继续处理选中的 %1 项？").arg(count),
                            open ? "系统可能同时打开多个关联程序窗口。" : "将处理当前选择的全部项目。",
                            open ? "继续打开" : "继续") ||
-            previous != actionSeq_ || data != model_->snapshot())
+            previous != actionSeq_ || data != model_->snapshot() || expiredDrag())
             return;
     }
     const int first = selected.order.at(selected.ranges.first().first);
@@ -1932,7 +1948,7 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
     if (writesClipboard)
         connect(QApplication::clipboard(), &QClipboard::dataChanged, job, [stop] { stop->store(true); });
     connect(job, &QFutureWatcher<Transfer>::finished, this,
-        [this, job, data, selected, action, seq, clipSeq, cancelled, progress, count, first] {
+        [this, job, data, selected, action, seq, clipSeq, cancelled, expiredDrag, progress, count, first] {
             const auto result = job->result();
             job->deleteLater();
             if (progress) {
@@ -1941,6 +1957,10 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
             }
             if (cancelled() || seq != actionSeq_)
                 return;
+            if (expiredDrag()) {
+                invalidateAction();
+                return;
+            }
             if (result.error.isEmpty() && (result.oversized || result.skipped)) {
                 const auto valid = result.validIds.size();
                 const auto title = result.skipped
@@ -1953,13 +1973,11 @@ void MainWindow::execute(Action action, QVector<int> ids, bool sizeConfirmed) {
                 if (cancelled() || seq != actionSeq_)
                     return;
                 invalidateAction();
-                if (!approved || data != model_->snapshot() || clipSeq != clipboardSeq_)
+                if (!approved || data != model_->snapshot() || clipSeq != clipboardSeq_ || expiredDrag())
                     return;
                 // Re-check the exact subset after the modal event loop. Never include a
                 // formerly invalid file merely because it has become readable meanwhile.
-                if (action == Action::Drag)
-                    execute(action, {}, true);
-                else
+                if (!result.validIds.isEmpty())
                     execute(action, result.validIds, true);
                 return;
             }
@@ -2105,6 +2123,8 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event) {
     const int k = key->key();
     const auto mods = key->modifiers();
     if (!mods && k == Qt::Key_Escape) {
+        if (table_->dragToken())
+            invalidateAction();
         if (obj == table_)
             focusSearch();
         else
