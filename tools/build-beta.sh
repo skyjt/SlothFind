@@ -29,6 +29,12 @@ deb="slothfind_${deb_version}_amd64.deb"
 test "$(dpkg-deb -f "deb/$deb" Architecture)" = amd64
 test "$(dpkg-deb -f "deb/$deb" Version)" = "$deb_version"
 dpkg-deb -x "deb/$deb" unpacked
+# Ensure the desktop theme ships the same artwork that Qt embeds.
+for size in 16 20 24 32 48 128; do
+    icon="slothfind-$size.png"
+    if [ "$size" = 128 ]; then icon=slothfind.png; fi
+    cmp "$src/assets/$icon" "unpacked/usr/share/icons/hicolor/${size}x${size}/apps/slothfind.png"
+done
 cli=unpacked/usr/bin/slothfind-cli
 test "$("$cli" --version)" = "slothfind-cli $version"
 test "$(QT_QPA_PLATFORM=offscreen unpacked/usr/bin/slothfind --version)" = "slothfind $version"

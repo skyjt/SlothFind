@@ -6,11 +6,13 @@
 
 ## 1　启动与辨认应用
 
+本节保留旧版图标。[查看 Beta 15 新图标](BETA15.md)。
+
 小号 Logo 过去会丢掉面部细节。16、20、24 像素改用简化的眼鼻和一道速度线，32 像素以上保留原图。程序和桌面图标主题都带对应尺寸的 PNG。应用名和版本写在「帮助 → 关于 SlothFind」里，升级后可直接确认旧进程是否已退出。
 
 | 16 px | 20 px | 24 px | 32 px | 48 px | 128 px |
 | --- | --- | --- | --- | --- | --- |
-| ![16](../assets/slothfind-16.png) | ![20](../assets/slothfind-20.png) | ![24](../assets/slothfind-24.png) | ![32](../assets/slothfind-32.png) | ![48](../assets/slothfind-48.png) | ![128](../assets/slothfind.png) |
+| ![16](images/beta14-logo-16.png) | ![20](images/beta14-logo-20.png) | ![24](images/beta14-logo-24.png) | ![32](images/beta14-logo-32.png) | ![48](images/beta14-logo-48.png) | ![128](images/beta14-logo.png) |
 
 | 首次查找，试用时取消勾选主目录 | 关于窗口，确认运行版本 |
 | --- | --- |
