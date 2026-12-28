@@ -5,24 +5,42 @@ on:
 permissions:
   contents: read
 jobs:
-  icons:
+  screens:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Render the six native application sizes
+      - name: Capture native windows from isolated sample data
         run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends librsvg2-bin
-          rsvg-convert --version
-          for size in 16 20 24 32 48 128; do
-            src=assets/slothfind.svg
-            if [ "$size" -lt 32 ]; then src=assets/slothfind-small.svg; fi
-            rsvg-convert -w "$size" -h "$size" "$src" -o "logo-$size.png"
-            base64 -w 4800 "logo-$size.png" | sed "s/^/SHOT_icon$size /"
+          set -e
+          docker build -q --target toolchain -f packaging/release.Dockerfile -t slothfind-ui .
+          docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" -i slothfind-ui bash -se <<'SCRIPT'
+          set -e
+          cp -R /source /home/builder/sf
+          cd sf
+          printf '\nadd_executable(screen-test tools/screen-test.cpp assets/assets.qrc)\ntarget_link_libraries(screen-test PRIVATE slothfind_ui Qt5::Test)\n' >> CMakeLists.txt
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --target screen-test -- -j3
+          mkdir -m700 /home/builder/runtime
+          export XDG_RUNTIME_DIR=/home/builder/runtime
+          for MODE in light dark small retina; do
+            case "$MODE" in
+              small) export QT_SCALE_FACTOR=1.25 ;;
+              retina) export QT_SCALE_FACTOR=2 ;;
+              *) export QT_SCALE_FACTOR=1 ;;
+            esac
+            export MODE
+            dbus-run-session -- xvfb-run -a -s '-screen 0 2240x1440x24' sh -c 'openbox & sleep 0.5; build/screen-test "$MODE"'
           done
-          rsvg-convert -w 320 -h 320 assets/slothfind.svg | base64 -w 4800 | sed 's/^/SHOT_lg /'
-          rsvg-convert -w 160 -h 160 assets/slothfind-small.svg | base64 -w 4800 | sed 's/^/SHOT_sm /'
+          SCRIPT
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Run the Debian 10 suite including the cross-process drag receiver
+        run: docker build --platform linux/amd64 --progress=plain -f packaging/release.Dockerfile --output "type=local,dest=$RUNNER_TEMP/packages" .
