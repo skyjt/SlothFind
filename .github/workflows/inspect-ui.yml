@@ -1,22 +1,52 @@
-name: Inspect the Qt interface
+name: Start the verified Beta 14 release
 on:
   push:
     branches: ['test/ui-polish-beta14']
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  browser:
+  tag:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 3
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Run the local Chrome drop fixture over X11
+      - name: Annotate only the checked main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_NOTES: |
+            **树懒查找 1.0 Beta 14** 更新了浅色和深色界面，保留紧凑的结果列表。[查看界面截图](https://github.com/skyjt/SlothFind/blob/v1.0.0-beta.14/docs/BETA14.md)
+            
+            - 菜单、搜索框和类型筛选对齐。搜索框里的 **Aa** 切换大小写匹配，**文件夹图标**切换完整路径匹配，蓝底表示已开启。
+            - 结果列表去掉逐行横线，用图标区分文档、表格、演示和 PDF。匹配文字用颜色标记。选中行只高亮，文件名不变粗、不加下划线。
+            - 调整空白提示、首次选择目录和四页选项的字号与间距。输入无效目录时，提示紧跟在输入框下方。
+            - 单独拖一个文件可直接拖出。需要批量拖动时，按住 **Ctrl** 从已选行拖出。
+            
+            [下载 amd64 安装包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.14/slothfind_1.0.0-beta.14_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.14/slothfind_1.0.0-beta.14_amd64.deb.sha256) · [完整试用包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0-beta.14/SlothFind-1.0.0-beta.14-amd64.zip)
+            
+            升级前按 **Ctrl+Q** 完全退出旧版。安装后在「帮助 → 关于」核对 `1.0.0-beta.14`，无需清理索引。
+            
+            在 Debian 10、Qt 5.11 参考环境完成界面检查与 8 组自动测试，另在 Chrome 本地页面核对拖放。UOS 20 实机和 DDE 会话仍待验证。
+            
+            [使用指南](https://github.com/skyjt/SlothFind/blob/v1.0.0-beta.14/docs/QUICKSTART.md) · [回退到 Beta 13](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.13)
         run: |
-          google-chrome --version
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qtbase5-dev libglib2.0-dev libsqlite3-dev libxcb-keysyms1-dev xvfb xauth x11-utils xdotool openbox dbus fonts-noto-cjk
-          cmake -B build -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --target slothfind --parallel 3
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' python3 tests/drop_web_x11.py build/slothfind google-chrome
+          set -euo pipefail
+          api=repos/skyjt/SlothFind
+          tag=v1.0.0-beta.14
+          source=9dd82ed05480b4dba9802c809e5690257e4f886c6bc51ff29d2f2a1921083601
+          test "$GITHUB_REPOSITORY" = skyjt/SlothFind
+          test "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" = "$source"
+          object=$(gh api --method POST "$api/git/tags" -f tag="$tag" -f type=commit -f object="$source" -f message="$RELEASE_NOTES" --jq .sha)
+          gh api --method POST "$api/git/refs" -f ref="refs/tags/$tag" -f sha="$object" --jq .ref
+          test "$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)" = "$object"
+          test "$(gh api "$api/git/tags/$object" --jq .object.sha)" = "$source"
+  dispatch:
+    needs: tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      actions: write
+    steps:
+      - name: Start the repository's Beta release workflow on main for this existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run beta-release.yml -R skyjt/SlothFind --ref main -f release_tag=v1.0.0-beta.14
