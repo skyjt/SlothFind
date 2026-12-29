@@ -1,0 +1,59 @@
+name: Read the guide in light, dark and narrow layouts
+on:
+  push:
+    branches: ['docs/slothfind-readme']
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Render local Markdown with GitHub styles and validate media
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends cmark-gfm fonts-noto-cjk
+          npm install --ignore-scripts --no-fund --no-audit --no-save github-markdown-css@5.8.1 puppeteer-core@24.9.0
+          cmark-gfm --extension table --extension strikethrough --unsafe README.md > article.html
+          node <<'JS'
+          const fs = require('fs'),puppeteer=require('puppeteer-core'),{pathToFileURL}=require('url')
+          function emit(id,s) {
+            for(let i=0;i<s.length;i+=5900)console.log('VIEW '+id+' '+s.slice(i,i+5900))
+          }
+          ;(async()=>{
+            const browser=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox','--disable-dev-shm-usage']})
+            const page=await browser.newPage()
+            await page.setRequestInterception(true)
+            page.on('request',r=>r.url().startsWith('file:')||r.url().startsWith('data:')?r.continue():r.abort())
+            let md=fs.readFileSync('article.html','utf8')
+            for(const [,url] of md.matchAll(/(?:href|src|srcset)="([^"]+)"/g)){
+              if(url.startsWith('#')||url.startsWith('https://'))continue
+              let file=decodeURIComponent(url.split('#')[0])
+              if(!fs.existsSync(file))throw Error('missing '+url)
+            }
+            const css=fs.readFileSync('node_modules/github-markdown-css/github-markdown.css','utf8')
+            fs.writeFileSync('read.html','<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>'+css+'body{margin:0}article.markdown-body{max-width:920px;box-sizing:border-box;margin:0 auto;padding:32px} @media(max-width:600px){article.markdown-body{padding:16px}}</style><body><article class="markdown-body">'+md+'</article></body></html>')
+            for (const [id,width,theme] of [['light',920,'light'],['dark',920,'dark'],['phone',390,'light'],['mini',320,'dark']]) {
+              await page.setViewport({width,height:800,deviceScaleFactor:1})
+              await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:theme}])
+              await page.goto(pathToFileURL(process.cwd()+'/read.html').href)
+              await page.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(i=>i.decode()))})
+              let dims=await page.evaluate(()=>({width:document.body.scrollWidth,height:document.body.scrollHeight,images:[...document.images].map(i=>[i.currentSrc.split('/').pop(),i.width,i.height]),links:document.links.length,tables:[...document.querySelectorAll('table')].map(t=>[t.clientWidth,t.scrollWidth])}))
+              console.log('Result '+id+' '+JSON.stringify(dims))
+              if(dims.width>width)throw Error('page overflow')
+              const h=width<600?1250:1070
+              for(let i=0;i<Math.min(dims.height,h*3);i+=h){
+                if((id==='mini'||id==='dark')&&i>=h*2)break
+                emit(id+(i/h),await page.screenshot({encoding:'base64',type:'jpeg',quality:91,clip:{x:0,y:i,width,height:Math.min(dims.height-i,h)}}))
+              }
+              await page.evaluate(()=>{for(const d of document.querySelectorAll('details')) d.open=true})
+              if(await page.evaluate(()=>document.body.scrollWidth)>width)throw Error('expanded width')
+            }
+            await browser.close()
+            console.log('Verified relative links, assets and page widths.')
+          })().catch(e=>{console.error(e);process.exit(1)})
+          JS
