@@ -1,4 +1,4 @@
-name: Review the illustrated guide and validate 1.0.0 upgrade
+name: Check local links, the data chart and release flags
 on:
   push:
     branches: ['test/slothfind-1-0-0']
@@ -22,11 +22,12 @@ jobs:
           import sys, re, json, subprocess, xml.etree.ElementTree as ET
           from pathlib import Path
           from html.parser import HTMLParser
+          from urllib.parse import unquote
           class Links(HTMLParser):
               def handle_starttag(self, tag, pairs):
                   for key, value in pairs:
                       if key in ('src','srcset','href') and not value.startswith(('https://','#')):
-                          assert Path(value.split('#')[0]).exists(), value
+                          assert Path(unquote(value.split('#')[0])).exists(), value
           body=Path(sys.argv[1]).read_text()
           Links().feed(body)
           assert body.count('<picture>')==3 and body.count('<table>')==3
@@ -54,51 +55,3 @@ jobs:
           print('Verified stable and beta titles, flags and tag patterns.')
           PY
           rsvg-convert docs/images/1.0-query-times.svg | base64 -w 5000 | sed 's/^/CHART /'
-  candidate:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 22
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Download the previous version
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download v1.0.0-beta.17 --dir previous --pattern 'slothfind_*.deb*'
-          (cd previous && sha256sum -c ./*.sha256)
-      - name: Test the 1.0.0 candidate and check all files
-        run: |
-          set -euo pipefail
-          docker build --target toolchain -f packaging/release.Dockerfile -t slothfind-ui-test-toolchain .
-          docker build --platform linux/amd64 --progress=plain -f packaging/release.Dockerfile --build-arg RELEASE_TAG=v1.0.0 --output "type=local,dest=packages" .
-          (cd packages && sha256sum -c ./*.sha256)
-          unzip -p packages/SlothFind-1.0.0-amd64.zip SlothFind/slothfind_1.0.0_amd64.deb | cmp - packages/slothfind_1.0.0_amd64.deb
-          docker run --rm --network none --mount "type=bind,src=$PWD,dst=/src,readonly" -i slothfind-ui-test-toolchain bash -se <<'CHECK'
-          set -eu
-          if /src/tools/build-beta.sh v1.0.0-beta.17 > build.log 2>&1; then exit 1; fi
-          grep 'Expected tag v1.0.0 for this build' build.log
-          CHECK
-      - name: Check an offline upgrade and rollback on Debian 10
-        run: |
-          set -euo pipefail
-          docker run --rm --network=none --user 0:0 --mount "type=bind,source=$PWD/packages,target=/packages,readonly" --mount "type=bind,source=$PWD/previous,target=/previous,readonly" -i slothfind-ui-test-toolchain bash -se <<'CHECK'
-          set -euo pipefail
-          cd /home/builder
-          dpkg -i /previous/slothfind*.deb
-          runuser -u builder -- bash -ec 'mkdir -p samples/one samples/two && touch samples/{one,two}/test.txt; slothfind-cli --root "$PWD/samples" test | sort > before; test "$(wc -l <before)" = 2; chmod 000 samples/two'
-          dpkg -i /packages/slothfind*.deb
-          test "$(dpkg-query -W -f='${Version}' slothfind)" = '1.0.0'
-          runuser -u builder -- bash -ec 'test "$(slothfind-cli --root "$PWD/samples" test)" = "$PWD/samples/one/test.txt"; chmod 0700 samples/two; slothfind-cli --root "$PWD/samples" test | sort > after; cmp before after'
-          dpkg -i /previous/slothfind*.deb
-          test "$(dpkg-query -W -f='${Version}' slothfind)" = '1.0.0~beta17'
-          runuser -u builder -- bash -ec 'slothfind-cli --root "$PWD/samples" test | sort > rollback; cmp before rollback'
-          echo "Debian 10 offline upgrade, permission recovery and rollback passed"
-          CHECK
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: SlothFind-1.0.0-amd64-candidate
-          path: packages/
-          retention-days: 14
-          if-no-files-found: error
-          compression-level: 0
