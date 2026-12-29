@@ -6,7 +6,7 @@
 
 **Linux 桌面上的本地文件搜索工具。记得名字里的几个字，就能找到文件在哪。**
 
-[下载 1.0.0 安装包（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb)　·　[下载含样本的完整包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip)　·　[版本说明与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0)
+[下载 Beta 17](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17)　·　[1.0.0 候选包与验证记录](docs/1.0.0-rc.md)　·　[安装和使用](docs/QUICKSTART.md)　·　[百万项测速](docs/PERFORMANCE.md)
 
 </div>
 
@@ -47,7 +47,7 @@
 
 ## 用三次搜索，认出同名文件
 
-[完整包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip)里有一个「样本」目录。第一次启动时，取消勾选主目录，只添加解压后的「样本」。保持「全部类型」，等右下角显示「实时监听」，就可以复现这组结果。
+[完整包](https://github.com/skyjt/SlothFind/releases)里有一个「样本」目录。第一次启动时，取消勾选主目录，只添加解压后的「样本」。保持「全部类型」，等右下角显示「实时监听」，就可以复现这组结果。
 
 | 输入 | 命中 | 发生了什么 |
 | --- | ---: | --- |
@@ -65,14 +65,14 @@
 ## 第一次安装与选择范围
 
 > [!NOTE]
-> 1.0.0 提供 **amd64 的 DEB 包**，使用系统 Qt 5。已在 Debian 10 参考环境验证。目标平台统信 UOS 20 的 DDE 桌面、兆芯处理器和机械硬盘仍待实机验证。
+> 公开下载为 **Beta 17**。本页截图和测速来自 **1.0.0 候选包**，使用系统 Qt 5，已在 Debian 10 amd64 参考环境验证。统信 UOS 20 的 DDE 桌面和机械硬盘仍待实机验证。
 
-1. 下载 [DEB](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb) 和[对应的 SHA-256 校验文件](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb.sha256)，放在同一个目录。升级前按 **Ctrl+Q** 完全退出旧版，无需手动清理索引。安装后可在[关于窗口](docs/images/1.0-about.png)确认版本号。
+1. 在[版本页](https://github.com/skyjt/SlothFind/releases)下载同一版本的 DEB 和对应的 SHA-256 校验文件，单独放在一个空目录。升级前按 **Ctrl+Q** 完全退出旧版，无需手动清理索引。安装后在「帮助 → 关于」确认版本号。
 2. 在该目录运行下面两条命令。确认第一条输出 `amd64`，第二条校验通过，再双击 DEB 安装。完整包包含同一份安装程序、指南和样本，系统运行库需另行满足。
 
 ```sh
 dpkg --print-architecture
-sha256sum -c slothfind_1.0.0_amd64.deb.sha256
+sha256sum -c slothfind_*.deb.sha256
 ```
 
 打开「SlothFind 树懒查找」，输入目录路径并按回车，或点击「浏览…」。开始查找后，可以直接输入关键词。
@@ -100,7 +100,7 @@ sha256sum -c slothfind_1.0.0_amd64.deb.sha256
 
 看到「部分覆盖」或「监听受限」时，点击右下角查看原因。修复后按 **F5** 重新校验。扫描过程中的「已找到」只统计当前可见结果。
 
-[使用指南](docs/QUICKSTART.md) · [实机测试](docs/BETA-TESTS.md) · [上一版 Beta 17](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[使用指南](docs/QUICKSTART.md) · [实机测试](docs/BETA-TESTS.md) · [Beta 17 安装包](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 <details>
 <summary>命令行、构建和项目约定</summary>
