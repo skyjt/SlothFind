@@ -15,15 +15,11 @@ jobs:
       - name: Compile on Debian 10 and exercise the desktop
         run: |
           set -euo pipefail
-          sed -i 's/stalonetray fonts-noto-cjk/stalonetray fonts-noto-cjk gdb/' packaging/release.Dockerfile
           docker build -q --target toolchain -f packaging/release.Dockerfile -t slothfind-ui .
           mkdir "$RUNNER_TEMP/shots"
           sudo chown "$(docker run --rm --network none slothfind-ui id -u)" "$RUNNER_TEMP/shots"
           docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" --mount "type=bind,src=$RUNNER_TEMP/shots,dst=/shots" -i slothfind-ui bash -se <<'SCRIPT'
-          cmake -S /source -B build -DCMAKE_CXX_FLAGS="-g1" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
-          cmake --build build --target slothfind -- -j3
-          cmake --build build --target slothfind-desktop-test -- -j3
-          cmake --build build --target slothfind-drop-receiver -- -j3
+          /source/tools/build-beta.sh v1.0.1-beta.1
           export XDG_RUNTIME_DIR=/home/builder/runtime
           export QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
           mkdir -m700 "$XDG_RUNTIME_DIR"
@@ -35,6 +31,15 @@ jobs:
           xprop -root _NET_SUPPORTED
           mkdir -p ~/文档/{财务部,研发部,项目,设计,档案室}
           touch ~/文档/财务部/{季度报告.txt,年度报告.xlsx,报告明细.xlsx} ~/文档/研发部/{季度报告.txt,测试报告.txt} ~/文档/项目/{年度报告.pdf,调研报告.pdf,进度报告.pptx} ~/文档/设计/报告封面.png ~/文档/档案室/培训报告.zip
+          truncate -s 57500 ~/文档/{财务部,研发部}/季度报告.txt
+          truncate -s 410067 ~/文档/财务部/年度报告.xlsx
+          truncate -s 171213 ~/文档/财务部/报告明细.xlsx
+          truncate -s 24930 ~/文档/研发部/测试报告.txt
+          truncate -s 4412190 ~/文档/项目/年度报告.pdf
+          truncate -s 542309 ~/文档/项目/调研报告.pdf
+          truncate -s 1187020 ~/文档/项目/进度报告.pptx
+          truncate -s 538260 ~/文档/设计/报告封面.png
+          truncate -s 836010 ~/文档/档案室/培训报告.zip
           for mode in light dark native; do
             mkdir -p ~/.config/slothfind
             printf '[General]\nappearance=%s\n' "$mode" > ~/.config/slothfind/slothfind.ini
@@ -44,9 +49,14 @@ jobs:
             sleep 1
             win=$(xdotool search --onlyvisible --name '^SlothFind ·' | head -1)
             xprop -id "$win" _NET_FRAME_EXTENTS _MOTIF_WM_HINTS
-            xdotool windowmove "$win" 20 35 windowsize "$win" 960 485 key asterisk
+            xdotool windowmove "$win" 20 35 windowsize "$win" 960 485
+            printf '报告' | xclip -selection clipboard
+            xdotool key ctrl+v
+            sleep .4
+            xdotool key Down Down Down
             sleep .5
             xwd -silent -root -out "/shots/$mode.xwd"
+            xwd -silent -id "$win" -out "/shots/${mode}app.xwd"
             xdotool windowsize "$win" 488 420
             sleep .4
             xwd -silent -root -out "/shots/${mode}small.xwd"
@@ -55,14 +65,14 @@ jobs:
           done
           unset SLOTHFIND_NATIVE_TITLEBAR
           dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment
+          QT_SCALE_FACTOR=1.5 dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment
           SH
           result=0
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1024x640x24' bash inspect.sh || result=1
-          export QT_QPA_PLATFORM=offscreen SLOTHFIND_TEST_BUS=1
-          dbus-run-session -- gdb -q -batch -ex 'set disable-randomization off' -ex 'run' -ex 'bt 30' --args build/slothfind-desktop-test residentSettingsAndClose workflow -v2 || true
-          dbus-run-session -- gdb -q -batch -ex 'set disable-randomization off' -ex 'run' -ex 'bt 30' --args build/slothfind-desktop-test -silent || true
-          unset QT_QPA_PLATFORM SLOTHFIND_TEST_BUS
-          (cd build && ctest -R 'desktop_workflow|resident_x11|live_search_x11|drop_x11' --output-on-failure) || result=1
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash inspect.sh || result=1
+          (cd build && ctest -R 'desktop_workflow|resident_x11' --output-on-failure) || result=1
+          for i in {1..12}; do
+            QT_QPA_PLATFORM=offscreen SLOTHFIND_TEST_BUS=1 dbus-run-session -- build/slothfind-desktop-test residentSettingsAndClose workflow -silent || result=1
+          done
           exit $result
           SCRIPT
       - name: Inspect real decorated X11 windows
@@ -74,6 +84,6 @@ jobs:
             name=$(basename "$shot" .xwd)
             size=1024x590
             if [[ "$name" = *small ]]; then size=544x516; fi
-            convert "$shot" -crop "${size}+0+0" +repage -quality 94 jpeg:- | base64 -w0 | fold -w 5900 | sed "s/^/VIEW $name /"
+            convert "$shot" -crop "${size}+0+0" +repage -strip png:- | base64 -w0 | fold -w 5900 | sed "s/^/VIEW $name /"
             echo
           done

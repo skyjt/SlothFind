@@ -227,7 +227,7 @@ def main(app):
             assert blocked.wait(5) == 0
         config = base / "config" / "slothfind" / "slothfind.ini"
         config.parent.mkdir(parents=True, exist_ok=True)
-        config.write_text("[General]\nglobalShortcut=Ctrl+Alt+J\n")
+        config.write_text("[General]\nglobalShortcut=Ctrl+Alt+J\nhideOnClose=false\n")
         changed = stack.enter_context(child([app, "--background", "--root", str(root)]))
         wait_for(lambda: owns_lock(changed.pid), "custom shortcut startup")
         run([app, "--background"])
@@ -235,10 +235,12 @@ def main(app):
         time.sleep(0.15)
         assert not visible(), "old shortcut still active after changing preferences"
         key("ctrl+alt+j")
-        wait_for(visible, "saved alternative shortcut did not raise window")
-        key("ctrl+q")
+        changedwin = wait_for(visible, "saved alternative shortcut did not raise window")[0]
+        # The same close button must exit when hiding on close is disabled.
+        run(["xdotool", "mousemove", "--window", changedwin,
+             str(geometry(changedwin)[2] - 18), "17", "click", "1"])
         assert changed.wait(5) == 0
-        # Workaround for window managers with broken custom decorations.
+        # The native title bar can also be explicitly requested on X11.
         native = stack.enter_context(child(["env", "SLOTHFIND_NATIVE_TITLEBAR=1", app,
                                             "--root", str(root)]))
         win = wait_for(visible, "native title bar")[0]

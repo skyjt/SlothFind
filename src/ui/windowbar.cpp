@@ -116,7 +116,11 @@ class CaptionButton final : public QToolButton {
     enum Kind { Minimize, Maximize, Close };
     CaptionButton(Kind kind, const char *name) : kind_(kind) {
         setObjectName(name);
-        setFixedSize(36, 28);
+        // Extend the click target all the way to the edge when maximized.
+        setFixedWidth(36);
+        setMinimumHeight(35);
+        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
+        setAutoRaise(true);
         setFocusPolicy(Qt::NoFocus);
         refresh();
     }
@@ -139,7 +143,7 @@ class CaptionButton final : public QToolButton {
             p.setPen(Qt::NoPen);
             p.setBrush(close ? QColor(isDown() ? "#ad2536" : "#d52e42") :
                                palette().color(isDown() ? QPalette::Mid : QPalette::Highlight));
-            p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 5, 5);
+            p.drawRoundedRect(rect().adjusted(1, 4, -1, -4), 5, 5);
         }
         p.setPen(QPen(close ? QColor(Qt::white) : palette().color(QPalette::WindowText), 1.25));
         p.setBrush(Qt::NoBrush);
@@ -216,7 +220,7 @@ class TitleBar final : public QFrame {
         : QFrame(owner), border_(new ResizeBorder(owner)) {
         setObjectName("menuStrip");
         auto *row = new QHBoxLayout(this);
-        row->setContentsMargins(12, 4, 4, 3);
+        row->setContentsMargins(12, 0, 0, 0);
         row->setSpacing(0);
         auto *mark = new QLabel;
         mark->setObjectName("brandIcon");
@@ -234,8 +238,9 @@ class TitleBar final : public QFrame {
         divider->setObjectName("menuDivider");
         divider->setFixedSize(1, 14);
         row->addWidget(divider, 0, Qt::AlignVCenter);
-        for (auto *widget : {static_cast<QFrame *>(mark), static_cast<QFrame *>(name_), divider})
-            widget->setAttribute(Qt::WA_TransparentForMouseEvents);
+        mark->setAttribute(Qt::WA_TransparentForMouseEvents);
+        name_->setAttribute(Qt::WA_TransparentForMouseEvents);
+        divider->setAttribute(Qt::WA_TransparentForMouseEvents);
         row->addSpacing(6);
         row->addWidget(menus, 0, Qt::AlignVCenter);
         row->addStretch(1);

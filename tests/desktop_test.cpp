@@ -1199,14 +1199,16 @@ class DesktopTest : public QObject {
         QVERIFY(bar && bar->actions().size() == 5);
         auto *frame = win.findChild<QFrame *>("searchFrame");
         auto *type = win.findChild<QComboBox *>("typeCombo");
-        for (int width : {960, 488}) {
+        QVERIFY(QTest::qWaitForWindowExposed(&win));
+        for (int width : {960, 488, 960}) {
             win.resize(width, 485);
+            QTRY_COMPARE(win.width(), width);
             QCoreApplication::processEvents();
             auto *search = win.findChild<QLineEdit *>("searchEdit");
             search->setText("报告");
             QCoreApplication::processEvents();
             QVERIFY(search->width() >= 110);
-            QVERIFY(win.width() <= width);
+            QTRY_COMPARE(win.width(), width);
             const auto baseline = bar->mapTo(&win, bar->actionGeometry(bar->actions().first()).center()).y();
             const bool merged = win.windowFlags().testFlag(Qt::FramelessWindowHint);
             QStringList aligned{"settingsButton"};
