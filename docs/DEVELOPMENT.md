@@ -26,7 +26,7 @@ git push origin "refs/tags/$tag"
 
 ```sh
 docker build --platform linux/amd64 -f packaging/release.Dockerfile \
-  --build-arg RELEASE_TAG=v1.0.0 --output type=local,dest=build/packages .
+  --build-arg RELEASE_TAG=v1.1.0 --output type=local,dest=build/packages .
 (cd build/packages && sha256sum -c ./*.sha256)
 ```
 

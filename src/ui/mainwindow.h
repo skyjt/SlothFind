@@ -180,7 +180,7 @@ class MainWindow : public QMainWindow {
     QPushButton *findToday_, *findPdf_, *findAll_;
     QPushButton *stateAction_, *retryReveal_;
     quint64 retrySeq_ = 0;
-    QToolButton *caseButton_, *pathButton_, *settingsButton_;
+    QToolButton *caseButton_, *pathButton_;
     QAction *caseAction_, *pathAction_;
     QMenu *historyMenu_;
     QLineEdit *edit_;

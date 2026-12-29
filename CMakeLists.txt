@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.13)
-project(SlothFind VERSION 1.0.1 LANGUAGES CXX)
+project(SlothFind VERSION 1.1.0 LANGUAGES CXX)
 # Leave the revision empty for a stable release. Debian sorts ~betaN before the final version.
-set(SLOTHFIND_BETA_REV "1")
+set(SLOTHFIND_BETA_REV "")
 set(SLOTHFIND_VERSION "${PROJECT_VERSION}")
 set(SLOTHFIND_DEB_VERSION "${PROJECT_VERSION}")
 if(NOT SLOTHFIND_BETA_REV STREQUAL "")

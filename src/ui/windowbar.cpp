@@ -216,7 +216,7 @@ class ResizeBorder final : public QWidget {
 
 class TitleBar final : public QFrame {
   public:
-    TitleBar(QMainWindow *owner, QMenuBar *menus, QToolButton *settings)
+    TitleBar(QMainWindow *owner, QMenuBar *menus)
         : QFrame(owner), border_(new ResizeBorder(owner)) {
         setObjectName("menuStrip");
         auto *row = new QHBoxLayout(this);
@@ -245,8 +245,6 @@ class TitleBar final : public QFrame {
         row->addWidget(menus, 0, Qt::AlignVCenter);
         row->addStretch(1);
         row->addSpacing(28);
-        row->addWidget(settings);
-        row->addSpacing(6);
         auto *minimize = new CaptionButton(CaptionButton::Minimize, "minimizeWindow");
         maximize_ = new CaptionButton(CaptionButton::Maximize, "maximizeWindow");
         auto *close = new CaptionButton(CaptionButton::Close, "closeWindow");
@@ -308,17 +306,15 @@ class TitleBar final : public QFrame {
 };
 } // namespace
 
-void installWindowBar(QMainWindow *window, QHBoxLayout *searchRow,
-                      QMenuBar *menus, QToolButton *settings) {
+void installWindowBar(QMainWindow *window, QHBoxLayout *searchRow, QMenuBar *menus) {
     menus->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     if (manager().supported()) {
         window->setWindowFlag(Qt::FramelessWindowHint);
-        window->setMenuWidget(new TitleBar(window, menus, settings));
+        window->setMenuWidget(new TitleBar(window, menus));
     } else {
         // Keep the compositor's title and controls; do not repeat the brand.
         searchRow->setContentsMargins(8, 6, 8, 6);
         searchRow->insertWidget(0, menus, 0, Qt::AlignVCenter);
-        searchRow->addWidget(settings, 0, Qt::AlignVCenter);
     }
 }
 } // namespace sf
