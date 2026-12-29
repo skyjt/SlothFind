@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb"><img src="docs/images/download.svg" width="150" alt="下载 1.0.0 正式版（amd64 .deb）"></a>&nbsp;&nbsp;<a href="https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip"><img src="docs/images/bundle.svg" width="116" alt="下载含安装包、指南和样本的 ZIP"></a><br>
-  <a href="https://github.com/skyjt/SlothFind/releases/tag/v1.0.0">1.0.0 (amd64)</a>&ensp;·&ensp;<a href="docs/QUICKSTART.md">使用指南</a>&ensp;·&ensp;<a href="https://github.com/skyjt/SlothFind/issues">反馈问题</a>
+  <a href="https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb"><img src="docs/images/download.svg" width="130" alt="下载 1.0.0 正式版（amd64 .deb）"></a>&nbsp;&nbsp;<a href="https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip"><img src="docs/images/bundle.svg" width="108" alt="下载含安装包、指南和样本的 ZIP"></a><br>
+  <a href="https://github.com/skyjt/SlothFind/releases/tag/v1.0.0">1.0.0 (amd64)</a>&ensp;·&ensp;<a href="docs/QUICKSTART.md">使用指南</a>&ensp;·&ensp;<a href="https://github.com/skyjt/SlothFind/issues">反馈</a>
 </p>
 
 **树懒查找**（SlothFind）在 Linux 上按名称查找本机的文件和文件夹。选好目录就能搜，第一次也不用等索引建完。扫描主目录时，桌面、文档和下载优先。
@@ -24,10 +24,10 @@
 
 | 输入 | 匹配条件 |
 | :--- | :--- |
-| `季度 报告` | 两个词，顺序不限 |
-| `报告 !草稿` | 含报告，排除草稿 |
-| `"年度 报告"` | 保留中间的空格 |
-| `path:财务部` | 路径含「财务部」 |
+| `季度 报告` | 两词顺序不限 |
+| `报告 !草稿` | 排除草稿 |
+| `"年度 报告"` | 连空格也匹配 |
+| `path:财务部` | 路径含财务部 |
 | `dm:today` | 今天修改过 |
 
 要找今天改过的 Excel 表格，可以把日期和扩展名写在一起，搜 `dm:today ext:xlsx`。按 <kbd>F1</kbd> 查看更多写法。
@@ -54,7 +54,7 @@
 
 [FSearch 0.3](https://github.com/cboxdoerfer/fsearch/releases/tag/0.3) 也支持实时监听，还能按目录安排重扫。树懒查找在启动时优先检查常用目录，核对过的结果会分批显示。这次没有测 FSearch 的速度。
 
-临时查一个目录，`find` 省去了建索引的时间。同样查「季度报告」，GNU `find` 遍历目录、输出全部 38,833 条路径用了 1.123 秒。树懒查找用现成的索引画出第一屏用了 3.715 毫秒。两项都取三次测量的中位数。一个算到全部输出，一个算到首屏显示。
+临时查一个目录，`find` 省去了建索引的时间。同样查「季度报告」，GNU `find` 遍历目录、输出全部 38,833 条路径用了 1.123 秒。树懒查找用现成的索引画出第一屏用了 3.715 毫秒。这里都取三次测量的中位数，计时终点不同。
 
 `locate` 能否查到刚存的文件，取决于数据库上次更新的时间。树懒查找运行时会监听目录变化，按 <kbd>Ctrl+W</kbd> 隐藏窗口后仍会更新。
 
@@ -66,7 +66,7 @@
 
 下载 [DEB 安装包（amd64，492 KiB）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb) 和[校验文件](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb.sha256)，[核对 SHA-256](docs/QUICKSTART.md#安装或升级) 后双击安装。升级前按 <kbd>Ctrl+Q</kbd> 退出旧版，索引可以保留。
 
-首次启动时可以直接输入目录路径。如果主目录里的「资料」指向另一块硬盘上的 `/mnt/data`，请单独添加 `/mnt/data`。扫描会跳过软链接和子挂载点。
+首次启动时可以直接输入目录路径。如果主目录里的「资料」指向另一块硬盘上的 `/mnt/data`，请单独添加 `/mnt/data`。扫描不会跟随软链接，也不会进入子挂载点。
 
 <details>
 <summary>索引范围和默认排除项</summary>

@@ -49,15 +49,15 @@ jobs:
               if(!fs.existsSync(file))throw Error('missing '+url)
             }
             const css=fs.readFileSync('node_modules/github-markdown-css/github-markdown.css','utf8')
-            fs.writeFileSync('read.html','<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>'+css+'body{margin:0}article.markdown-body{max-width:920px;box-sizing:border-box;margin:0 auto;padding:32px} @media(max-width:600px){article.markdown-body{padding:16px}}</style><body><article class="markdown-body">'+md+'</article></body></html>')
-            for (const [id,width,theme] of [['light',920,'light'],['dark',920,'dark'],['phone',390,'light'],['mini',320,'dark']]) {
+            fs.writeFileSync('read.html','<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><style>'+css+'body{margin:0} .markdown-heading{position:relative} .markdown-heading a.anchor{display:none} article.markdown-body:not(article article){max-width:920px;box-sizing:border-box;margin:0 auto;padding:32px} @media(max-width:600px){article.markdown-body:not(article article){padding:16px}}</style><body><article class="markdown-body">'+md+'</article></body></html>')
+            for (const [id,width,theme] of [['light',920,'light'],['dark',920,'dark'],['phone',390,'light'],['mini',320,'dark'],['compact',288,'light']]) {
               await page.setViewport({width,height:800,deviceScaleFactor:1})
               await page.emulateMediaFeatures([{name:'prefers-color-scheme',value:theme}])
               await page.goto(pathToFileURL(process.cwd()+'/read.html').href)
               await page.evaluate(async()=>{await document.fonts.ready;await Promise.all([...document.images].map(i=>i.decode()))})
               let dims=await page.evaluate(()=>({width:document.body.scrollWidth,height:document.body.scrollHeight,images:[...document.images].map(i=>[i.currentSrc.split('/').pop(),i.width,i.height]),links:document.links.length,tables:[...document.querySelectorAll('table')].map(t=>[t.clientWidth,t.scrollWidth])}))
               console.log('Result '+id+' '+JSON.stringify(dims))
-              if(dims.width>width)throw Error('page overflow')
+              if(!await page.evaluate(()=>{const imgs=[...document.images];return imgs[1].y===imgs[2].y&&imgs[1].closest('a').href.endsWith('amd64.deb')&&imgs[2].closest('a').href.endsWith('amd64.zip')}))throw Error('button alignment or links');if(dims.width>width)throw Error('page overflow')
               const h=width<600?1250:1070
               for(let i=0;i<Math.min(dims.height,h*3);i+=h){
                 if((id==='mini'||id==='dark')&&i>=h*2)break

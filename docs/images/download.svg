@@ -1,9 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="150" height="40" viewBox="0 0 150 40" role="img" aria-label="下载 amd64 DEB 安装包">
-  <rect width="150" height="40" rx="9" fill="#115acf"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="130" height="40" viewBox="0 0 130 40" role="img" aria-label="下载 amd64 DEB 安装包">
+  <rect width="130" height="40" rx="9" fill="#115acf"/>
   <path d="M21 10v12m-5-5 5 5 5-5M13 23v3q0 2.5 3 2.5h10q3 0 3-2.5v-3" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
   <g fill="#fff" font-family="system-ui, 'Noto Sans CJK SC', sans-serif" text-anchor="middle">
-    <text x="58" y="25" font-size="15" font-weight="600">下载</text>
-    <path stroke="#ffffff" opacity=".46" d="M84 12v16"/>
-    <text x="116" y="25" font-size="15" font-weight="600">.deb</text>
+    <text x="52" y="25" font-size="15" font-weight="600">下载</text>
+    <path stroke="#ffffff" opacity=".46" d="M74 12v16"/>
+    <text x="102" y="25" font-size="15" font-weight="600">.deb</text>
   </g>
 </svg>
