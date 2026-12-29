@@ -1,0 +1,69 @@
+name: Verify the title bar on Qt 5.11
+on:
+  push:
+    branches: ['test/unified-titlebar']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compile on Debian 10 and exercise the desktop
+        run: |
+          set -euo pipefail
+          docker build -q --target toolchain -f packaging/release.Dockerfile -t slothfind-ui .
+          mkdir "$RUNNER_TEMP/shots"
+          sudo chown "$(docker run --rm --network none slothfind-ui id -u)" "$RUNNER_TEMP/shots"
+          docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" --mount "type=bind,src=$RUNNER_TEMP/shots,dst=/shots" -i slothfind-ui bash -se <<'SCRIPT'
+          cmake -S /source -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
+          cmake --build build --target slothfind slothfind-desktop-test -- -j3
+          export XDG_RUNTIME_DIR=/home/builder/runtime
+          export QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
+          mkdir -m700 "$XDG_RUNTIME_DIR"
+          cat > inspect.sh <<'SH'
+          set -eu
+          openbox &
+          sleep .6
+          xsetroot -solid '#6885a6'
+          xprop -root _NET_SUPPORTED
+          mkdir -p ~/文档/{财务部,研发部,项目,设计,档案室}
+          touch ~/文档/财务部/{季度报告.txt,年度报告.xlsx,报告明细.xlsx} ~/文档/研发部/{季度报告.txt,测试报告.txt} ~/文档/项目/{年度报告.pdf,调研报告.pdf,进度报告.pptx} ~/文档/设计/报告封面.png ~/文档/档案室/培训报告.zip
+          for mode in light dark native; do
+            mkdir -p ~/.config/slothfind
+            printf '[General]\nappearance=%s\n' "$mode" > ~/.config/slothfind/slothfind.ini
+            if [ "$mode" = native ]; then export SLOTHFIND_NATIVE_TITLEBAR=1; fi
+            build/slothfind --root "$HOME/文档" &
+            pid=$!
+            sleep 1
+            win=$(xdotool search --onlyvisible --name '^SlothFind ·' | head -1)
+            xprop -id "$win" _NET_FRAME_EXTENTS _MOTIF_WM_HINTS
+            xdotool windowmove "$win" 20 35 windowsize "$win" 960 485 key asterisk
+            sleep .5
+            xwd -silent -root -out "/shots/$mode.xwd"
+            xdotool windowsize "$win" 488 420
+            sleep .4
+            xwd -silent -root -out "/shots/${mode}small.xwd"
+            xdotool key ctrl+q
+            wait "$pid"
+          done
+          dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment
+          SH
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1024x640x24' bash inspect.sh
+          (cd build && ctest -R 'desktop_workflow|resident_x11|live_search_x11' --output-on-failure)
+          SCRIPT
+      - name: Inspect real decorated X11 windows
+        if: always()
+        run: |
+          command -v convert || (sudo apt-get update -qq && sudo apt-get install -y imagemagick)
+          for shot in "$RUNNER_TEMP"/shots/*.xwd; do
+            test -f "$shot" || continue
+            name=$(basename "$shot" .xwd)
+            size=1024x590
+            if [[ "$name" = *small ]]; then size=544x516; fi
+            convert "$shot" -crop "${size}+0+0" +repage -quality 94 jpeg:- | base64 -w0 | fold -w 5900 | sed "s/^/VIEW $name /"
+            echo
+          done

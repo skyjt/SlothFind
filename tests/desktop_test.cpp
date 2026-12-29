@@ -1203,10 +1203,25 @@ class DesktopTest : public QObject {
             win.resize(width, 485);
             QCoreApplication::processEvents();
             const auto baseline = bar->mapTo(&win, bar->actionGeometry(bar->actions().first()).center()).y();
-            for (auto *name : {"brandName", "brandIcon", "menuDivider", "settingsButton"}) {
+            const bool merged = win.windowFlags().testFlag(Qt::FramelessWindowHint);
+            QStringList aligned{"settingsButton"};
+            if (merged) {
+                aligned << "brandIcon" << "menuDivider" << "minimizeWindow" << "maximizeWindow" << "closeWindow";
+                auto *label = win.findChild<QWidget *>("brandName");
+                QVERIFY(label);
+                QCOMPARE(label->isVisible(), width == 960);
+                if (label->isVisible())
+                    aligned << "brandName";
+            } else {
+                QVERIFY(!win.menuWidget());
+                QVERIFY(!win.findChild<QWidget *>("brandName"));
+                QVERIFY(!win.findChild<QWidget *>("closeWindow"));
+                aligned << "searchFrame" << "typeCombo";
+            }
+            for (const auto &name : aligned) {
                 auto *item = win.findChild<QWidget *>(name);
                 QVERIFY(item && item->isVisible());
-                QVERIFY2(qAbs(baseline - item->mapTo(&win, item->rect().center()).y()) <= 1, name);
+                QVERIFY2(qAbs(baseline - item->mapTo(&win, item->rect().center()).y()) <= 1, qPrintable(name));
             }
             QCOMPARE(frame->geometry().top(), type->geometry().top());
             QCOMPARE(frame->height(), type->height());

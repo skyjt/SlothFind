@@ -1,5 +1,6 @@
 #include "ui/mainwindow.h"
 #include "ui/icons.h"
+#include "ui/windowbar.h"
 #include "core/scopeconfig.h"
 #include "core/scanpacer.h"
 #include "ui/resultheader.h"
@@ -215,8 +216,6 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     spec_.descending = prefs_.order >= int(Order::Size);
     visibleField_ = spec_.order;
     visibleDescending_ = spec_.descending;
-    if (prefs_.geometry)
-        restoreGeometry(settings_.value("windowGeometry").toByteArray());
     auto *body = new QWidget(this);
     body->setObjectName("searchBody");
     auto *v = new QVBoxLayout(body);
@@ -605,7 +604,9 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     edit_->installEventFilter(this);
     table_->installEventFilter(this);
     table_->viewport()->installEventFilter(this);
-    makeMenus();
+    makeMenus(bar);
+    if (prefs_.geometry)
+        restoreGeometry(settings_.value("windowGeometry").toByteArray());
     connect(qApp, &QGuiApplication::paletteChanged, this, [this](const QPalette &palette) {
         if (palette != appliedPalette_) {
             systemPalette_ = palette;
@@ -637,32 +638,9 @@ MainWindow::~MainWindow() {
     queryWorker_.waitForFinished();
     previewWorker_.waitForFinished();
 }
-void MainWindow::makeMenus() {
-    // A platform menu style may offset the native corner widgets relative to
-    // its actions. Give all three parts the same layout centre instead.
-    auto *strip = new QFrame;
-    strip->setObjectName("menuStrip");
-    auto *row = new QHBoxLayout(strip);
-    row->setContentsMargins(12, 3, 9, 3);
-    row->setSpacing(6);
-    auto *mark = new QLabel;
-    mark->setObjectName("brandIcon");
-    mark->setPixmap(windowIcon().pixmap(20, 20));
-    auto *name = new QLabel("SlothFind");
-    name->setObjectName("brandName");
-    auto font = name->font();
-    font.setBold(true);
-    name->setFont(font);
-    row->addWidget(mark, 0, Qt::AlignVCenter);
-    row->addWidget(name, 0, Qt::AlignVCenter);
-    row->addSpacing(6);
-    auto *divider = new QFrame;
-    divider->setObjectName("menuDivider");
-    divider->setFixedSize(1, 14);
-    row->addWidget(divider, 0, Qt::AlignVCenter);
+void MainWindow::makeMenus(QHBoxLayout *searchRow) {
     auto *menus = new QMenuBar;
     menus->setNativeMenuBar(false);
-    row->addWidget(menus, 1, Qt::AlignVCenter);
     settingsButton_ = new QToolButton;
     settingsButton_->setObjectName("settingsButton");
     settingsButton_->setToolTip("选项（Ctrl+P）");
@@ -670,8 +648,7 @@ void MainWindow::makeMenus() {
     settingsButton_->setAutoRaise(true);
     settingsButton_->setFixedSize(28, 26);
     settingsButton_->setIconSize(QSize(18, 18));
-    row->addWidget(settingsButton_, 0, Qt::AlignVCenter);
-    setMenuWidget(strip);
+    installWindowBar(this, searchRow, menus, settingsButton_);
     connect(settingsButton_, &QToolButton::clicked, this,
             [this] { emit optionsRequested(OptionsDialog::General); });
     auto *file = menus->addMenu("文件");
