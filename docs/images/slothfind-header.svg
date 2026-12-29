@@ -78,8 +78,8 @@
     </g>
     <path fill="#51c3ff" d="M560 270v-33q0-14 15-17l325-74q17-4 21 13l22 111z"/>
     <path fill="url(#front)" d="M560 270v-30q0-14 15-17l325-74q17-4 21 13l22 108z"/>
-    <use href="#claw" transform="translate(601 -32) scale(.53)"/>
-    <use href="#claw" transform="translate(753 -66) scale(.53)"/>
+    <use href="#claw" transform="translate(601 -36) scale(.53)"/>
+    <use href="#claw" transform="translate(753 -70) scale(.53)"/>
     <path d="M602 43l-9-14m23 6 1-16m-27 39-17-5" fill="none" stroke="#ffa829" stroke-width="6.5" stroke-linecap="round"/>
 
     <!-- Lettering. The o doubles as a magnifying glass. -->
