@@ -3,10 +3,8 @@
 class QHBoxLayout;
 class QMainWindow;
 class QMenuBar;
-class QToolButton;
 
 namespace sf {
 // Install before restoreGeometry(), while the main window is still hidden.
-void installWindowBar(QMainWindow *window, QHBoxLayout *searchRow,
-                      QMenuBar *menus, QToolButton *settings);
+void installWindowBar(QMainWindow *window, QHBoxLayout *searchRow, QMenuBar *menus);
 } // namespace sf

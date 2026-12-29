@@ -88,8 +88,7 @@ void MainWindow::setAppearance(const QString &mode) {
             "QFrame#menuDivider,QFrame#searchDivider{background:%1;}"
             "QMenuBar{background:%4;color:%6;border:0;spacing:2px;}"
             "QMenuBar::item{padding:3px 8px;background:transparent;border-radius:4px;}"
-            "QToolButton#settingsButton{border:0;border-radius:4px;}"
-            "QMenuBar::item:selected,QToolButton#settingsButton:hover{background:%7;color:%8;}"
+            "QMenuBar::item:selected{background:%7;color:%8;}"
             "QComboBox{background:%2;border:1px solid %1;border-radius:6px;padding:0 6px 0 9px;}"
             "QComboBox#typeCombo{border-radius:8px;padding-left:8px;}"
             "QComboBox#typeCombo[filtered=true]{background:%7;color:%8;border-color:%3;}"
@@ -142,7 +141,6 @@ void MainWindow::setAppearance(const QString &mode) {
             .arg(dark ? "#172552" : "#ffffff")
             .arg(dark ? "#818da3" : "#8996a8")
             .arg(dark ? "#abcbff" : "#194ec2"));
-    settingsButton_->setIcon(controlIcon(ControlGlyph::Settings, dark));
     status();
 }
 } // namespace sf

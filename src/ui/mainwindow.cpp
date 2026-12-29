@@ -641,16 +641,7 @@ MainWindow::~MainWindow() {
 void MainWindow::makeMenus(QHBoxLayout *searchRow) {
     auto *menus = new QMenuBar;
     menus->setNativeMenuBar(false);
-    settingsButton_ = new QToolButton;
-    settingsButton_->setObjectName("settingsButton");
-    settingsButton_->setToolTip("选项（Ctrl+P）");
-    settingsButton_->setAccessibleName("选项");
-    settingsButton_->setAutoRaise(true);
-    settingsButton_->setFixedSize(28, 26);
-    settingsButton_->setIconSize(QSize(18, 18));
-    installWindowBar(this, searchRow, menus, settingsButton_);
-    connect(settingsButton_, &QToolButton::clicked, this,
-            [this] { emit optionsRequested(OptionsDialog::General); });
+    installWindowBar(this, searchRow, menus);
     auto *file = menus->addMenu("文件");
     file->addAction("选择查找目录…", this, &MainWindow::chooseRoot, QKeySequence("Ctrl+O"));
     auto *open = file->addAction("打开\tEnter", this, [this] { execute(Action::Open); });

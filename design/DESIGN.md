@@ -121,7 +121,7 @@ done
 
 | UI 区块 | 目标 Qt 5.11 实现方案 | 对应代码位置 |
 | --- | --- | --- |
-| **顶栏菜单 + 右侧设置入口** | `QMenuBar` 保留 `setNativeMenuBar(false)`，品牌图标、名称、1px 分隔线、菜单以及右侧设置按钮在同一行布局内垂直居中。 | [`src/ui/mainwindow.cpp`](../src/ui/mainwindow.cpp) `makeMenus()` |
+| **顶栏菜单** | `QMenuBar` 保留 `setNativeMenuBar(false)`。合并顶栏中，品牌图标、名称、分隔线、菜单和窗口按钮垂直居中。使用系统标题栏时，菜单与搜索框同行。通过「工具 → 选项…」或 `Ctrl+P` 打开设置。 | [`src/ui/mainwindow.cpp`](../src/ui/mainwindow.cpp) `makeMenus()` |
 | **搜索框内联 `Aa` / `/` / `×` 开关** | 在 `QLineEdit#searchEdit` 右侧追加 3 个 `QAction`（`QLineEdit::TrailingPosition`）或在搜索框容器（`QFrame` 内嵌无边框 `QLineEdit` + 2 个 checkable `QToolButton` + 清除 `QToolButton`）。**推荐后者（外框 `QFrame` + 无边框 `QLineEdit`）**：在 Qt 5.11 中 `QAction` 图标无法独立绘制文字胶囊背景，`QFrame` 容器方案通过 `focusInEvent`/`focusOutEvent` 切 `focused=true`、`invalid=true` 动态属性，可 100% 精准还原 2px 钴蓝/红色聚焦框与 `Aa`/`/` 胶囊高亮，同时保持 `searchEdit` 的 `objectName` 和全部键盘/IME 事件不变！ | `src/ui/mainwindow.cpp` 构造函数 & `setAppearance()` |
 | **类型下拉框 `QComboBox#typeCombo`** | 补齐 QSS `QComboBox::drop-down { border:0; width:24px; background:transparent; }` 与 `QComboBox::down-arrow { image: url(:/chevron-light.png); width:12px; height:12px; }`（深浅两态随 `setAppearance()` 切换），彻底消除 Fusion 凸起方框。 | `src/ui/mainwindow.cpp` `setAppearance()` |
 | **表头 [`ResultHeader`](../src/ui/resultheader.cpp)** | **删除 QSS 中写死 `QHeaderView::section { color:%5; }`**，重写 `ResultHeader::paintSection()`：1) 按 `ResultModel::headerData()` 的 `Qt::ForegroundRole` 渲染排序列钴蓝/浅蓝高亮；2) 第 2 列（大小）使用 `Qt::AlignRight \| Qt::AlignVCenter` 与下方数据对齐；3) 用 `QPainter` 在每列右边缘绘制高 12px 的居中淡竖线（悬停分隔线 ±3px 时高亮为 `accent.primary`）；4) 右键菜单提供「重置默认列宽」信号，清除 `preferred_` 和配置键 `resultColumnWidths`。*注：保留 `headerData(2)` 返回 `"大小 ↓"` 以保持与 `desktop_test.cpp` 第 173 行兼容。* | `src/ui/resultheader.h/.cpp`、`src/ui/resultmodel.cpp` |

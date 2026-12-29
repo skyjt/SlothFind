@@ -1197,6 +1197,7 @@ class DesktopTest : public QObject {
         win.show();
         auto *bar = win.findChild<QMenuBar *>();
         QVERIFY(bar && bar->actions().size() == 5);
+        QVERIFY(!win.findChild<QToolButton *>("settingsButton"));
         auto *frame = win.findChild<QFrame *>("searchFrame");
         auto *type = win.findChild<QComboBox *>("typeCombo");
         QVERIFY(QTest::qWaitForWindowExposed(&win));
@@ -1211,7 +1212,7 @@ class DesktopTest : public QObject {
             QTRY_COMPARE(win.width(), width);
             const auto baseline = bar->mapTo(&win, bar->actionGeometry(bar->actions().first()).center()).y();
             const bool merged = win.windowFlags().testFlag(Qt::FramelessWindowHint);
-            QStringList aligned{"settingsButton"};
+            QStringList aligned;
             if (merged) {
                 aligned << "brandIcon" << "menuDivider" << "minimizeWindow" << "maximizeWindow" << "closeWindow";
                 auto *label = win.findChild<QWidget *>("brandName");
@@ -2066,11 +2067,23 @@ class DesktopTest : public QObject {
         auto *table = win.findChild<QTableView *>("resultView");
         win.findChild<QLineEdit *>("searchEdit")->setText("*");
         QTRY_COMPARE(table->model()->rowCount(), 1);
-        auto *settingsButton = win.findChild<QToolButton *>("settingsButton");
-        QVERIFY(settingsButton);
-        auto visit = [&](bool save) {
+        auto *bar = win.findChild<QMenuBar *>();
+        QVERIFY(bar);
+        QAction *options = nullptr;
+        for (auto *item : bar->actions()) {
+            if (item->text() != "工具" || !item->menu())
+                continue;
+            for (auto *action : item->menu()->actions())
+                if (action->text() == "选项…")
+                    options = action;
+        }
+        QVERIFY(options && options->isEnabled() && options->isVisible());
+        QCOMPARE(options->shortcut(), QKeySequence("Ctrl+P"));
+        auto visit = [&](bool save, auto openOptions) {
             bool visited = false;
-            QTimer::singleShot(0, &win, [&] {
+            QTimer handleDialog;
+            handleDialog.setSingleShot(true);
+            connect(&handleDialog, &QTimer::timeout, &win, [&] {
                 auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
                 if (!dlg)
                     return;
@@ -2089,14 +2102,18 @@ class DesktopTest : public QObject {
                 visited = true;
                 buttons->button(save ? QDialogButtonBox::Save : QDialogButtonBox::Cancel)->click();
             });
-            settingsButton->click();
+            handleDialog.start(0);
+            openOptions();
             return visited;
         };
-        QVERIFY(visit(false));
-        QCOMPARE(win.scope().paths().size(), 1);
-        QVERIFY(visit(true));
-        QTRY_COMPARE(table->model()->rowCount(), 2);
         auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        win.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&win));
+        edit->setFocus();
+        QVERIFY(visit(false, [edit] { QTest::keyClick(edit, Qt::Key_P, Qt::ControlModifier); }));
+        QCOMPARE(win.scope().paths().size(), 1);
+        QVERIFY(visit(true, [options] { options->trigger(); }));
+        QTRY_COMPARE(table->model()->rowCount(), 2);
         edit->setText("report");
         QTRY_COMPARE(table->model()->rowCount(), 1);
         QTest::keyClick(edit, Qt::Key_Return);
