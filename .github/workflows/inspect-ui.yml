@@ -20,7 +20,9 @@ jobs:
           sudo chown "$(docker run --rm --network none slothfind-ui id -u)" "$RUNNER_TEMP/shots"
           docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" --mount "type=bind,src=$RUNNER_TEMP/shots,dst=/shots" -i slothfind-ui bash -se <<'SCRIPT'
           cmake -S /source -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
-          cmake --build build --target slothfind slothfind-desktop-test -- -j3
+          cmake --build build --target slothfind -- -j3
+          cmake --build build --target slothfind-desktop-test -- -j3
+          cmake --build build --target slothfind-drop-receiver -- -j3
           export XDG_RUNTIME_DIR=/home/builder/runtime
           export QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
           mkdir -m700 "$XDG_RUNTIME_DIR"
@@ -28,7 +30,7 @@ jobs:
           set -eu
           openbox &
           sleep .6
-          xsetroot -solid '#6885a6'
+          xsetroot -solid '#6885a6' || true
           xprop -root _NET_SUPPORTED
           mkdir -p ~/文档/{财务部,研发部,项目,设计,档案室}
           touch ~/文档/财务部/{季度报告.txt,年度报告.xlsx,报告明细.xlsx} ~/文档/研发部/{季度报告.txt,测试报告.txt} ~/文档/项目/{年度报告.pdf,调研报告.pdf,进度报告.pptx} ~/文档/设计/报告封面.png ~/文档/档案室/培训报告.zip
@@ -52,8 +54,10 @@ jobs:
           done
           dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment
           SH
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1024x640x24' bash inspect.sh
-          (cd build && ctest -R 'desktop_workflow|resident_x11|live_search_x11' --output-on-failure)
+          result=0
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1024x640x24' bash inspect.sh || result=1
+          (cd build && ctest -R 'desktop_workflow|resident_x11|live_search_x11|drop_x11' --output-on-failure) || result=1
+          exit $result
           SCRIPT
       - name: Inspect real decorated X11 windows
         if: always()
