@@ -239,7 +239,7 @@ MainWindow::MainWindow(Scope initial, QWidget *parent, std::function<QDateTime()
     else if (queryFont.pixelSize() > 0)
         queryFont.setPixelSize(queryFont.pixelSize() + 1);
     edit_->setFont(queryFont);
-    edit_->setMinimumHeight(24);
+    edit_->setMinimumSize(110, 24);
     field->addWidget(edit_, 1);
     caseButton_ = new QToolButton;
     pathButton_ = new QToolButton;

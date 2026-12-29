@@ -1202,6 +1202,11 @@ class DesktopTest : public QObject {
         for (int width : {960, 488}) {
             win.resize(width, 485);
             QCoreApplication::processEvents();
+            auto *search = win.findChild<QLineEdit *>("searchEdit");
+            search->setText("报告");
+            QCoreApplication::processEvents();
+            QVERIFY(search->width() >= 110);
+            QVERIFY(win.width() <= width);
             const auto baseline = bar->mapTo(&win, bar->actionGeometry(bar->actions().first()).center()).y();
             const bool merged = win.windowFlags().testFlag(Qt::FramelessWindowHint);
             QStringList aligned{"settingsButton"};

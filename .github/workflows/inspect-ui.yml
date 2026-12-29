@@ -15,11 +15,12 @@ jobs:
       - name: Compile on Debian 10 and exercise the desktop
         run: |
           set -euo pipefail
+          sed -i 's/stalonetray fonts-noto-cjk/stalonetray fonts-noto-cjk gdb/' packaging/release.Dockerfile
           docker build -q --target toolchain -f packaging/release.Dockerfile -t slothfind-ui .
           mkdir "$RUNNER_TEMP/shots"
           sudo chown "$(docker run --rm --network none slothfind-ui id -u)" "$RUNNER_TEMP/shots"
           docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" --mount "type=bind,src=$RUNNER_TEMP/shots,dst=/shots" -i slothfind-ui bash -se <<'SCRIPT'
-          cmake -S /source -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
+          cmake -S /source -B build -DCMAKE_CXX_FLAGS="-g1" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
           cmake --build build --target slothfind -- -j3
           cmake --build build --target slothfind-desktop-test -- -j3
           cmake --build build --target slothfind-drop-receiver -- -j3
@@ -52,10 +53,15 @@ jobs:
             xdotool key ctrl+q
             wait "$pid"
           done
+          unset SLOTHFIND_NATIVE_TITLEBAR
           dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment
           SH
           result=0
           dbus-run-session -- xvfb-run -a -s '-screen 0 1024x640x24' bash inspect.sh || result=1
+          export QT_QPA_PLATFORM=offscreen SLOTHFIND_TEST_BUS=1
+          dbus-run-session -- gdb -q -batch -ex 'set disable-randomization off' -ex 'run' -ex 'bt 30' --args build/slothfind-desktop-test residentSettingsAndClose workflow -v2 || true
+          dbus-run-session -- gdb -q -batch -ex 'set disable-randomization off' -ex 'run' -ex 'bt 30' --args build/slothfind-desktop-test -silent || true
+          unset QT_QPA_PLATFORM SLOTHFIND_TEST_BUS
           (cd build && ctest -R 'desktop_workflow|resident_x11|live_search_x11|drop_x11' --output-on-failure) || result=1
           exit $result
           SCRIPT
