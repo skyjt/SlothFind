@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="242" viewBox="0 0 840 242" role="img" aria-labelledby="title desc">
+  <title id="title">在同一百万项索引里，三个搜索词的首屏耗时</title>
+  <desc id="desc">每个词测三次，取中位数。季度报告用时 3.715 毫秒，报告 4.905 毫秒，报 8.242 毫秒。横条按时间从零等比绘制。</desc>
+  <rect width="840" height="242" rx="16" fill="#f4f7fc"/>
+  <g font-family="system-ui, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="17" fill="#52647d">
+    <text x="26" y="38">搜索词</text>
+    <text x="213" y="38" text-anchor="end">命中项数</text>
+    <text x="250" y="38">输入到首屏的时间</text>
+    <text x="812" y="38" text-anchor="end">三次测量取中位数</text>
+    <path d="M26 54H814" stroke="#d7e0ed"/>
+    <g transform="translate(0 91)" fill="#172c47" font-size="21">
+      <text x="26" y="7">季度报告</text>
+      <text x="213" y="7" text-anchor="end" font-size="20">38,833</text>
+      <rect x="250" y="-10" width="185.75" height="20" rx="5" fill="#2f65ce"/>
+      <text x="452" y="7" fill="#194ea9" font-size="20">3.715 ms</text>
+    </g>
+    <g transform="translate(0 147)" fill="#172c47" font-size="21">
+      <text x="26" y="7">报告</text>
+      <text x="213" y="7" text-anchor="end" font-size="20">116,704</text>
+      <rect x="250" y="-10" width="245.25" height="20" rx="5" fill="#2f65ce"/>
+      <text x="511" y="7" fill="#194ea9" font-size="20">4.905 ms</text>
+    </g>
+    <g transform="translate(0 203)" fill="#172c47" font-size="21">
+      <text x="26" y="7">报</text>
+      <text x="213" y="7" text-anchor="end" font-size="20">194,878</text>
+      <rect x="250" y="-10" width="412.10" height="20" rx="5" fill="#2f65ce"/>
+      <text x="678" y="7" fill="#194ea9" font-size="20">8.242 ms</text>
+    </g>
+  </g>
+</svg>

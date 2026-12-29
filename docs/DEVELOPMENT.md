@@ -2,13 +2,15 @@
 
 [返回首页](../README.md) · [开发约定](../AGENTS.md) · [产品规格与历次验证](SlothFind-UOS20-产品与技术设计规格书.md) · [Beta 验证记录](BETA-VERIFICATION.md) · [dev11 对照记录](UOS20-amd64-dev11-验证.md)
 
-## 发布 Beta 版
+<a id="发布-beta-版"></a>
 
-每次发版都要在 [GitHub Releases](https://github.com/skyjt/SlothFind/releases) 新增对应版本。Beta 版标为预发布。安装包、校验文件、实机样本和完整试用 ZIP 由 [GitHub Actions](../.github/workflows/beta-release.yml) 构建并上传。请勿把本地构建产物提交到 `dist/` 或源码分支。
+## 发布正式版和 Beta 版
 
-1. 在 [CMakeLists.txt](../CMakeLists.txt) 确认项目版本和 `SLOTHFIND_BETA_REV`，同步使用指南、实机用例和版本说明。把已验证的源码推到 `main`。
-2. 如需试跑，在 [Beta release](https://github.com/skyjt/SlothFind/actions/workflows/beta-release.yml) 选 `main` 手动运行，留空 `release_tag`。试跑仅保留 7 天的临时产物。
-3. 在已核对的提交上创建带说明的标签，只推这一个标签。例如程序版本 `1.0.0-beta.17` 对应标签 `v1.0.0-beta.17` 和 DEB 内部版本 `1.0.0~beta17`。注释用作发布说明，写明用户可见的变化、升级注意事项、下载链接和验证范围。下面的命令只用于尚未发布的新版本。先用当前源码构建 CLI，准备好本版说明文件。保留 `--cleanup=whitespace`，以免 Git 删除以 `#` 开头的 Markdown 标题。
+每次发版都要在 [GitHub Releases](https://github.com/skyjt/SlothFind/releases) 新增对应版本。正式版标为 Latest，Beta 版标为预发布并保留原有 Latest。安装包、校验文件、实机样本和完整 ZIP 由 [GitHub Actions](../.github/workflows/beta-release.yml) 构建并上传。请勿把本地构建产物提交到 `dist/` 或源码分支。
+
+1. 在 [CMakeLists.txt](../CMakeLists.txt) 设置项目版本。发布正式版时将 `SLOTHFIND_BETA_REV` 留空，发布 Beta 时填入正整数。同步使用指南、实机用例和版本说明。把已验证的源码推到 `main`。
+2. 如需试跑，在 [Release](https://github.com/skyjt/SlothFind/actions/workflows/beta-release.yml) 选 `main` 手动运行，留空 `release_tag`。试跑仅保留 7 天的临时产物。
+3. 在已核对的提交上创建带说明的标签，只推这一个标签。正式版 `1.0.0` 用标签 `v1.0.0`，DEB 版本为 `1.0.0`，可从 `1.0.0~beta17` 升级。Beta 版 `1.0.0-beta.17` 用标签 `v1.0.0-beta.17`。构建脚本会拒绝与源码版本不符的标签。注释用作发布说明，写明用户可见的变化、升级注意事项、下载链接和验证范围。下面的命令只用于尚未发布的新版本。先用当前源码构建 CLI，准备好本版说明文件。保留 `--cleanup=whitespace`，以免 Git 删除以 `#` 开头的 Markdown 标题。
 
 ```sh
 tag="v$(build/slothfind-cli --version | cut -d ' ' -f2)"
@@ -16,7 +18,7 @@ git tag -a "$tag" --cleanup=whitespace -F build/release-notes.md
 git push origin "refs/tags/$tag"
 ```
 
-4. 检查工作流状态、标签提交、预发布标记和发布说明。下载 3 份附件及其校验文件，核对各自的 SHA-256、完整 ZIP 内的 DEB 和单独下载的 DEB，以及运行版本。验证通过后更新首页的下载、实测和回退链接，交付时附 Release 和提交链接。
+4. 检查工作流状态、标签提交、Latest 或预发布标记和发布说明。下载 3 份附件及其校验文件，核对各自的 SHA-256、完整 ZIP 内的 DEB 和单独下载的 DEB，以及运行版本。验证通过后更新首页的下载、实测和回退链接，交付时附 Release 和提交链接。
 
 依赖下载等临时故障可在同一标签上重跑。若发布脚本需要修正，先将修正合入 `main`，再从 `main` 手动运行，在 `release_tag` 填入还未发布的原标签。工作流只构建该标签指向的源码，发布前重新核对提交。已发布的标签和附件保持不变。
 
@@ -24,7 +26,7 @@ git push origin "refs/tags/$tag"
 
 ```sh
 docker build --platform linux/amd64 -f packaging/release.Dockerfile \
-  --build-arg RELEASE_TAG=v1.0.0-beta.17 --output type=local,dest=build/packages .
+  --build-arg RELEASE_TAG=v1.0.0 --output type=local,dest=build/packages .
 (cd build/packages && sha256sum -c ./*.sha256)
 ```
 
@@ -39,7 +41,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -- -j4
 (cd build && ctest --output-on-failure)
 tools/package-dev.sh build build/packages
-python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0.0-beta.17-tests.zip
+python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0.0-tests.zip
 ```
 
 核对 CTest 实际运行 8 项。缺少 X11 工具时，CMake 会跳过相应测试。测试包生成器会解压并核对样本查询及同名文件。发布前用最终 DEB 中的 CLI 再跑一次，核对 [实机用例](BETA-TESTS.md) 和 [界面实测](BETA-UI.md)。
@@ -47,6 +49,8 @@ python3 tools/make-beta-kit.py build/slothfind-cli build/packages/SlothFind-1.0.
 `slothfind --show` 唤回已运行的窗口。`slothfind-cli --root 范围 --null 报告` 输出以 NUL 分隔的路径。显式指定根目录时仍应用用户已保存的排除目录，`--exclude` 增加本次排除项。用独立的 XDG_CONFIG_HOME 和 XDG_CACHE_HOME 运行合成样本，避免读写个人设置和缓存。
 
 ### 复测 CPU 与查询
+
+[1.0.0 百万项实测](PERFORMANCE.md)记录了测试环境、样本、查询结果和复测命令。下文还包含需要同时核对各列排序时使用的 `--list-orders` 配置。
 
 [Beta 4 测量与边界](BETA4.md)包含同机对照和测试数据。名称匹配通过 Linux 的 CPU 亲和掩码读取当前线程可用的逻辑处理器数。至少 4 个逻辑线程且有 262,144 项时才会分段。每段至少 131,072 项，最多用逻辑线程数的一半，单次查询总共最多 4 个线程，包含发起搜索的工作线程。专用线程池忙时，未分配的区间由原线程处理。读取失败、较小目录和少于 4 个可用线程的设备均保留串行路径。目录扫描和缓存写入不增加线程。
 
