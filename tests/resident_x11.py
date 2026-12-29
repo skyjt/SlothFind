@@ -92,6 +92,51 @@ def reserved_shortcut():
         yield
 
 
+def geometry(win):
+    data = run(["xdotool", "getwindowgeometry", "--shell", win])
+    fields = dict(row.split("=", 1) for row in data.splitlines() if "=" in row)
+    return tuple(int(fields[key]) for key in ("X", "Y", "WIDTH", "HEIGHT"))
+
+
+def check_titlebar(win, app):
+    def drag(x, y):
+        run(["xdotool", "mousemove", "--window", win, str(x), str(y),
+             "mousedown", "1", "sleep", ".08", "mousemove_relative", "--", "14", "10",
+             "sleep", ".12", "mousemove_relative", "--", "36", "24", "sleep", ".12", "mouseup", "1"])
+
+    def click(x, twice=False):
+        run(["xdotool", "mousemove", "--window", win, str(x), "17",
+             "click", "--repeat", "2" if twice else "1", "--delay", "80", "1"])
+
+    def maximized():
+        return "MAXIMIZED_VERT" in run(["xprop", "-id", win, "_NET_WM_STATE"])
+
+    def reopen():
+        run([app, "--show"])
+        wait_for(lambda: visible() == [win] and active_window() == win, "restore the same window")
+
+    # Openbox advertises _NET_WM_MOVERESIZE. A second title bar would add a top inset.
+    frame = run(["xprop", "-id", win, "_NET_FRAME_EXTENTS"])
+    assert frame.endswith("0, 0, 0, 0"), frame
+    x, y, w, h = geometry(win)
+    drag(w // 2, 17)
+    wait_for(lambda: geometry(win)[0] > x and geometry(win)[1] > y, "title drag")
+    drag(w - 2, h - 2)
+    wait_for(lambda: geometry(win)[2] > w and geometry(win)[3] > h, "corner resize")
+    restored = geometry(win)
+    click(restored[2] // 2, twice=True)
+    wait_for(maximized, "double click to maximize")
+    wait_for(lambda: geometry(win)[2] > restored[2], "maximized geometry")
+    click(geometry(win)[2] - 58)
+    wait_for(lambda: not maximized() and geometry(win) == restored, "restore button")
+    click(restored[2] - 94)
+    wait_for(lambda: not visible(), "minimize button")
+    reopen()
+    click(restored[2] - 22)
+    wait_for(lambda: not visible(), "close button should hide")
+    reopen()
+
+
 def main(app):
     with tempfile.TemporaryDirectory() as temporary, contextlib.ExitStack() as stack:
         base = Path(temporary)
@@ -124,6 +169,7 @@ def main(app):
         key("Super_L+space")
         mainwin = wait_for(visible, "default global shortcut")[0]
         wait_for(lambda: active_window() == mainwin, "foreground activation")
+        check_titlebar(mainwin, app)
         run(["xdotool", "type", "report"])
         key("alt+F4")
         wait_for(lambda: not visible(), "window manager close did not hide")
@@ -181,7 +227,7 @@ def main(app):
             assert blocked.wait(5) == 0
         config = base / "config" / "slothfind" / "slothfind.ini"
         config.parent.mkdir(parents=True, exist_ok=True)
-        config.write_text("[General]\nglobalShortcut=Ctrl+Alt+J\n")
+        config.write_text("[General]\nglobalShortcut=Ctrl+Alt+J\nhideOnClose=false\n")
         changed = stack.enter_context(child([app, "--background", "--root", str(root)]))
         wait_for(lambda: owns_lock(changed.pid), "custom shortcut startup")
         run([app, "--background"])
@@ -189,10 +235,21 @@ def main(app):
         time.sleep(0.15)
         assert not visible(), "old shortcut still active after changing preferences"
         key("ctrl+alt+j")
-        wait_for(visible, "saved alternative shortcut did not raise window")
-        key("ctrl+q")
+        changedwin = wait_for(visible, "saved alternative shortcut did not raise window")[0]
+        # The same close button must exit when hiding on close is disabled.
+        run(["xdotool", "mousemove", "--window", changedwin,
+             str(geometry(changedwin)[2] - 18), "17", "click", "1"])
         assert changed.wait(5) == 0
-        print("X11 shortcut, locked modifiers, focus, tray, single instance, IPC fallback, conflict and custom binding passed")
+        # The native title bar can also be explicitly requested on X11.
+        native = stack.enter_context(child(["env", "SLOTHFIND_NATIVE_TITLEBAR=1", app,
+                                            "--root", str(root)]))
+        win = wait_for(visible, "native title bar")[0]
+        wait_for(lambda: active_window() == win, "native window focus")
+        extents = run(["xprop", "-id", win, "_NET_FRAME_EXTENTS"])
+        assert int(extents.split("=")[1].split(",")[2]) > 0, extents
+        key("ctrl+q")
+        assert native.wait(5) == 0
+        print("X11 window controls, native fallback, shortcut, locked modifiers, focus, tray, single instance, IPC fallback, conflict and custom binding passed")
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@
 #include <atomic>
 #include <optional>
 
+class QHBoxLayout;
 class QComboBox;
 class QLabel;
 class QLineEdit;
@@ -73,7 +74,7 @@ class MainWindow : public QMainWindow {
 
   private:
     void checkDay();
-    void makeMenus();
+    void makeMenus(QHBoxLayout *searchRow);
     void chooseRoot();
     void setPersistentScope(Scope scope);
     void launchScan(bool live = false, bool changeScope = false);

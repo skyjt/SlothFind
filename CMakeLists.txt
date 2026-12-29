@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.13)
-project(SlothFind VERSION 1.0.0 LANGUAGES CXX)
+project(SlothFind VERSION 1.0.1 LANGUAGES CXX)
 # Leave the revision empty for a stable release. Debian sorts ~betaN before the final version.
-set(SLOTHFIND_BETA_REV "")
+set(SLOTHFIND_BETA_REV "1")
 set(SLOTHFIND_VERSION "${PROJECT_VERSION}")
 set(SLOTHFIND_DEB_VERSION "${PROJECT_VERSION}")
 if(NOT SLOTHFIND_BETA_REV STREQUAL "")
@@ -40,7 +40,8 @@ add_executable(slothfind-cli src/cli.cpp)
 target_link_libraries(slothfind-cli PRIVATE slothfind_core)
 add_library(slothfind_ui STATIC src/core/cachewriter.cpp src/desktop/actions.cpp src/desktop/globalshortcut.cpp
     src/desktop/instance.cpp src/desktop/resident.cpp src/ui/icons.cpp src/ui/resultheader.cpp
-    src/ui/resultmodel.cpp src/ui/resultview.cpp src/ui/dialogs.cpp src/ui/optionsdialog.cpp src/ui/appearance.cpp src/ui/mainwindow.cpp)
+    src/ui/resultmodel.cpp src/ui/resultview.cpp src/ui/dialogs.cpp src/ui/optionsdialog.cpp src/ui/appearance.cpp
+    src/ui/windowbar.cpp src/ui/mainwindow.cpp)
 target_link_libraries(slothfind_ui PUBLIC slothfind_core Qt5::Widgets Qt5::DBus Qt5::Network Qt5::Concurrent PkgConfig::XCB)
 add_executable(slothfind src/main.cpp assets/assets.qrc)
 target_link_libraries(slothfind PRIVATE slothfind_ui)
