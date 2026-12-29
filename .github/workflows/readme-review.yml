@@ -42,8 +42,8 @@ jobs:
             const page=await browser.newPage()
             await page.setRequestInterception(true)
             page.on('request',r=>r.url().startsWith('file:')||r.url().startsWith('data:')?r.continue():r.abort())
-            let md=fs.readFileSync('article.html','utf8')
-            for(const [,url] of md.matchAll(/(?:href|src|srcset)="([^"]+)"/g)){
+            let raw=fs.readFileSync('article.html','utf8'), md=fs.readFileSync('rendered.html','utf8'); if(!md.includes('slothfind-header.svg')||!md.includes('1.0-main-dark.png')||!md.includes('1.0-scope-dark.png')||(md.match(/<summary/g)||[]).length!==4)throw Error('GitHub HTML changed')
+            for(const [,url] of (md+'\n'+raw).matchAll(/(?:href|src|srcset)="([^"]+)"/g)){
               if(url.startsWith('#')||url.startsWith('https://'))continue
               let file=decodeURIComponent(url.split('#')[0])
               if(!fs.existsSync(file))throw Error('missing '+url)
@@ -64,6 +64,10 @@ jobs:
                 emit(id+(i/h),await page.screenshot({encoding:'base64',type:'jpeg',quality:91,clip:{x:0,y:i,width,height:Math.min(dims.height-i,h)}}))
               }
               await page.evaluate(()=>{for(const d of document.querySelectorAll('details')) d.open=true})
+              if(width===920){
+                const box=await page.evaluate(()=>{let {top,height}=document.querySelectorAll('details')[1].getBoundingClientRect();return {x:0,y:top,width:920,height:Math.ceil(height)}})
+                emit(id+'scope',await page.screenshot({encoding:'base64',type:'jpeg',quality:92,clip:box}))
+              }
               if(await page.evaluate(()=>document.body.scrollWidth)>width)throw Error('expanded width')
             }
             await browser.close()
