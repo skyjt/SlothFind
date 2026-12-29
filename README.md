@@ -6,7 +6,7 @@
 
 **Linux 桌面上的本地文件搜索工具。记得名字里的几个字，就能找到文件在哪。**
 
-[下载 Beta 17](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17)　·　[1.0.0 候选包与验证记录](docs/1.0.0-rc.md)　·　[安装和使用](docs/QUICKSTART.md)　·　[百万项测速](docs/PERFORMANCE.md)
+[下载与校验文件](https://github.com/skyjt/SlothFind/releases)　·　[安装和使用](docs/QUICKSTART.md)　·　[百万项测速](docs/PERFORMANCE.md)
 
 </div>
 
@@ -65,9 +65,9 @@
 ## 第一次安装与选择范围
 
 > [!NOTE]
-> 公开下载为 **Beta 17**。本页截图和测速来自 **1.0.0 候选包**，使用系统 Qt 5，已在 Debian 10 amd64 参考环境验证。统信 UOS 20 的 DDE 桌面和机械硬盘仍待实机验证。
+> 1.0.0 提供 **amd64 的 DEB 包**，使用系统 Qt 5。已在 Debian 10 参考环境验证。目标平台统信 UOS 20 的 DDE 桌面、兆芯处理器和机械硬盘仍待实机验证。
 
-1. 在[版本页](https://github.com/skyjt/SlothFind/releases)下载同一版本的 DEB 和对应的 SHA-256 校验文件，单独放在一个空目录。升级前按 **Ctrl+Q** 完全退出旧版，无需手动清理索引。安装后在「帮助 → 关于」确认版本号。
+1. 在[版本页](https://github.com/skyjt/SlothFind/releases)下载同一版本的 DEB 和对应的 SHA-256 校验文件，单独放在一个空目录。升级前按 **Ctrl+Q** 完全退出旧版，无需手动清理索引。安装后可在[关于窗口](docs/images/1.0-about.png)确认版本号。
 2. 在该目录运行下面两条命令。确认第一条输出 `amd64`，第二条校验通过，再双击 DEB 安装。完整包包含同一份安装程序、指南和样本，系统运行库需另行满足。
 
 ```sh
@@ -100,7 +100,7 @@ sha256sum -c slothfind_*.deb.sha256
 
 看到「部分覆盖」或「监听受限」时，点击右下角查看原因。修复后按 **F5** 重新校验。扫描过程中的「已找到」只统计当前可见结果。
 
-[使用指南](docs/QUICKSTART.md) · [实机测试](docs/BETA-TESTS.md) · [Beta 17 安装包](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+[使用指南](docs/QUICKSTART.md) · [实机测试](docs/BETA-TESTS.md) · [回退到 Beta 17](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
 
 <details>
 <summary>命令行、构建和项目约定</summary>
