@@ -2081,7 +2081,9 @@ class DesktopTest : public QObject {
         QCOMPARE(options->shortcut(), QKeySequence("Ctrl+P"));
         auto visit = [&](bool save, auto openOptions) {
             bool visited = false;
-            QTimer::singleShot(0, &win, [&] {
+            QTimer handleDialog;
+            handleDialog.setSingleShot(true);
+            connect(&handleDialog, &QTimer::timeout, &win, [&] {
                 auto *dlg = qobject_cast<QDialog *>(QApplication::activeModalWidget());
                 if (!dlg)
                     return;
@@ -2100,14 +2102,18 @@ class DesktopTest : public QObject {
                 visited = true;
                 buttons->button(save ? QDialogButtonBox::Save : QDialogButtonBox::Cancel)->click();
             });
+            handleDialog.start(0);
             openOptions();
             return visited;
         };
-        QVERIFY(visit(false, [options] { options->trigger(); }));
-        QCOMPARE(win.scope().paths().size(), 1);
-        QVERIFY(visit(true, [&] { QTest::keyClick(&win, Qt::Key_P, Qt::ControlModifier); }));
-        QTRY_COMPARE(table->model()->rowCount(), 2);
         auto *edit = win.findChild<QLineEdit *>("searchEdit");
+        win.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&win));
+        edit->setFocus();
+        QVERIFY(visit(false, [edit] { QTest::keyClick(edit, Qt::Key_P, Qt::ControlModifier); }));
+        QCOMPARE(win.scope().paths().size(), 1);
+        QVERIFY(visit(true, [options] { options->trigger(); }));
+        QTRY_COMPARE(table->model()->rowCount(), 2);
         edit->setText("report");
         QTRY_COMPARE(table->model()->rowCount(), 1);
         QTest::keyClick(edit, Qt::Key_Return);

@@ -19,7 +19,8 @@ jobs:
           mkdir "$RUNNER_TEMP/shots"
           sudo chown "$(docker run --rm --network none slothfind-ui id -u)" "$RUNNER_TEMP/shots"
           docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" --mount "type=bind,src=$RUNNER_TEMP/shots,dst=/shots" -i slothfind-ui bash -se <<'SCRIPT'
-          /source/tools/build-beta.sh v1.1.0
+          result=0
+          /source/tools/build-beta.sh v1.1.0 || result=1
           export XDG_RUNTIME_DIR=/home/builder/runtime
           export QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
           mkdir -m700 "$XDG_RUNTIME_DIR"
@@ -66,7 +67,7 @@ jobs:
             sleep .5
             xwd -silent -root -out "/shots/$mode.xwd"
             xwd -silent -id "$win" -out "/shots/${mode}app.xwd"
-            if [ "$mode" = native ]; then mx=143; my=24; else mx=292; my=17; fi
+            if [ "$mode" = native ]; then mx=163; my=24; else mx=292; my=17; fi
             xdotool mousemove --window "$win" "$mx" "$my" click 1 sleep .3 key Home Return
             check_options menu
             xdotool windowsize "$win" 488 420
@@ -78,11 +79,10 @@ jobs:
             wait "$pid"
           done
           unset SLOTHFIND_NATIVE_TITLEBAR
-          dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment
+          dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment optionsScopeAndPrivateHistory
           QT_SCALE_FACTOR=1.5 dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment
           SH
-          result=0
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash inspect.sh || result=1
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash -x inspect.sh || result=1
           (cd build && ctest -R 'desktop_workflow|resident_x11' --output-on-failure) || result=1
           for i in {1..5}; do
             QT_QPA_PLATFORM=offscreen SLOTHFIND_TEST_BUS=1 dbus-run-session -- build/slothfind-desktop-test residentSettingsAndClose workflow optionsScopeAndPrivateHistory -silent || result=1
