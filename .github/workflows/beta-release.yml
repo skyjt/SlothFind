@@ -1,13 +1,14 @@
-name: Beta release
+name: Release
 
 on:
   push:
     tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Leave blank for a test build. On main, enter an existing beta tag to retry a failed release."
+        description: "Leave blank for a test build. On main, enter an existing release tag to retry a failed release."
         required: false
         type: string
 
@@ -37,7 +38,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ inputs.release_tag || github.ref_type == 'tag' && github.ref_name || '' }}
         run: |
-          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
+          [[ -z "$RELEASE_TAG" || "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
           docker build --platform linux/amd64 -f packaging/release.Dockerfile \
             --build-arg RELEASE_TAG="$RELEASE_TAG" \
@@ -62,7 +63,7 @@ jobs:
         with:
           name: slothfind-amd64
           path: packages
-      - name: Verify the tag and publish the tested files as a pre-release
+      - name: Verify the tag and publish the tested files
         working-directory: packages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,7 +73,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$ ]]
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$ ]]
           # The publish job has no checkout. Resolve the tag on GitHub and verify
           # the exact commit tested by the unprivileged build.
           object=$(gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --jq .object.sha)
@@ -91,5 +92,12 @@ jobs:
             sha256sum -c "$file.sha256"
             assets+=("$file" "$file.sha256")
           done
-          gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag --prerelease --latest=false \
-            --title "SlothFind ${version%-beta.*} Beta ${version##*.} · 树懒查找" "${notes[@]}"
+          if [[ "$version" == *-beta.* ]]; then
+            channel=(--prerelease --latest=false)
+            title="SlothFind ${version%-beta.*} Beta ${version##*.} · 树懒查找"
+          else
+            channel=(--latest)
+            title="SlothFind $version · 树懒查找"
+          fi
+          gh release create "$RELEASE_TAG" "${assets[@]}" --verify-tag "${channel[@]}" \
+            --title "$title" "${notes[@]}"

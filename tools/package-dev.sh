@@ -8,7 +8,7 @@ build=$(realpath "$1")
 mkdir -p "$2"
 out=$(realpath "$2")
 tools_dir=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
-[ "$(dpkg --print-architecture)" = amd64 ] || { echo 'This beta package targets UOS 20 amd64.' >&2; exit 1; }
+[ "$(dpkg --print-architecture)" = amd64 ] || { echo 'This package requires amd64.' >&2; exit 1; }
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT HUP INT TERM
 pkg="$stage/pkg"
@@ -48,9 +48,9 @@ Priority: optional
 Architecture: amd64
 Maintainer: SlothFind project
 Depends: $deps, xdg-utils
-Description: SlothFind local file name search (beta)
+Description: SlothFind local file name search
  Native Qt 5 desktop application with live local directory indexing and
- command-line search. Built for UOS 20 amd64 compatibility evaluation.
+ command-line search.
 CONTROL
 chmod 0755 "$pkg/DEBIAN"
 if [ -n "$(find "$pkg" -perm /022 -print -quit)" ]; then

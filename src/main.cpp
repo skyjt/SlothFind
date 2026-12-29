@@ -34,7 +34,7 @@ int main(int argc, char **argv) {
     app.setDesktopFileName("slothfind");
     app.setApplicationVersion(SLOTHFIND_VERSION);
     QCommandLineParser p;
-    p.setApplicationDescription("SlothFind 树懒查找 · UOS 20 试用版");
+    p.setApplicationDescription("SlothFind 树懒查找 · 本地文件和文件夹搜索");
     p.addVersionOption();
     p.addHelpOption();
     p.addOption({{"r", "root"}, "本次查找的本地目录", "directory"});

@@ -1,0 +1,387 @@
+{
+  "version": "1.0.0",
+  "source": "4c6e63ed92666aaf63f0216ee23fc873b5fc106a41bdc2604e49a938ccabbc5b",
+  "run": 52414522608,
+  "seed": 42,
+  "entries": 1000000,
+  "first_scan_ms": 5615,
+  "find": {
+    "query": "季度报告",
+    "hits": 38833,
+    "ms": [
+      1122.931,
+      1121.55,
+      1153.059
+    ]
+  },
+  "pooled": [
+    {
+      "mode": "engine",
+      "category": "regular",
+      "n": 2976,
+      "p50_us": 1371,
+      "p95_us": 3100,
+      "p99_us": 4023,
+      "max_us": 8093
+    },
+    {
+      "mode": "engine",
+      "category": "all",
+      "n": 3000,
+      "p50_us": 1383,
+      "p95_us": 3150,
+      "p99_us": 5925,
+      "max_us": 13096
+    },
+    {
+      "mode": "desktop",
+      "category": "regular",
+      "n": 2976,
+      "p50_us": 4055,
+      "p95_us": 6780,
+      "p99_us": 9051,
+      "max_us": 14363
+    },
+    {
+      "mode": "desktop",
+      "category": "all",
+      "n": 3000,
+      "p50_us": 4076,
+      "p95_us": 6907,
+      "p99_us": 9485,
+      "max_us": 21947
+    }
+  ],
+  "examples": [
+    {
+      "mode": "engine",
+      "query": "季度报告",
+      "hits": 38833,
+      "us": [
+        806,
+        841,
+        785
+      ],
+      "median_us": 806
+    },
+    {
+      "mode": "engine",
+      "query": "独有验收",
+      "hits": 1,
+      "us": [
+        1928,
+        1745,
+        1705
+      ],
+      "median_us": 1745
+    },
+    {
+      "mode": "engine",
+      "query": "报告",
+      "hits": 116704,
+      "us": [
+        1456,
+        1442,
+        1464
+      ],
+      "median_us": 1456
+    },
+    {
+      "mode": "engine",
+      "query": "报",
+      "hits": 194878,
+      "us": [
+        4188,
+        4319,
+        4074
+      ],
+      "median_us": 4188
+    },
+    {
+      "mode": "desktop",
+      "query": "季度报告",
+      "hits": 38833,
+      "us": [
+        3715,
+        4001,
+        3646
+      ],
+      "median_us": 3715
+    },
+    {
+      "mode": "desktop",
+      "query": "独有验收",
+      "hits": 1,
+      "us": [
+        4506,
+        3370,
+        3690
+      ],
+      "median_us": 3690
+    },
+    {
+      "mode": "desktop",
+      "query": "报告",
+      "hits": 116704,
+      "us": [
+        5044,
+        4713,
+        4905
+      ],
+      "median_us": 4905
+    },
+    {
+      "mode": "desktop",
+      "query": "报",
+      "hits": 194878,
+      "us": [
+        8242,
+        8217,
+        8269
+      ],
+      "median_us": 8242
+    }
+  ],
+  "rounds": [
+    {
+      "mode": "engine",
+      "round": 1,
+      "category": "regular",
+      "n": 992,
+      "p50_us": 1379,
+      "p95_us": 3131,
+      "p99_us": 4064,
+      "max_us": 8093
+    },
+    {
+      "mode": "engine",
+      "round": 1,
+      "category": "single",
+      "n": 8,
+      "p50_us": 4188,
+      "p95_us": 13096,
+      "p99_us": 13096,
+      "max_us": 13096
+    },
+    {
+      "mode": "engine",
+      "round": 1,
+      "category": "no_hits",
+      "n": 70,
+      "p50_us": 75,
+      "p95_us": 259,
+      "p99_us": 2549,
+      "max_us": 2549
+    },
+    {
+      "mode": "engine",
+      "round": 1,
+      "category": "over_ten_percent",
+      "n": 15,
+      "p50_us": 5985,
+      "p95_us": 13096,
+      "p99_us": 13096,
+      "max_us": 13096
+    },
+    {
+      "mode": "engine",
+      "round": 2,
+      "category": "regular",
+      "n": 992,
+      "p50_us": 1383,
+      "p95_us": 3127,
+      "p99_us": 4753,
+      "max_us": 6167
+    },
+    {
+      "mode": "engine",
+      "round": 2,
+      "category": "single",
+      "n": 8,
+      "p50_us": 4319,
+      "p95_us": 13089,
+      "p99_us": 13089,
+      "max_us": 13089
+    },
+    {
+      "mode": "engine",
+      "round": 2,
+      "category": "no_hits",
+      "n": 70,
+      "p50_us": 61,
+      "p95_us": 256,
+      "p99_us": 2917,
+      "max_us": 2917
+    },
+    {
+      "mode": "engine",
+      "round": 2,
+      "category": "over_ten_percent",
+      "n": 15,
+      "p50_us": 6027,
+      "p95_us": 13089,
+      "p99_us": 13089,
+      "max_us": 13089
+    },
+    {
+      "mode": "engine",
+      "round": 3,
+      "category": "regular",
+      "n": 992,
+      "p50_us": 1359,
+      "p95_us": 3043,
+      "p99_us": 3501,
+      "max_us": 6663
+    },
+    {
+      "mode": "engine",
+      "round": 3,
+      "category": "single",
+      "n": 8,
+      "p50_us": 4074,
+      "p95_us": 12961,
+      "p99_us": 12961,
+      "max_us": 12961
+    },
+    {
+      "mode": "engine",
+      "round": 3,
+      "category": "no_hits",
+      "n": 70,
+      "p50_us": 60,
+      "p95_us": 251,
+      "p99_us": 2455,
+      "max_us": 2455
+    },
+    {
+      "mode": "engine",
+      "round": 3,
+      "category": "over_ten_percent",
+      "n": 15,
+      "p50_us": 5950,
+      "p95_us": 12961,
+      "p99_us": 12961,
+      "max_us": 12961
+    },
+    {
+      "mode": "desktop",
+      "round": 1,
+      "category": "regular",
+      "n": 992,
+      "p50_us": 4018,
+      "p95_us": 6698,
+      "p99_us": 8214,
+      "max_us": 11119
+    },
+    {
+      "mode": "desktop",
+      "round": 1,
+      "category": "single",
+      "n": 8,
+      "p50_us": 8840,
+      "p95_us": 21732,
+      "p99_us": 21732,
+      "max_us": 21732
+    },
+    {
+      "mode": "desktop",
+      "round": 1,
+      "category": "no_hits",
+      "n": 70,
+      "p50_us": 1287,
+      "p95_us": 1636,
+      "p99_us": 4201,
+      "max_us": 4201
+    },
+    {
+      "mode": "desktop",
+      "round": 1,
+      "category": "over_ten_percent",
+      "n": 15,
+      "p50_us": 9440,
+      "p95_us": 21732,
+      "p99_us": 21732,
+      "max_us": 21732
+    },
+    {
+      "mode": "desktop",
+      "round": 2,
+      "category": "regular",
+      "n": 992,
+      "p50_us": 3995,
+      "p95_us": 6743,
+      "p99_us": 8366,
+      "max_us": 11665
+    },
+    {
+      "mode": "desktop",
+      "round": 2,
+      "category": "single",
+      "n": 8,
+      "p50_us": 8217,
+      "p95_us": 21947,
+      "p99_us": 21947,
+      "max_us": 21947
+    },
+    {
+      "mode": "desktop",
+      "round": 2,
+      "category": "no_hits",
+      "n": 70,
+      "p50_us": 1307,
+      "p95_us": 1760,
+      "p99_us": 4561,
+      "max_us": 4561
+    },
+    {
+      "mode": "desktop",
+      "round": 2,
+      "category": "over_ten_percent",
+      "n": 15,
+      "p50_us": 11104,
+      "p95_us": 21947,
+      "p99_us": 21947,
+      "max_us": 21947
+    },
+    {
+      "mode": "desktop",
+      "round": 3,
+      "category": "regular",
+      "n": 992,
+      "p50_us": 4102,
+      "p95_us": 7051,
+      "p99_us": 9328,
+      "max_us": 14363
+    },
+    {
+      "mode": "desktop",
+      "round": 3,
+      "category": "single",
+      "n": 8,
+      "p50_us": 8626,
+      "p95_us": 21883,
+      "p99_us": 21883,
+      "max_us": 21883
+    },
+    {
+      "mode": "desktop",
+      "round": 3,
+      "category": "no_hits",
+      "n": 70,
+      "p50_us": 1320,
+      "p95_us": 1700,
+      "p99_us": 4112,
+      "max_us": 4112
+    },
+    {
+      "mode": "desktop",
+      "round": 3,
+      "category": "over_ten_percent",
+      "n": 15,
+      "p50_us": 11252,
+      "p95_us": 21883,
+      "p99_us": 21883,
+      "max_us": 21883
+    }
+  ]
+}

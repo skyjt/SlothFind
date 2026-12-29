@@ -6,7 +6,7 @@ src=$(cd "$(dirname "$0")/.." && pwd)
 cmake -S "$src" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
 deb_version=$(cat build/slothfind-deb-version)
 version=$(printf '%s' "$deb_version" | sed 's/~beta/-beta./')
-if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-beta\.[1-9][0-9]*$' ||
+if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[1-9][0-9]*)?$' ||
     [ "${1:-v$version}" != "v$version" ]; then
     echo "Expected tag v$version for this build, got ${1:-none}" >&2
     exit 1
