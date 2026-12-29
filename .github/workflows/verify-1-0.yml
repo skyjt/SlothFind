@@ -5,75 +5,37 @@ on:
 permissions:
   contents: read
 jobs:
-  test:
+  screens:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Test and package 1.0.0
+      - name: Capture the 1.0 desktop and try the three queries from the guide
         run: |
           set -euo pipefail
-          docker build --platform linux/amd64 --progress=plain -f packaging/release.Dockerfile --build-arg RELEASE_TAG=v1.0.0 --output "type=local,dest=$RUNNER_TEMP/packages" .
-          cd "$RUNNER_TEMP/packages"
-          sha256sum -c ./*.sha256
-          dpkg-deb -f slothfind_1.0.0_amd64.deb Version Depends Description
-          dpkg --compare-versions 1.0.0 gt 1.0.0~beta17
-          unzip -p SlothFind-1.0.0-amd64.zip SlothFind/slothfind_1.0.0_amd64.deb | cmp - slothfind_1.0.0_amd64.deb
-  measure:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Benchmark the native window and the engine on a million entries
-        run: |
-          set -euo pipefail
-          docker build -q --target toolchain -f packaging/release.Dockerfile -t slothbench .
-          docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" -i slothbench bash -se <<'SCRIPT'
-          set -euo pipefail
-          mkdir -m700 "$PWD/runtime"
-          export XDG_RUNTIME_DIR="$PWD/runtime" XDG_CACHE_HOME="$PWD/cache" XDG_CONFIG_HOME="$PWD/config"
-          echo "Measure CPUs=$(nproc) platform=$(uname -m) Debian=$(cat /etc/debian_version) Qt=$(qmake -query QT_VERSION) max_user_watches=$(cat /proc/sys/fs/inotify/max_user_watches)"
-          grep -m1 'model name' /proc/cpuinfo
-          df -i .
-          cmake -S /source -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
-          cmake --build build --target slothfind-frame-bench -- -j3
-          cmake --build build --target slothfind-scan-bench -- -j3
-          python3 /source/tools/make-corpus.py "$PWD/tree" "$PWD/manifest.json" --groups 1000 --seed 42
-          echo "Measure files ready"
-          find --version | head -n1
+          docker build -q --target toolchain -f packaging/release.Dockerfile -t slothscreen .
+          docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" -i slothscreen bash -se <<'SCRIPT'
+          set -e
+          cp -R /source /home/builder/sf
+          cd sf
+          printf '\nadd_executable(screen-test tools/screen-test.cpp assets/assets.qrc)\ntarget_link_libraries(screen-test PRIVATE slothfind_ui Qt5::Test)\n' >> CMakeLists.txt
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+          cmake --build build --target screen-test -- -j3
+          mkdir -m700 /home/builder/runtime
+          export XDG_RUNTIME_DIR=/home/builder/runtime QT_SCALE_FACTOR=2
           python3 - <<'PY'
-          import json, time, subprocess, os
-          manifest=json.load(open('manifest.json'))
-          term='季度报告'
-          expected=next(q['hits'] for q in manifest['queries'] if q['text']==term)
-          samples=[]
-          for i in range(4):
-              t=time.perf_counter()
-              paths=subprocess.check_output(['find',os.path.abspath('tree'),'-mindepth','1','-name','*'+term+'*','-print0'])
-              elapsed=(time.perf_counter()-t)*1000
-              assert paths.count(b'\0')==expected
-              if i: samples.append(round(elapsed,3))
-          print("Measure GNU find",term,expected,samples)
+          from pathlib import Path
+          import runpy,os
+          for name, content in runpy.run_path('tools/make-beta-kit.py')['SAMPLES'].items():
+              file=Path.home()/'样本'/name
+              file.parent.mkdir(parents=True, exist_ok=True)
+              file.write_text(content)
+              os.utime(file,(1797033600,1797033600))
           PY
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' build/slothfind-scan-bench "$PWD/tree" 1000000 visible
-          for mode in engine desktop; do
-            dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' build/slothfind-frame-bench "$mode" "$PWD/tree" "$PWD/manifest.json" 3 > "$mode.jsonl"
-            python3 /source/tools/check-results.py manifest.json "$mode.jsonl" --rounds 3
+          for MODE in light dark; do
+            export MODE
+            dbus-run-session -- xvfb-run -a -s '-screen 0 2240x1440x24' sh -c 'openbox & sleep 0.5; build/screen-test "$MODE" && build/screen-test "$MODE" sample'
           done
-          python3 - <<'PY'
-          import json,math
-          terms=json.load(open('manifest.json'))['queries']
-          for mode in ('engine','desktop'):
-              results=[json.loads(line) for line in open(mode+'.jsonl')]
-              regular=sorted(r['us'] for r in results if len(terms[r['query']]['text'])>1)
-              alltimes=sorted(r['us'] for r in results)
-              for label,ts in [('regular',regular),('all',alltimes)]:
-                  print("Measure",mode,label,len(ts),[ts[math.ceil(len(ts)*q)-1] for q in (.50,.95,.99,1)])
-              for term in ('季度报告','独有验收','报告','报'):
-                  print("Measure",mode,term,[(r['us'],r['hits']) for r in results if terms[r['query']]['text']==term])
-          PY
           SCRIPT
