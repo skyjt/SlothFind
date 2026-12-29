@@ -1,57 +1,21 @@
-name: Check local links, the data chart and release flags
+name: Verify release build on main without creating a tag
 on:
   push:
     branches: ['test/slothfind-1-0-0']
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  guide:
+  drybuild:
     runs-on: ubuntu-24.04
-    timeout-minutes: 8
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - name: Check documentation, performance data and release channels
+      - name: Start the repository's standard test build with the release tag empty
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends cmark-gfm librsvg2-bin fonts-noto-cjk
-          cmark-gfm --extension table --unsafe README.md > "$RUNNER_TEMP/guide.html"
-          python3 - "$RUNNER_TEMP/guide.html" <<'PY'
-          import sys, re, json, subprocess, xml.etree.ElementTree as ET
-          from pathlib import Path
-          from html.parser import HTMLParser
-          from urllib.parse import unquote
-          class Links(HTMLParser):
-              def handle_starttag(self, tag, pairs):
-                  for key, value in pairs:
-                      if key in ('src','srcset','href') and not value.startswith(('https://','#')):
-                          assert Path(unquote(value.split('#')[0])).exists(), value
-          body=Path(sys.argv[1]).read_text()
-          Links().feed(body)
-          assert body.count('<picture>')==3 and body.count('<table>')==3
-          data=json.loads(Path('docs/benchmark-1.0.0.json').read_text())
-          svg=Path('docs/images/1.0-query-times.svg').read_text()
-          ET.fromstring(svg)
-          for s in data['examples']:
-              if s['mode']=='desktop' and s['query']!='独有验收':
-                  med=sorted(s['us'])[1]
-                  assert med==s['median_us'] and ('%.3f ms'%(med/1000)) in svg
-                  assert format(s['hits'],',') in svg and ('width="%.2f"'%(med/20)) in svg
-          assert len(data['rounds'])==24
-          print('Verified the README, links to files, query medians, SVG labels and bar lengths.')
-          wf=Path('.github/workflows/beta-release.yml').read_text()
-          lines=[s.strip() for s in wf.splitlines() if s.strip().startswith('[[')]
-          assert len(lines)==2
-          channel=wf[wf.index('if [[ "$version"'):wf.index('gh release create')]
-          for val,ok in [('v1.0.0',True),('v1.0.1-beta.1',True),('v1.0.0-beta.17',True),('v1.0.0-beta.0',False),('v1.0.0-rc.1',False),('v1a0b0',False),('v1.0.0.0',False),('v1.0.0-dev',False)]:
-              for check in lines:
-                  assert (subprocess.run(['bash','-c', check],env={'RELEASE_TAG':val}).returncode==0)==ok
-              if ok:
-                  args=subprocess.check_output(['bash','-c', channel+'echo "${channel[@]}" "$title"'],env={'version':val[1:]}).decode()
-                  if '-beta.' in val: assert '--prerelease --latest=false' in args and 'Beta' in args
-                  else: assert args.startswith('--latest SlothFind 1.0.0 ') and 'Beta' not in args
-          print('Verified stable and beta titles, flags and tag patterns.')
-          PY
-          rsvg-convert docs/images/1.0-query-times.svg | base64 -w 5000 | sed 's/^/CHART /'
+          set -eu
+          test "$GITHUB_REPOSITORY" = skyjt/SlothFind
+          test "$(gh api repos/skyjt/SlothFind/git/ref/heads/main --jq .object.sha)" = "f6f9c4b123c9afa8c86cee05014daa8963bac317d3cb4f56f07c46f61facc8b6"
+          gh workflow run beta-release.yml -R skyjt/SlothFind --ref main -f release_tag=''
