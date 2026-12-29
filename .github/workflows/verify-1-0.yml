@@ -1,62 +1,112 @@
-name: Start the verified 1.0.0 release
+name: Verify the published SlothFind 1.0.0 files
 on:
   push:
     branches: ['test/slothfind-1-0-0']
-permissions: {}
+permissions:
+  contents: read
 jobs:
-  tag:
+  verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    permissions:
-      contents: write
+    timeout-minutes: 14
     steps:
-      - name: Annotate only the checked main commit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 'f8e35153830b4fb9bbdddecbb25bc892450a87a387612e79416effcf00551545'
+      - name: Set up the reference toolchain and X11
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends qtbase5-dev libglib2.0-dev libsqlite3-dev libxcb-keysyms1-dev xvfb xauth x11-utils xdotool openbox dbus fonts-noto-cjk
+          docker build --platform linux/amd64 --target toolchain -t slothfind-ui-test-toolchain -f packaging/release.Dockerfile .
+      - name: Fetch the official release and verify the tag, hashes and kits
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES: |
-            **树懒查找首个正式版 1.0.0**
-            
-            在 Linux 桌面按文件名找文件。输入几个关键词，核对父目录，按 **Ctrl+Enter** 回到原目录，或直接把文件拖到网页。索引保存在本机，查询历史默认关闭。
-            
-            [下载 amd64 安装包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb.sha256) · [下载含样本和指南的完整包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip)
-            
-            ### 日常查找
-            
-            - 扫描主目录时优先读取桌面、文档和下载。边扫描边搜索，先显示核对过的结果。窗口底部可以查看进度和监听状态。
-            - 用 `季度 报告 !草稿` 排除草稿，或用 `path:财务部 报告` 找指定部门的那一份。支持文件类型、日期和路径筛选。
-            - 选中行只改颜色，拖动表头可以换列顺序。普通拖动只带鼠标按下的那一项，按住 **Ctrl** 可以拖出已选的多个文件。
-            - 可以手动输入目录，按目录控制隐藏项，逐项恢复默认排除。另一块硬盘需要单独添加实际路径。
-            
-            ### 速度和验证范围
-            
-            在 Debian 10 amd64、Qt 5.11 的参考环境，用 95 万个文件和 5 万个目录做了 3,000 次查询。索引就绪后，输入到正确首屏的中位数为 **4.08 毫秒**，95% 在 **6.91 毫秒**内完成。首次扫描到实时监听另计，保留系统文件缓存的一次实测为 5.615 秒。[查看测量方法和数据](https://github.com/skyjt/SlothFind/blob/v1.0.0/docs/PERFORMANCE.md)
-            
-            8 组自动化测试通过，另在断网容器内复测了从 Beta 17 升级、查询、权限恢复和回退。目标统信 UOS 20 的 DDE 桌面与机械硬盘仍待实机验证。完整包使用系统的 Qt 5 等运行库。
-            
-            ### 从 Beta 版升级
-            
-            先按 **Ctrl+Q** 完全退出旧版，核对安装包的 SHA-256 再安装。无需手动删除索引。启动后在「帮助 → 关于」确认版本号为 `1.0.0`。
-            
-            [使用指南](https://github.com/skyjt/SlothFind/blob/v1.0.0/docs/QUICKSTART.md) · [实机测试](https://github.com/skyjt/SlothFind/blob/v1.0.0/docs/BETA-TESTS.md) · [回退到 Beta 17](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17)
+          GH_REPO: skyjt/SlothFind
+          TAG: v1.0.0
+          SOURCE_SHA: 'f8e35153830b4fb9bbdddecbb25bc892450a87a387612e79416effcf00551545'
         run: |
           set -euo pipefail
-          api=repos/skyjt/SlothFind
-          tag=v1.0.0
-          source=f8e35153830b4fb9bbdddecbb25bc892450a87a387612e79416effcf00551545
-          test "$GITHUB_REPOSITORY" = skyjt/SlothFind
-          test "$(gh api "$api/git/ref/heads/main" --jq .object.sha)" = "$source"
-          object=$(gh api --method POST "$api/git/tags" -f tag="$tag" -f type=commit -f object="$source" -f message="$RELEASE_NOTES" --jq .sha)
-          gh api --method POST "$api/git/refs" -f ref="refs/tags/$tag" -f sha="$object" --jq .ref
-          test "$(gh api "$api/git/ref/tags/$tag" --jq .object.sha)" = "$object"
-          test "$(gh api "$api/git/tags/$object" --jq .object.sha)" = "$source"
-  dispatch:
-    needs: tag
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    permissions:
-      actions: write
-    steps:
-      - name: Start the repository's release workflow on main for this existing tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run beta-release.yml -R skyjt/SlothFind --ref main -f release_tag=v1.0.0
+          for attempt in $(seq 1 40); do
+            if gh release view "$TAG" --json isDraft,isPrerelease,tagName,assets,body > release.json 2>/dev/null && jq -e '(.assets|length == 6) and .isDraft == false' release.json; then
+              break
+            fi
+            sleep 10
+          done
+          jq -e --arg t "$TAG" '(.isDraft == false) and (.isPrerelease == false) and .tagName == $t and (.assets|length == 6)' release.json
+          test "$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)" = "$TAG"
+          tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/$TAG" --jq .object.sha)
+          gh api "repos/$GH_REPO/git/tags/$tag_sha" > tag.json
+          jq -e --arg sha "$SOURCE_SHA" '.object.type == "commit" and .object.sha == $sha' tag.json
+          gh release download "$TAG" --dir packages
+          gh release download v1.0.0-beta.17 --dir previous --pattern 'slothfind_*.deb*'
+          (cd previous && sha256sum -c ./*.sha256)
+          cd packages
+          test "$(find . -type f | wc -l)" = 6
+          sha256sum -c ./*.sha256
+          cat ./*.sha256
+          deb=slothfind_1.0.0_amd64.deb
+          test "$(dpkg-deb -f "$deb" Architecture)" = amd64
+          test "$(dpkg-deb -f "$deb" Version)" = '1.0.0'
+          python3 - <<'PY'
+          from pathlib import Path
+          import csv, io, json, zipfile
+          release = json.loads(Path('../release.json').read_text())
+          assert release['body'].strip() == json.loads(Path('../tag.json').read_text())['message'].strip()
+          prefix = 'SlothFind/'
+          installer = Path('slothfind_1.0.0_amd64.deb')
+          for kind in ('amd64', 'tests'):
+              with zipfile.ZipFile('SlothFind-1.0.0-' + kind + '.zip') as kit:
+                  assert kit.testzip() is None
+                  rows = list(csv.reader(io.StringIO(kit.read(prefix+'测试记录.csv').decode('utf-8-sig'))))
+                  assert len(rows) == 23 and all(row[2]=='1.0.0' for row in rows[1:])
+                  for item in ('使用指南.md', '实机测试.md'):
+                      assert '1.0.0' in kit.read(prefix+item).decode()
+                  if kind=='amd64':
+                      assert kit.read(prefix+installer.name)==installer.read_bytes()
+                      assert kit.read(prefix+installer.name+'.sha256')==Path(str(installer)+'.sha256').read_bytes()
+                      kit.extractall('kit')
+                  else:
+                      assert not any(name.endswith('.deb') for name in kit.namelist())
+          print("Verified 6 assets, release notes, installer, both kits, guides and 22 test records.")
+          PY
+      - name: Check an offline upgrade and rollback on Debian 10
+        run: |
+          set -euo pipefail
+          docker run --rm --network=none --user 0:0 --mount "type=bind,source=$PWD/packages,target=/packages,readonly" --mount "type=bind,source=$PWD/previous,target=/previous,readonly" -i slothfind-ui-test-toolchain bash -se <<'CHECK'
+          set -euo pipefail
+          cd /home/builder
+          dpkg -i /previous/slothfind*.deb
+          runuser -u builder -- bash -ec 'mkdir -p samples/one samples/two && touch samples/{one,two}/test.txt; slothfind-cli --root "$PWD/samples" test | sort > before; test "$(wc -l <before)" = 2; chmod 000 samples/two'
+          dpkg -i /packages/slothfind*.deb
+          test "$(dpkg-query -W -f='${Version}' slothfind)" = '1.0.0'
+          runuser -u builder -- bash -ec 'test "$(slothfind-cli --root "$PWD/samples" test)" = "$PWD/samples/one/test.txt"; chmod 0700 samples/two; slothfind-cli --root "$PWD/samples" test | sort > after; cmp before after'
+          dpkg -i /previous/slothfind*.deb
+          test "$(dpkg-query -W -f='${Version}' slothfind)" = '1.0.0~beta17'
+          runuser -u builder -- bash -ec 'slothfind-cli --root "$PWD/samples" test | sort > rollback; cmp before rollback'
+          echo "Debian 10 offline upgrade, permission recovery and rollback passed"
+          CHECK
+      - name: Recheck sample searches and Chrome with the published DEB
+        run: |
+          set -euo pipefail
+          cd packages
+          deb=slothfind_1.0.0_amd64.deb
+          dpkg-deb -x "$deb" unpacked
+          grep -Fx 'Icon=slothfind' unpacked/usr/share/applications/slothfind.desktop
+          for size in 16 20 24 32 48 128; do
+            icon="slothfind-$size.png"
+            if [ "$size" = 128 ]; then icon=slothfind.png; fi
+            cmp "../assets/$icon" "unpacked/usr/share/icons/hicolor/${size}x${size}/apps/slothfind.png"
+          done
+          echo 'Verified all six icons in the downloaded DEB against the tagged files.'
+          test "$(unpacked/usr/bin/slothfind-cli --version)" = 'slothfind-cli 1.0.0'
+          test "$(QT_QPA_PLATFORM=offscreen unpacked/usr/bin/slothfind --version)" = 'slothfind 1.0.0'
+          test "$(unpacked/usr/bin/slothfind-cli --root "$PWD/kit/SlothFind/样本" 报告 | wc -l)" = 4
+          test "$(unpacked/usr/bin/slothfind-cli --root "$PWD/kit/SlothFind/样本" '季度 报告 !草稿' | wc -l)" = 2
+          test "$(unpacked/usr/bin/slothfind-cli --root "$PWD/kit/SlothFind/样本" '季度 报告' | wc -l)" = 3
+          test "$(unpacked/usr/bin/slothfind-cli --root "$PWD/kit/SlothFind/样本" 'path:财务部 报告')" = "$PWD/kit/SlothFind/样本/财务部/第三季度/季度报告.txt"
+          grep -Fq CW-031 "$PWD/kit/SlothFind/样本/财务部/第三季度/季度报告.txt"
+          if QT_QPA_PLATFORM=offscreen unpacked/usr/bin/slothfind --help | grep -q '试用版'; then exit 1; fi
+          echo 'Verified the published GUI and CLI and sample searches.'
+          
+          google-chrome --version
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1920x1080x24' python3 ../tests/drop_web_x11.py "$PWD/unpacked/usr/bin/slothfind" google-chrome
