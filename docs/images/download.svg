@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="174" height="42" viewBox="0 0 174 42" role="img" aria-label="下载 1.0.0 DEB">
+  <rect width="174" height="42" rx="9" fill="#115acf"/>
+  <g fill="none" stroke="white" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 11v13m-5-5 5 5 5-5M15 24v3q0 3 3 3h12q3 0 3-3v-3"/>
+  </g>
+  <g fill="#fff" font-family="system-ui, 'Noto Sans CJK SC', sans-serif" font-size="15">
+    <text x="44" y="26" font-weight="600">下载 1.0.0</text>
+    <path stroke="#ffffff" opacity=".38" d="M121 12v18"/>
+    <text x="133" y="26" font-weight="500">.deb</text>
+  </g>
+</svg>

@@ -1,123 +1,78 @@
-<div align="center">
+<p align="center">
+  <img src="docs/images/slothfind-header.svg" width="960" alt="SlothFind · 树懒查找，Linux 文件搜索">
+</p>
 
-<img src="assets/slothfind.png" width="84" height="84" alt="从蓝色文件夹里探出头的树懒">
+<p align="center">
+  <a href="https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb"><img align="middle" src="docs/images/download.svg" width="174" alt="下载 1.0.0 正式版（amd64 .deb）"></a>　 <a href="https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip">完整包</a>　·　<a href="docs/QUICKSTART.md">使用指南</a>　·　<a href="https://github.com/skyjt/SlothFind/releases/tag/v1.0.0">发布记录</a>
+</p>
 
-# SlothFind · 树懒查找
-
-**Linux 桌面上的本地文件搜索工具。记得名字里的几个字，就能找到文件在哪。**
-
-[下载 1.0.0 正式版（amd64）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb)　·　[下载含样本的完整包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip)　·　[版本说明与校验文件](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0)
-
-</div>
+树懒查找是个用 Qt 5 写的 Linux 文件名搜索工具。用过 [Everything](https://www.voidtools.com/) 的话，操作应该很熟悉。打几个字，按 <kbd>Enter</kbd> 打开文件，按 <kbd>Ctrl</kbd> + <kbd>Enter</kbd> 打开它所在的文件夹。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/1.0-main-dark.png">
-  <img src="docs/images/1.0-main.png" width="960" alt="输入报告，14 项结果按名称排列。两份季度报告分属研发部和财务部，选中的是财务部那份。">
+  <img src="docs/images/1.0-main.png" width="960" alt="搜索「报告」，两份同名的季度报告分属研发部和财务部。已选中财务部的文件。">
 </picture>
 
-“把财务部上次那份季度报告发我一下。”
+第一次扫主目录时，树懒会先翻桌面、文档和下载。**要找的文件一出现，就可以拖走了。** 剩下的目录，它接着扫。
 
-你打出「报告」，看见两份同名的 `季度报告.txt`。顺着「父目录」一列看过去，一份在研发部，一份在财务部。选中财务部那行，按 **Ctrl+Enter** 就能回到原目录，连同旁边的附件一起找到。
+普通拖动只带走鼠标下的那一项。哪怕刚才全选过，往网页上拖的也只有这一个。要传好几份，按住 <kbd>Ctrl</kbd> 再拖。
 
-如果网页正等你上传，直接把那一行拖过去。**普通拖动只带鼠标按下的那一项**，哪怕屏幕外还有选中的行。确实要发一组文件时，先看左下角的已选数量，再按住 **Ctrl** 从选中行拖出。
+## 搜索框里能写什么
 
-## 在 100 万项里搜一次要多久
+`报告 pdf` 会搜到「PDF 转换报告.docx」。如果只想找 PDF 文件，写 `报告 ext:pdf`。
 
-**索引就绪后，95% 的查询在 6.91 毫秒内画出了正确的第一屏。** 我们用 95 万个文件和 5 万个目录，在 Debian 10、4 个逻辑处理器、Qt 5.11 虚拟桌面上对 1.0.0 测了 3,000 次。中位数为 4.08 毫秒，最慢一次为 21.95 毫秒。
-
-把关键词写得更具体，有时反而更快。这批样本里，「报」能匹配近 20 万项。补全为「季度报告」，结果缩到约 3.9 万项，首屏也更早出现。
-
-![三次取中位数。季度报告命中 38,833 项，用时 3.715 毫秒。报告命中 116,704 项，用时 4.905 毫秒。报命中 194,878 项，用时 8.242 毫秒。](docs/images/1.0-query-times.svg)
-
-**第一次打开要另算。** 这次从空索引到「实时监听」用了 5.615 秒。系统文件缓存已经预热，机械硬盘冷启动可能慢得多。扫描主目录时，桌面、文档和下载等常用目录优先。可以马上打字，已经核对过的结果会先出现。
-
-在同一棵目录树中查「季度报告」，GNU `find` 逐目录遍历并输出全部路径，中位数为 **1.123 秒**。树懒查找复用已有索引并画出第一屏，中位数为 **3.715 毫秒**。两边都找到 38,833 项。只查一次时，`find` 省去了建库的等待。接下来反复换词筛选，常驻索引的优势才显现出来。
-
-[查看逐轮数据、计时边界和复测方法](docs/PERFORMANCE.md)
-
-## 和其他搜索工具怎么选
-
-| 你平时怎么找文件 | 选择建议 |
+| 输入 | 查找 |
 | --- | --- |
-| 已经习惯 Windows 上的 [Everything](https://www.voidtools.com/) | 在 Linux 上想继续用「输入即筛选、按列排序、回车打开」这套操作，可以试试树懒查找。它在当前用户选定的本地目录中建立索引。 |
-| 在 Linux 上用 [FSearch](https://github.com/cboxdoerfer/fsearch/releases/tag/0.3) | FSearch 从 0.3 起也能实时监听，还能按目录安排重扫、用正则排除文件。树懒查找更照顾「开机就要找一份刚改过的文档」的场景，会先查常用位置，边核对边显示可用结果。 |
-| 常用 `find` 或 `locate` | 偶尔查一个目录、要把结果交给脚本，`find` 很方便。已有定期更新的文件名库时，`locate` 也很轻便。要连续改词、核对同名文件、直接复制或拖动，树懒查找把这些操作放在同一个窗口里。 |
+| `季度 报告 !草稿` | 名字里有「季度」和「报告」，去掉草稿 |
+| `path:财务部 报告` | 财务部目录里的报告 |
+| `dm:today ext:xlsx` | 今天改过的 Excel 表格 |
+| `"年度 报告"` | 连中间的空格也要匹配 |
 
-树懒查找的索引只保存在本机，查询历史默认关闭。搜索匹配文件名、路径和属性。要找的是某段正文时，请用支持全文检索的工具。
+按 <kbd>F1</kbd> 看更多写法。搜索只用文件名、路径和属性，不读正文。索引存在本机，默认不记搜索历史。
 
-## 用三次搜索，认出同名文件
+## 一百万项，搜一个「报」
 
-[完整包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip)里有一个「样本」目录。第一次启动时，取消勾选主目录，只添加解压后的「样本」。保持「全部类型」，等右下角显示「实时监听」，就可以复现这组结果。
+一个字能匹配近 20 万项。再打一个「告」，少了近 8 万项，首屏也快了 3 毫秒。
 
-| 输入 | 命中 | 发生了什么 |
-| --- | ---: | --- |
-| `季度 报告` | 3 项 | 两个词都得出现，顺序不限。研发部的草稿也在里面。 |
-| `季度 报告 !草稿` | 2 项 | 排除草稿。剩下两份文件同名，大小也一样。 |
-| `path:财务部 报告` | 1 项 | 用目录名缩小范围。按 **Enter** 打开，文件里的编号是 **CW-031**。 |
+![首屏耗时中位数。「报」命中 194,878 项，8.242 毫秒。「报告」命中 116,704 项，4.905 毫秒。「季度报告」命中 38,833 项，3.715 毫秒。](docs/images/1.0-query-times.svg)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/1.0-example-dark.png">
-  <img src="docs/images/1.0-example.png" width="960" alt="第二次搜索得到两份同为 20 字节的季度报告，父目录列显示研发部和财务部。">
-</picture>
+这次用 95 万个文件、5 万个目录，在 Debian 10 上跑了 3,000 次查询。索引就绪后，从提交关键词到画完第一屏，中位数是 **4.08 毫秒**，95% 在 **6.91 毫秒**内完成。
 
-还有个常用技巧。搜 `报告 pdf` 也可能找到「PDF 转换报告.docx」。只想看 PDF 文件，用 `报告 ext:pdf`。想找今天修改过的项目，用 `dm:today`。按 **F1** 可随时看例子。
-
-## 第一次安装与选择范围
-
-> [!NOTE]
-> 1.0.0 提供 **amd64 的 DEB 包**，使用系统 Qt 5。已在 Debian 10 参考环境验证。目标平台统信 UOS 20 的 DDE 桌面、兆芯处理器和机械硬盘仍待实机验证。
-
-1. 下载 [DEB](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb) 和[对应的 SHA-256 校验文件](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb.sha256)，放在同一个目录。升级前按 **Ctrl+Q** 完全退出旧版，无需手动清理索引。安装后可在[关于窗口](docs/images/1.0-about.png)确认版本号。
-2. 在该目录运行下面两条命令。确认第一条输出 `amd64`，第二条校验通过，再双击 DEB 安装。完整包包含同一份安装程序、指南和样本，系统运行库需另行满足。
-
-```sh
-dpkg --print-architecture
-sha256sum -c slothfind_1.0.0_amd64.deb.sha256
-```
-
-打开「SlothFind 树懒查找」，输入目录路径并按回车，或点击「浏览…」。开始查找后，可以直接输入关键词。
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/1.0-scope-dark.png">
-    <img src="docs/images/1.0-scope.png" width="540" alt="首次启动可输入目录路径，每个包含目录有独立的隐藏目录开关。">
-  </picture>
-</p>
-
-**资料在另一块硬盘上？** 扫描主目录时不会跟随软链接或跨过子挂载点。如果主目录下的「资料」指向 `/mnt/data`，还要单独把 `/mnt/data` 加进「包含目录」。
-
-**希望少收录一些文件？** 每个包含目录都能单独关闭隐藏目录。默认跳过 `~/.cache`、`.git`、`node_modules` 等七类目录。按 **Ctrl+P**，在「索引范围 → 默认排除」中可逐项恢复。无权访问的子目录会跳过。
-
-## 用起来顺手的几个操作
-
-| 想做什么 | 操作 |
-| --- | --- |
-| 唤起窗口 | X11 默认 **Win+空格**。与输入法冲突或使用 Wayland 时，可在系统快捷键里绑定 `slothfind --show`。 |
-| 看清长文件名 | **Shift+滚轮** 横向移动，悬停看完整路径。拖动表头换列顺序，拖动右边界调宽度。 |
-| 复制文件或路径 | **Ctrl+C** 复制文件，**Ctrl+Shift+C** 复制完整路径。 |
-| 查看全部或收起结果 | 选「全部类型」并清空输入框，列表就会留空。想看全部时点「查看全部」。 |
-| 留在后台 | **Ctrl+W** 隐藏窗口并保持监听。完全退出后再启动，会重新核对目录和权限。 |
-
-看到「部分覆盖」或「监听受限」时，点击右下角查看原因。修复后按 **F5** 重新校验。扫描过程中的「已找到」只统计当前可见结果。
-
-[使用指南](docs/QUICKSTART.md) · [实机测试](docs/BETA-TESTS.md) · [正式版验证记录](docs/1.0.0.md) · [回退到 Beta 17](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
+首次扫完这批文件用了 **5.615 秒**。测试机的文件系统缓存是热的，机械硬盘刚开机时可能慢得多。[查看测试环境和逐轮数据](docs/PERFORMANCE.md)
 
 <details>
-<summary>命令行、构建和项目约定</summary>
+<summary>和 find、locate、FSearch 相比呢？</summary>
 
-在解压后的 `SlothFind` 目录运行下面的命令，可以核对与上文相同的两份报告。命令行与窗口共用查询语法，单独运行 CLI 会读取指定目录，窗口的常驻索引测速不适用于这条命令。
+同一批文件，查「季度报告」都能找到 38,833 项。GNU `find` 走完目录并输出全部路径，中位数为 1.123 秒。树懒查找复用索引，3.715 毫秒就画出了第一屏。两边计时的终点不同。
+
+只查一次，`find` 省去了建库时间。用 `locate` 查刚保存的文件，得看数据库上次什么时候更新。树懒查找在后台监听变化，适合一边整理文件、一边改词查找。
+
+[FSearch 0.3](https://github.com/cboxdoerfer/fsearch/releases/tag/0.3) 也支持实时监听，还能给不同的盘安排不同的重扫周期。树懒查找优先扫常用目录，核对完一批就显示一批。上面的测试没有拿 FSearch 做速度对比。
+
+</details>
+
+## 安装
+
+[下载 amd64 安装包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb) · [SHA-256](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb.sha256) · [带样本的完整包](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip)
+
+安装包用系统的 Qt 5，已在 Debian 10 amd64 上验证。统信 UOS 20 的 DDE 桌面还没做实机验证。从旧版升级，先按 <kbd>Ctrl</kbd> + <kbd>Q</kbd> 完全退出，无需清理索引。
+
+首次启动可以直接输入目录。另一块硬盘挂在 `/mnt/data`，就把 `/mnt/data` 单独加进去。扫描主目录时会跳过软链接和子挂载点。
+
+<details>
+<summary>目录、快捷键和命令行</summary>
+
+- <kbd>Ctrl</kbd> + <kbd>P</kbd> 打开设置。每个目录都能单独决定是否收录隐藏目录。`~/.cache`、`.git` 等默认排除项可逐项恢复。[查看范围设置](docs/images/1.0-scope.png)
+- <kbd>Win</kbd> + <kbd>空格</kbd> 在 X11 下唤起窗口。Wayland 下可把系统快捷键绑定到 `slothfind --show`。
+- <kbd>Ctrl</kbd> + <kbd>C</kbd> 复制文件。多按一个 <kbd>Shift</kbd> 就复制路径。
+- <kbd>Shift</kbd> + 滚轮横向查看长文件名。表头可以拖动换序。
+
+在完整包的 `SlothFind` 目录中运行下面的命令，会得到[两份同名的报告](docs/images/1.0-example.png)。命令行和窗口共用查询语法，每次运行命令都会读取指定目录。
 
 ```sh
 slothfind-cli --root ./样本 '季度 报告 !草稿'
 ```
 
-[构建、发布与选型](docs/DEVELOPMENT.md) · [测速方法](docs/PERFORMANCE.md) · [产品规格与版本记录](docs/SlothFind-UOS20-产品与技术设计规格书.md) · [界面设计](design/DESIGN.md) · [开发约定](AGENTS.md)
-
-1. **结果和操作都要正确。** 验收同时核对完整命中集合、排序和用户实际操作的文件。同名替换后，旧选择立即失效。覆盖不全时，零结果显示“已收录范围内无匹配”。
-2. **优先复用已有索引。** 先测办公镜像已有的索引和成熟成品。能满足要求的层直接复用，记录可以省掉的模块及仍需在本项目验收的行为。每个受支持组合只维护一种主索引来源。
-3. **普通用户、本地、离线。** 默认只索引本地主目录的名称和必要属性。搜索词与完整路径留在本机，诊断用合成样本。安装沿用单位现有签名策略，运行沿用当前用户权限和监听配额。
-4. **分别计量查询和后台开销。** GUI 线程处理输入与绘制，索引由事件驱动。百万条上的引擎、正确首屏、增量延迟、内存和空闲 CPU 分项计量，任何一项都能单独暴露回归。
-5. **桌面操作以用户看到的结果验收。** 定位要在正确父目录选中目标，复制要在 DDE 实际粘贴出正确文件。覆盖范围、操作降级和失败原因在界面可见。
-6. **UOS 20 amd64 是首批发布的硬性门槛。** 按实际办公镜像构建号和桌面会话声明支持，保留同机样本与原始结果。新增依赖记录具体版本、许可、离线来源和退出办法。通过、失败、降级、未测分别如实填写。
-
 </details>
+
+[使用指南](docs/QUICKSTART.md) · [构建与开发](docs/DEVELOPMENT.md) · [验证记录](docs/1.0.0.md) · [回退到 Beta 17](https://github.com/skyjt/SlothFind/releases/tag/v1.0.0-beta.17) · [反馈问题](https://github.com/skyjt/SlothFind/issues)
