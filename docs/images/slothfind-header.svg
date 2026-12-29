@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 236" width="960" height="236" role="img" aria-labelledby="title desc">
+  <title id="title">SlothFind · 树懒查找</title>
+  <desc id="desc">Linux 文件搜索。一只歪着头的树懒从蓝色文件夹里探出来。</desc>
+  <style>
+    .sky {fill:#eaf3ff}
+    .ink {fill:#102849}
+    .blue {fill:#1264e0}
+    .copy {fill:#335880}
+    .back {fill:#d6e7ff}
+    .middle {fill:#b6d4ff}
+    @media (prefers-color-scheme: dark) {
+      .sky {fill:#122541}
+      .ink {fill:#f1f7ff}
+      .blue {fill:#75b3ff}
+      .copy {fill:#c5dcfc}
+      .back {fill:#1b385f}
+      .middle {fill:#21508c}
+    }
+  </style>
+  <defs>
+    <clipPath id="banner"><rect width="960" height="236" rx="20"/></clipPath>
+    <linearGradient id="front" x1=".15" y1=".15" x2=".95" y2=".4">
+      <stop stop-color="#078bff"/><stop offset="1" stop-color="#0750dc"/>
+    </linearGradient>
+    <linearGradient id="sheet" x1="0" y1="0" x2=".2" y2="1">
+      <stop stop-color="#ffda6a"/><stop offset="1" stop-color="#ffac1a"/>
+    </linearGradient>
+    <linearGradient id="fur" x1="34%" y1="0%" x2="65%" y2="95%">
+      <stop stop-color="#edaa63"/>
+      <stop offset=".09" stop-color="#dc8b4e"/>
+      <stop offset="1" stop-color="#ae4c26"/>
+    </linearGradient>
+    <linearGradient id="face" x1="20%" y1="5%" x2="60%" y2="100%">
+      <stop stop-color="#fff2de"/>
+      <stop offset=".7" stop-color="#ffe4c5"/>
+      <stop offset="1" stop-color="#ffd29f"/>
+    </linearGradient>
+    <linearGradient id="mask" x1="33%" y1="0%" x2="69%" y2="100%">
+      <stop stop-color="#ad592e"/>
+      <stop offset="1" stop-color="#934525"/>
+    </linearGradient>
+    <linearGradient id="paw" x1="50%" y1="0%" x2="60%" y2="100%">
+      <stop stop-color="#7f381d"/>
+      <stop offset="1" stop-color="#54241c"/>
+    </linearGradient>
+    <g id="claw">
+      <path fill="url(#paw)" d="M75 490c-2-41 28-71 73-73 40-2 70 15 74 43 5 38-39 58-81 48q-21-5-39-24Z"/>
+      <path fill="#ffe3ba" d="M139 465c12-3 31 26 25 43q-3 5-6-1c-4-19-11-28-19-42Zm31-13c15 1 29 27 24 46q-3 5-6-1c-2-16-7-27-18-45Z"/>
+    </g>
+  </defs>
+  <g clip-path="url(#banner)">
+    <rect class="sky" width="960" height="236"/>
+    <!-- A stack of sloping folder tabs, with the mascot from assets/slothfind.svg. -->
+    <path class="back" d="M476 258l9-109q1-12 13-11l53 4q6 0 11 7l10 14q3 4 10 5l132 10-8 80z"/>
+    <path class="back" d="M814 253L793 98q-2-13 11-15l73-11q8-1 12-7l11-18q4-7 13-8l64-10 37 210z"/>
+    <path class="middle" d="M505 253l5-61q2-13 14-12l186 15v72zM795 262l-13-109 200-31v151z"/>
+    <path fill="#1549b8" d="M582 275L555 88q-3-16 13-18l65-10q8-1 14 4l19 16q5 4 13 3l170-25q15-2 17 14l31 191z"/>
+    <path fill="#1b65df" d="M556 93q-3-19 13-21l61-9q10-1 15 4l20 17q5 4 14 3l163-24q13-2 16 11l23 184H579z"/>
+    <g transform="translate(794 35) rotate(13)">
+      <path fill="url(#sheet)" d="M10 0h57l27 27v141H0V10Q0 0 10 0"/>
+      <path fill="#fff2c3" d="M67 0v19q0 8 8 8h19z"/>
+    </g>
+    <g transform="translate(809 85) rotate(18)">
+      <rect fill="#fff" width="112" height="145" rx="8"/>
+      <g fill="#afcdf5"><rect x="14" y="18" width="46" height="7" rx="3.5"/><rect x="14" y="35" width="83" height="5" rx="2.5"/><rect x="14" y="48" width="83" height="5" rx="2.5"/></g>
+    </g>
+    <g transform="translate(593 -10) scale(.505)">
+      <path fill="url(#fur)" d="M34 501q5-34 22-65C3 310 72 201 153 151 181 98 224 75 278 74q-20 17-29 41c29-22 67-33 93-23q-21 5-35 22c132-9 217 95 207 227l32 53Z"/>
+      <path fill="url(#face)" d="M99 396C64 283 160 187 260 195 303 130 404 121 468 199Q484 255 491 312C478 366 428 415 378 427l-170 47Z"/>
+      <path fill="url(#mask)" d="M99 396c14-79 95-126 139-104 22 11 25 38 1 55-30 23-41 53-49 94l-70 6Z"/>
+      <path fill="url(#mask)" d="M468 199c-46-31-124-16-131 31-4 29 18 46 48 40 53-9 92 5 106 42 11-38 4-80-23-113Z"/>
+      <g fill="#381714">
+        <circle cx="210" cy="333" r="13"/>
+        <circle cx="386" cy="240" r="13"/>
+        <path d="M280 311c-7-11 6-20 21-28 17-9 32-12 32 3 0 13-9 31-21 34-12 3-26-3-32-9Z"/>
+      </g>
+      <path d="M321 353c25-5 52-26 58-55" fill="none" stroke="#381714" stroke-width="11.5" stroke-linecap="round"/>
+    </g>
+    <path fill="#51c3ff" d="M560 270v-33q0-14 15-17l325-74q17-4 21 13l22 111z"/>
+    <path fill="url(#front)" d="M560 270v-30q0-14 15-17l325-74q17-4 21 13l22 108z"/>
+    <use href="#claw" transform="translate(601 -36) scale(.53)"/>
+    <use href="#claw" transform="translate(753 -70) scale(.53)"/>
+    <path d="M602 43l-9-14m23 6 1-16m-27 39-17-5" fill="none" stroke="#ffa829" stroke-width="6.5" stroke-linecap="round"/>
+
+    <!-- Lettering. The o doubles as a magnifying glass. -->
+    <g transform="translate(56 56) scale(1.24)">
+      <g class="ink">
+        <path d="M42 8 35 16Q29 10 21 10C10 10 8 19 18 22L29 25C51 31 45 58 22 58Q8 58 0 48L7 40Q14 48 23 48C34 48 36 38 26 35L14 32C-7 26 0 0 21 0Q34 0 42 8Z"/>
+        <path d="M50 0h11v57H50z"/>
+        <path fill-rule="evenodd" d="M90 14a22 22 0 1 0 0 44 22 22 0 1 0 0-44m0 10a12 12 0 1 1 0 24 12 12 0 1 1 0-24"/>
+        <path d="M99 52l10-8 10 13q4 5-1 9-4 3-8-1z"/>
+        <path d="M123 4h11v11h10v10h-10v16q0 9 10 6v10q-21 5-21-15V25h-7V15h7zM151 0h11v20c9-11 28-7 28 11v26h-11V34c0-14-17-13-17 1v22h-11z"/>
+      </g>
+      <g class="blue">
+        <path d="M200 1h37v11h-25v13h22v11h-22v21h-12zM244 15h11v42h-11zM264 15h11v5c10-11 28-7 28 11v26h-11V34c0-14-17-13-17 1v22h-11z"/>
+        <circle cx="249.5" cy="4" r="6.4"/>
+        <path fill-rule="evenodd" d="M343 0h11v57h-11v-5c-12 13-34 4-34-16s22-29 34-16zm-11.5 24a11.5 12 0 1 0 0 24 11.5 12 0 1 0 0-24z"/>
+      </g>
+    </g>
+    <g font-family="system-ui, 'Noto Sans CJK SC', 'Microsoft YaHei', sans-serif" font-size="28">
+      <text x="58" y="181" class="ink" font-weight="700" letter-spacing="3">树懒查找</text>
+      <path class="middle" d="M203 158h2v26h-2z"/>
+      <text x="226" y="181" class="copy" font-weight="500">Linux 文件搜索</text>
+    </g>
+  </g>
+</svg>
