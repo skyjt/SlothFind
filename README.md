@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb"><img src="docs/images/download.svg" width="130" alt="下载 1.0.0 正式版（amd64 .deb）"></a>&nbsp;&nbsp;<a href="https://github.com/skyjt/SlothFind/releases/download/v1.0.0/SlothFind-1.0.0-amd64.zip"><img src="docs/images/bundle.svg" width="108" alt="下载含安装包、指南和样本的 ZIP"></a><br>
-  <a href="https://github.com/skyjt/SlothFind/releases/tag/v1.0.0">1.0.0 (amd64)</a>&ensp;·&ensp;<a href="docs/QUICKSTART.md">使用指南</a>&ensp;·&ensp;<a href="https://github.com/skyjt/SlothFind/issues">反馈</a>
+  <a href="https://github.com/skyjt/SlothFind/releases/tag/v1.0.0">1.0.0 (amd64)</a>&ensp;·&ensp;<a href="https://github.com/skyjt/SlothFind/blob/v1.0.0/docs/QUICKSTART.md">使用指南</a>&ensp;·&ensp;<a href="https://github.com/skyjt/SlothFind/issues">反馈</a>
 </p>
 
 **树懒查找**（SlothFind）在 Linux 上按名称查找本机的文件和文件夹。选好目录就能搜，第一次也不用等索引建完。扫描主目录时，桌面、文档和下载优先。
@@ -64,7 +64,9 @@
 
 1.0.0 使用系统自带的 Qt 5。已在 Debian 10 上验证，统信 UOS 20 的 DDE 桌面尚未实测。
 
-下载 [DEB 安装包（amd64，492 KiB）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb) 和[校验文件](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb.sha256)，[核对 SHA-256](docs/QUICKSTART.md#安装或升级) 后双击安装。升级前按 <kbd>Ctrl+Q</kbd> 退出旧版，索引可以保留。
+下载 [DEB 安装包（amd64，492 KiB）](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb) 和[校验文件](https://github.com/skyjt/SlothFind/releases/download/v1.0.0/slothfind_1.0.0_amd64.deb.sha256)，[核对 SHA-256](https://github.com/skyjt/SlothFind/blob/v1.0.0/docs/QUICKSTART.md#安装或升级) 后双击安装。升级前按 <kbd>Ctrl+Q</kbd> 退出旧版，索引可以保留。
+
+[1.0.1 Beta 1](https://github.com/skyjt/SlothFind/releases/tag/v1.0.1-beta.1) 把标题栏和菜单合在了一行。[浅色截图](docs/images/1.0.1-beta.1-window.png) · [深色截图](docs/images/1.0.1-beta.1-window-dark.png) · [兼容模式](docs/QUICKSTART.md#窗口标题栏)
 
 首次启动时可以直接输入目录路径。如果主目录里的「资料」指向另一块硬盘上的 `/mnt/data`，请单独添加 `/mnt/data`。扫描不会跟随软链接，也不会进入子挂载点。
 
