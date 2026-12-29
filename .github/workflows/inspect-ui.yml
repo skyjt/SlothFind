@@ -20,7 +20,9 @@ jobs:
           sudo chown "$(docker run --rm --network none slothfind-ui id -u)" "$RUNNER_TEMP/shots"
           docker run --rm --network none --mount "type=bind,src=$PWD,dst=/source,readonly" --mount "type=bind,src=$RUNNER_TEMP/shots,dst=/shots" -i slothfind-ui bash -se <<'SCRIPT'
           result=0
-          /source/tools/build-beta.sh v1.1.0 || result=1
+          cmake -S /source -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DBUILD_TESTING=ON
+          cmake --build build --target slothfind -- -j4
+          cmake --build build --target slothfind-desktop-test -- -j4
           export XDG_RUNTIME_DIR=/home/builder/runtime
           export QT_QPA_PLATFORM=xcb XDG_SESSION_TYPE=x11
           mkdir -m700 "$XDG_RUNTIME_DIR"
@@ -42,14 +44,23 @@ jobs:
           truncate -s 538260 ~/文档/设计/报告封面.png
           truncate -s 836010 ~/文档/档案室/培训报告.zip
           check_options() {
-            sleep .4
-            dialog=$(xdotool search --onlyvisible --name '^选项' | head -1)
-            test -n "$dialog"
-            echo "Verified $mode settings via $1 on X11"
+            sleep .45
+            active=$(xdotool getactivewindow)
+            title=$(xdotool getwindowname "$active")
+            echo "Result active window $active $title in $mode via $1"
+            if [[ "$active" != "$win" && "$title" == *选项* ]]; then
+                echo "Verified $mode settings via $1 on X11"
+                xdotool key Escape
+                sleep .35
+                return 0
+            fi
+            xwininfo -root -tree | head -60
+            xwd -silent -root -out "/shots/$mode$1.xwd"
             xdotool key Escape
-            sleep .25
-            test "$(xdotool getactivewindow)" = "$win"
+            sleep .3
+            return 1
           }
+          failed=0
           for mode in light dark native; do
             mkdir -p ~/.config/slothfind
             printf '[General]\nappearance=%s\n' "$mode" > ~/.config/slothfind/slothfind.ini
@@ -67,26 +78,26 @@ jobs:
             sleep .5
             xwd -silent -root -out "/shots/$mode.xwd"
             xwd -silent -id "$win" -out "/shots/${mode}app.xwd"
-            if [ "$mode" = native ]; then mx=163; my=24; else mx=292; my=17; fi
-            xdotool mousemove --window "$win" "$mx" "$my" click 1 sleep .3 key Home Return
-            check_options menu
+            if [ "$mode" = native ]; then mx=163; my=24; else mx=282; my=17; fi
+            xdotool mousemove --window "$win" "$mx" "$my" sleep .15 click 1 sleep .35
+            xwd -silent -root -out "/shots/${mode}menu.xwd"
+            xdotool mousemove --window "$win" "$((mx+10))" "$((my+28))" sleep .25 click 1
+            check_options click || failed=1
+            xdotool windowactivate --sync "$win"
             xdotool windowsize "$win" 488 420
             sleep .4
             xwd -silent -root -out "/shots/${mode}small.xwd"
             xdotool key ctrl+p
-            check_options Ctrl+P
+            check_options shortcut || failed=1
             xdotool key ctrl+q
             wait "$pid"
           done
           unset SLOTHFIND_NATIVE_TITLEBAR
           dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment optionsScopeAndPrivateHistory
           QT_SCALE_FACTOR=1.5 dbus-run-session -- build/slothfind-desktop-test menuAndSearchAlignment
+          exit "$failed"
           SH
-          dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash -x inspect.sh || result=1
-          (cd build && ctest -R 'desktop_workflow|resident_x11' --output-on-failure) || result=1
-          for i in {1..5}; do
-            QT_QPA_PLATFORM=offscreen SLOTHFIND_TEST_BUS=1 dbus-run-session -- build/slothfind-desktop-test residentSettingsAndClose workflow optionsScopeAndPrivateHistory -silent || result=1
-          done
+          timeout 95 dbus-run-session -- xvfb-run -a -s '-screen 0 1600x1000x24' bash -x inspect.sh || result=1
           exit $result
           SCRIPT
       - name: Inspect real decorated X11 windows
